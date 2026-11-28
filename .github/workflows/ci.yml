@@ -61,9 +61,8 @@ jobs:
           BETTER_AUTH_URL: http://localhost:3010
           BETTER_AUTH_SECRET: build-only-secret-at-least-32-characters
 
-  # The Cargo workspace under crates/, beside the Node app, which it does not touch. The image holds its binary, built
-  # in the Dockerfile's `cli` stage, which `image-cli` checks; it does not wait for these tests: until the switch, a
-  # failing Rust test must not stop the Node image from publishing.
+  # The Cargo workspace under crates/: the server and the CLI the image holds, built in the Dockerfile's `server` stage.
+  # The image waits for these tests.
   rust:
     name: Rust
     runs-on: ubuntu-latest
@@ -99,7 +98,7 @@ jobs:
 
   # The Rust server's page, in web/: the TypeScript written from the contract of the commit, type-checked and bundled,
   # linted with its types, then its tests. A change of the contract that breaks the page breaks the pull request. Like
-  # `rust`, the image does not wait for it until the switch.
+  # `rust`, the image waits for it.
   web:
     name: Web
     runs-on: ubuntu-latest
@@ -248,11 +247,11 @@ jobs:
           fi
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber
 
-  # The Dockerfile's `cli` stage on every run, as the image job builds it on a push alone: a change that breaks the
-  # build on Alpine fails here, before it stops `edge` or a release from publishing. amd64 alone, arm64 building the
-  # same sources natively.
-  image-cli:
-    name: Build the image's CLI
+  # The image on every run, as the image job builds it on a push alone: a change that breaks the build on Alpine, of
+  # the binaries or of the page, fails here, before it stops `edge` or a release from publishing. amd64 alone, arm64
+  # building the same sources natively.
+  image-check:
+    name: Build the image
     runs-on: ubuntu-latest
 
     steps:
@@ -262,27 +261,26 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
-      # Its own cache scope: writing the image's would replace that cache with the `cli` stage's layers alone.
-      - name: Build the cli stage
+      # Its own cache scope, which a pull request writes: the image's is written by a push to main alone.
+      - name: Build the image
         uses: docker/build-push-action@v6
         with:
           context: .
-          target: cli
           platforms: linux/amd64
           push: false
           cache-from: |
-            type=gha,scope=image-cli
+            type=gha,scope=image-check
             type=gha,scope=linux/amd64
-          cache-to: type=gha,mode=max,scope=image-cli
+          cache-to: type=gha,mode=max,scope=image-check
 
   image:
     name: Build ${{ matrix.platform }}
-    needs: [ci, image-cli]
+    needs: [ci, rust, web, image-check]
     # A merged PR (a push to main) publishes `edge`; a `v*` tag publishes the release.
     if: github.event_name == 'push'
 
-    # Each platform builds on its own architecture: QEMU emulation crashes Node
-    # with SIGILL during the Waku build. Free arm64 runners, no emulation.
+    # Each platform builds on its own architecture: under QEMU emulation, the Rust build of the other is many times
+    # slower, and Node crashed with SIGILL in the Waku version's build. Free arm64 runners, no emulation.
     strategy:
       fail-fast: false
       matrix:
