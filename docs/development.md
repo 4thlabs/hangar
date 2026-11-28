@@ -150,7 +150,8 @@ Under the tree, the app's services as Docker runs them, from `GET /api/docker/ap
 container says it is not started; one that is not installed, the 404 `docker.unknown_project`, says so; any other failure
 says why, with a Retry. Each service's line of `compose.yml` ends with its status and its count of containers running,
 their CPU and memory from `/api/docker/stats`, or `not created` for a service Docker has no container of; no mark while
-Docker does not answer.
+Docker does not answer. A click on a mark unfolds its service in the panel, and a click on a service's row opens
+`compose.yml` at the service.
 A file is written once checked: `compose.yml` by `docker compose config`, and by `docker stack config` beside a
 `compose.swarm.yml` with content, `compose.swarm.yml` by `docker stack config` merged over it, with `.env.global` in its
 environment, unless it is blank, which takes the app off the swarm, a `.yml`, `.yaml` or `.env` file by a read of its syntax. The compose files are written beside, as

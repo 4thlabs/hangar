@@ -5,18 +5,35 @@ import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { Spinner } from "#modules/common/ui/spinner.tsx";
 import { AppFileTree } from "#modules/store/components/app-file-tree.tsx";
 import { composeFileName } from "#modules/store/helpers/compose-file.ts";
-import { serviceMarksExtension, setServiceMarks, type ServiceMarks } from "#modules/store/helpers/compose-marks.ts";
+import {
+  revealService,
+  serviceMarksExtension,
+  setServiceMarks,
+  type ServiceMarks,
+} from "#modules/store/helpers/compose-marks.ts";
 import { useAppFiles, type AppFilesOptions } from "#modules/store/hooks/use-app-files.ts";
 import { m } from "#paraglide/messages.js";
 
 /** CodeMirror, loaded with the first page that edits a file rather than with every page. */
 const CodeEditor = lazy(async () => ({ default: (await import("#modules/common/ui/code-editor.tsx")).CodeEditor }));
 
+/** What links the services of `compose.yml` to what the page shows of them beside the editor. */
+export type ServiceLinks = {
+  /**
+   * The service to show in `compose.yml`, opened for it: each new object shows it again, as a second click on the
+   * same service does
+   */
+  revealed: { service: string } | null;
+  /** What a click on a service's mark does */
+  onMarkSelect: (service: string) => void;
+};
+
 type AppEditorProps = AppFilesOptions & {
   /** What the page shows under the file tree, as the app's services */
   aside: ReactNode;
   /** What each service's line of `compose.yml` ends with, `null` while there is nothing to tell */
   serviceMarks: ServiceMarks | null;
+  serviceLinks: ServiceLinks;
 };
 
 /**
@@ -31,18 +48,40 @@ export function AppEditor(props: AppEditorProps) {
 }
 
 /** The editor of the one app it mounted with. */
-function SingleAppEditor({ aside, serviceMarks, ...options }: AppEditorProps) {
+function SingleAppEditor({ aside, serviceMarks, serviceLinks, ...options }: AppEditorProps) {
   const files = useAppFiles(options);
   const viewRef = useRef<EditorView | null>(null);
   const isComposeOpen = files.selectedPath === composeFileName;
+  // The last request shown: a request is shown once, and a new object is a new request.
+  const shownReveal = useRef<{ service: string } | null>(null);
+  const { revealed, onMarkSelect } = serviceLinks;
+
+  // A new request opens `compose.yml`, then shows the service once its editor is there, a render later from another
+  // file. On every render, as what it waits for, the view, is no state.
+  useEffect(() => {
+    if (!revealed || revealed === shownReveal.current) {
+      return;
+    }
+
+    if (!isComposeOpen) {
+      files.select(composeFileName);
+
+      return;
+    }
+
+    if (viewRef.current) {
+      revealService(viewRef.current, revealed.service);
+      shownReveal.current = revealed;
+    }
+  });
 
   // On each new read and each frame of the stats; a mark whose text did not change is not redrawn. A compose file
   // opened since starts from the marks of its mount, which its extension holds.
   useEffect(() => {
     if (isComposeOpen) {
-      viewRef.current?.dispatch({ effects: setServiceMarks.of(serviceMarks) });
+      viewRef.current?.dispatch({ effects: setServiceMarks.of({ marks: serviceMarks, onSelect: onMarkSelect }) });
     }
-  }, [serviceMarks, isComposeOpen]);
+  }, [serviceMarks, onMarkSelect, isComposeOpen]);
 
   return (
     <div className="grid gap-3 md:grid-cols-[minmax(12rem,16rem)_1fr]">
@@ -71,7 +110,7 @@ function SingleAppEditor({ aside, serviceMarks, ...options }: AppEditorProps) {
               onChange={files.updateDraft}
               className="h-[65vh]"
               // Read once, as the editor mounts: the marks of that moment, then each set by the effect above.
-              extensions={isComposeOpen ? [serviceMarksExtension(serviceMarks)] : []}
+              extensions={isComposeOpen ? [serviceMarksExtension({ marks: serviceMarks, onSelect: onMarkSelect })] : []}
               viewRef={viewRef}
             />
           </Suspense>

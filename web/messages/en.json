@@ -864,6 +864,7 @@
   "store_editor_save": "Save",
   "store_editor_validating": "Validating…",
   "store_editor_not_created": "not created",
+  "store_editor_view_service": "Show the {service} service",
   "store_editor_files": "The app's files",
   "store_editor_files_title": "Files",
   "store_editor_unsaved": "unsaved changes",
