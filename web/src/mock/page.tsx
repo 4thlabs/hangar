@@ -1,6 +1,6 @@
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createBrowserHistory, createMemoryHistory, RouterProvider, type RouterHistory } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
-import { vi } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import { AppProviders } from "#app-providers.tsx";
 import { createPage } from "#page.ts";
 
@@ -66,7 +66,29 @@ export function stubEventSource() {
 
 /** The page at `path`, with the preferences the cookies hold. */
 export function renderAt(path: string) {
-  const { queryClient, router, preferences } = createPage({ history: createMemoryHistory({ initialEntries: [path] }) });
+  return renderIn(createMemoryHistory({ initialEntries: [path] }));
+}
+
+/**
+ * The page at `path` in the window's own history, for what only a browser's history does, as asking before a reload.
+ * The window's history is put back once the test ends.
+ */
+export function renderInBrowserAt(path: string) {
+  window.history.replaceState(null, "", path);
+
+  const history = createBrowserHistory();
+
+  onTestFinished(() => {
+    history.destroy();
+    window.history.replaceState(null, "", "/");
+  });
+
+  return renderIn(history);
+}
+
+/** The page at the location of `history`, with the preferences the cookies hold. */
+function renderIn(history: RouterHistory) {
+  const { queryClient, router, preferences } = createPage({ history });
 
   render(
     <AppProviders queryClient={queryClient} preferences={preferences}>

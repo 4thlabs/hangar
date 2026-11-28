@@ -145,6 +145,11 @@ with its field at fault.
 config` accepts it: a file refused creates nothing, not even the app's folder. Each card's pencil opens the app's
 editor, `/store/<app>/edit`, on its `compose.yml`: its files in a tree, 5 folders deep and 500 files at most, with no
 hidden file, symlink, binary, or file over 1 MiB, the most a save writes too; a draft per file opened, and why a save was refused under the editor.
+Leaving the editor while a file is unsaved asks first, naming the files: Stay keeps the drafts, Discard and leave goes.
+It is TanStack Router's `useBlocker`, set only while a file is unsaved, and its `beforeunload` handler makes the browser
+ask before a reload or a closed tab. Signing out goes to `/login` first, so the editor asks too, and Stay keeps the user
+signed in. The logout runs once the page is there; if it fails, the page goes back to where the user was and a toast
+says why.
 Under the tree, the app's services as Docker runs them, from `GET /api/docker/apps/<app>` and read again on
 `/api/docker/changes`: each one unfolds into its containers, their state, CPU, memory and logs. An app with no
 container says it is not started; one that is not installed, the 404 `docker.unknown_project`, says so; any other failure

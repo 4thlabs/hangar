@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { Spinner } from "#modules/common/ui/spinner.tsx";
 import { AppFileTree } from "#modules/store/components/app-file-tree.tsx";
+import { UnsavedFilesGuard } from "#modules/store/components/unsaved-files-guard.tsx";
 import { composeFileName } from "#modules/store/helpers/compose-file.ts";
 import {
   revealService,
@@ -38,7 +39,8 @@ type AppEditorProps = AppFilesOptions & {
 
 /**
  * Edits every file of a store app: the file tree and what the page puts under it on the left, the open file beside
- * them, and why a file was refused under it. In `compose.yml`, each service's line ends with its mark.
+ * them, and why a file was refused under it. In `compose.yml`, each service's line ends with its mark. Leaving it
+ * with a file unsaved asks first.
  *
  * Keyed on the app: moving to another app's editor keeps the page mounted, as only its `$id` changes, and the tree,
  * the open file and the drafts were seeded by the app the editor opened on.
@@ -132,6 +134,7 @@ function SingleAppEditor({ aside, serviceMarks, serviceLinks, ...options }: AppE
           {m.store_editor_save()}
         </PendingButton>
       </div>
+      <UnsavedFilesGuard paths={files.unsavedPaths} />
     </div>
   );
 }

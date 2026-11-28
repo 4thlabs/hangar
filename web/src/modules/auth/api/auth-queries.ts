@@ -24,6 +24,9 @@ export const authMutations = {
           client.setQueryData(getAuthSessionQueryKey(), user),
       },
     }),
-  /** Signs out. The menu then empties the client, once the call is done: nothing read is kept for the next user. */
+  /**
+   * Signs out. The menu calls it once the page is on its way to `/login`, the client emptied first: nothing read is kept
+   * for the next user.
+   */
   logout: () => getAuthLogoutMutationOptions(),
 };

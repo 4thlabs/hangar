@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { ChevronDownIcon, LogOutIcon, SettingsIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef } from "react";
 import { authMutations, authQueries } from "#modules/auth/api/auth-queries.ts";
+import { loginPath } from "#modules/auth/api/session.ts";
+import { toastFailure } from "#modules/common/components/toast.ts";
 import { Button } from "#modules/common/ui/button.tsx";
 import {
   DropdownMenu,
@@ -13,7 +15,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#modules/common/ui/dropdown-menu.tsx";
-import { Spinner } from "#modules/common/ui/spinner.tsx";
 import { m } from "#paraglide/messages.js";
 import { UserAvatar } from "#routes/_app/-shell/user-avatar.tsx";
 
@@ -21,28 +22,57 @@ import { UserAvatar } from "#routes/_app/-shell/user-avatar.tsx";
 export function UserMenu() {
   const { data: user } = useQuery(authQueries.session());
   const navigate = useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const logout = useMutation(authMutations.logout());
-  const [failed, setFailed] = useState(false);
+  // Whether a sign-out waits for the page to go to `/login`: a page that keeps it, on Stay, leaves it waiting, and the
+  // next sign-out waits with it rather than again.
+  const isLeaving = useRef(false);
 
   if (!user) {
     return null;
   }
 
-  async function handleSignOut() {
-    setFailed(false);
-
-    try {
-      await logout.mutateAsync();
-    } catch (error) {
-      console.error("Sign-out request failed", error);
-      setFailed(true);
+  /**
+   * Goes to `/login` first, which a page that holds unsaved work asks about, then signs out once the page went there:
+   * the user who stays on that page stays signed in. A navigation that goes anywhere else gives the sign-out up.
+   */
+  function handleSignOut() {
+    if (isLeaving.current) {
+      void navigate({ to: loginPath, replace: true });
 
       return;
     }
 
+    const left = router.state.location.href;
+
+    isLeaving.current = true;
+
+    const stop = router.subscribe("onBeforeNavigate", ({ toLocation }) => {
+      stop();
+      isLeaving.current = false;
+
+      if (toLocation.pathname === loginPath) {
+        void signOut(left);
+      }
+    });
+
+    void navigate({ to: loginPath, replace: true });
+  }
+
+  /**
+   * Signs out, the page on its way to `/login`: the signed-in user's reads are dropped before it shows. A sign-out that
+   * fails leaves the user signed in, so the page goes back to `left`, the page they left, and says why.
+   */
+  async function signOut(left: string) {
     queryClient.clear();
-    await navigate({ to: "/login", replace: true });
+
+    try {
+      await logout.mutateAsync();
+    } catch (error) {
+      toastFailure(m.common_shell_sign_out_failed(), error);
+      void router.navigate({ href: left, replace: true });
+    }
   }
 
   return (
@@ -86,20 +116,10 @@ export function UserMenu() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem
-            variant="destructive"
-            disabled={logout.isPending}
-            closeOnClick={false}
-            onClick={() => void handleSignOut()}
-          >
-            {logout.isPending ? <Spinner /> : <LogOutIcon />}
-            <span>{logout.isPending ? m.common_shell_signing_out() : m.common_shell_sign_out()}</span>
+          <DropdownMenuItem variant="destructive" onClick={handleSignOut}>
+            <LogOutIcon />
+            <span>{m.common_shell_sign_out()}</span>
           </DropdownMenuItem>
-          {failed && (
-            <p role="alert" className="px-2 py-1.5 text-xs text-destructive">
-              {m.common_shell_sign_out_failed()}
-            </p>
-          )}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
