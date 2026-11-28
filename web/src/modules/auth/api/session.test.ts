@@ -1,7 +1,7 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { isRedirect } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vitest";
-import { getAuthSessionQueryKey } from "#libs/api";
+import { getAuthOptionsQueryKey, getAuthSessionQueryKey } from "#libs/api";
 import { getAuthSessionMockHandler } from "#libs/api/mock";
 import { network, problem, unauthorized } from "#mock/network.ts";
 import { Session } from "./session.ts";
@@ -48,12 +48,55 @@ describe("Session.signedOut", () => {
     expect(router.navigate).toHaveBeenCalledWith({ to: "/login" });
   });
 
+  it("forgets the rest of what the user read once the page went to /login, but the sign-in's options", async () => {
+    const client = queryClient();
+    let arrive: () => void = () => {};
+    const router = { ...routerAt("/apps"), navigate: vi.fn(() => new Promise<void>(resolve => (arrive = resolve))) };
+
+    client.setQueryData(getAuthSessionQueryKey(), { name: "Ana", email: "ana@example.com" });
+    client.setQueryData(["api", "docker", "apps"], ["the user's"]);
+    client.setQueryData(getAuthOptionsQueryKey(), { oidc: true });
+    new Session(client).signedOut(router);
+
+    // The page is still there, which a guard may keep on Stay: only the session is gone yet.
+    expect(client.getQueryData(getAuthSessionQueryKey())).toBeUndefined();
+    expect(client.getQueryData(["api", "docker", "apps"])).toEqual(["the user's"]);
+
+    arrive();
+
+    await vi.waitFor(() => expect(client.getQueryData(["api", "docker", "apps"])).toBeUndefined());
+    expect(client.getQueryData(getAuthOptionsQueryKey())).toEqual({ oidc: true });
+  });
+
   it("stays on /login, where a wrong password is a 401 too", () => {
     const router = routerAt("/login");
 
     new Session(queryClient()).signedOut(router);
 
     expect(router.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("Session.forgetUser", () => {
+  it("forgets the session, every read but the sign-in's options, and every mutation, observed or not", () => {
+    const client = queryClient();
+
+    client.setQueryData(getAuthSessionQueryKey(), { name: "Ana", email: "ana@example.com" });
+    client.setQueryData(["api", "docker", "apps"], ["the user's"]);
+    client.setQueryData(getAuthOptionsQueryKey(), { oidc: true });
+    new QueryObserver(client, { queryKey: ["api", "docker", "apps"], enabled: false }).subscribe(() => {});
+    client.getMutationCache().build(client, { mutationKey: ["saved"] });
+
+    new Session(client).forgetUser();
+
+    expect(
+      client
+        .getQueryCache()
+        .getAll()
+        .map(query => query.queryKey),
+    ).toEqual([getAuthOptionsQueryKey()]);
+
+    expect(client.getMutationCache().getAll()).toEqual([]);
   });
 });
 

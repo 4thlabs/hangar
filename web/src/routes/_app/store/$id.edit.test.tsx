@@ -728,6 +728,23 @@ describe("/store/$id/edit, left with unsaved files", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/nowhere"));
   });
 
+  it("answers a navigation held as Stay when the editor goes while it asks", async () => {
+    editor();
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+
+    const signOutAsked = mayLeave(router.history, "/login");
+
+    await leaveDialog();
+    // The editor replaced, as by an error or a page not found: here, the whole page gone.
+    cleanup();
+
+    expect(await signOutAsked).toBe(false);
+  });
+
   it("lets the navigation go when a save that ends while the dialog is open leaves nothing unsaved", async () => {
     let answerSave: () => void = () => {};
     const saveAnswered = new Promise<void>(resolve => (answerSave = resolve));
@@ -754,6 +771,43 @@ describe("/store/$id/edit, left with unsaved files", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/nowhere"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("names the files unsaved when it asked, until it is answered, as while it closes", async () => {
+    let answerSave: () => void = () => {};
+    const saveAnswered = new Promise<void>(resolve => (answerSave = resolve));
+
+    editor();
+    network.use(
+      getEditorWriteMockHandler(async () => {
+        await saveAnswered;
+
+        return { composeChanged: false };
+      }),
+    );
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    typeInEditor("# draft\n");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    act(() => void router.navigate({ href: "/nowhere" }));
+
+    const dialog = await leaveDialog();
+
+    act(() => answerSave());
+
+    // Saved meanwhile, settings.yml is no longer unsaved; the dialog still names what it asked about.
+    await waitFor(() => expect(screen.getAllByLabelText("unsaved changes")).toHaveLength(1));
+    expect(within(dialog).getByText("Leave with 2 unsaved files?")).toBeDefined();
+    expect(
+      within(dialog).getByText(
+        "Your changes to compose.yml and config/settings.yml are not saved. Leaving drops them.",
+      ),
+    ).toBeDefined();
   });
 
   it("registers its blocker once while the files are unsaved, not at each keystroke", async () => {
