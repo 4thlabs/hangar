@@ -20,6 +20,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
+  # The repository's tooling, the root's package: Prettier on everything, ESLint on the page's code, warnings as
+  # errors. The rules that read types are oxlint's, in the `web` job.
   ci:
     name: Checks
     runs-on: ubuntu-latest
@@ -42,24 +44,6 @@ jobs:
 
       - name: Lint
         run: npm run lint
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Run tests
-        run: npm test
-
-      # Waku evaluates server modules during the build, so provide build-time values.
-      # These are disposable placeholders and never reach a deployed image.
-      - name: Build
-        run: npm run build
-        env:
-          HANGAR_DATA_DIR: /tmp/hangar
-          HANGAR_DB_HOST: /tmp/hangar/hangar.db
-          HANGAR_STORE_URL: https://example.com/store.git
-          DOMAIN: example.com
-          BETTER_AUTH_URL: http://localhost:3010
-          BETTER_AUTH_SECRET: build-only-secret-at-least-32-characters
 
   # The Cargo workspace under crates/: the server and the CLI the image holds, built in the Dockerfile's `server` stage.
   # The image waits for these tests.
@@ -275,12 +259,12 @@ jobs:
 
   image:
     name: Build ${{ matrix.platform }}
-    needs: [ci, rust, web, image-check]
+    needs: [rust, web, image-check]
     # A merged PR (a push to main) publishes `edge`; a `v*` tag publishes the release.
     if: github.event_name == 'push'
 
     # Each platform builds on its own architecture: under QEMU emulation, the Rust build of the other is many times
-    # slower, and Node crashed with SIGILL in the Waku version's build. Free arm64 runners, no emulation.
+    # slower, and Node has crashed there with SIGILL. Free arm64 runners, no emulation.
     strategy:
       fail-fast: false
       matrix:

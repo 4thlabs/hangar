@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="public/images/icon.png" alt="Hangar" width="120" height="120" />
+  <img src="docs/images/icon.png" alt="Hangar" width="120" height="120" />
 
   <h1>Hangar</h1>
 
@@ -9,8 +9,8 @@
   <p>
     <a href="https://github.com/4thlabs/hangar/actions/workflows/ci.yml"><img src="https://github.com/4thlabs/hangar/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://github.com/4thlabs/hangar/pkgs/container/hangar"><img src="https://img.shields.io/badge/ghcr.io-4thlabs%2Fhangar-2496ED?logo=docker&logoColor=white" alt="Container image" /></a>
-    <a href="package.json"><img src="https://img.shields.io/github/package-json/v/4thlabs/hangar?label=version&color=blue" alt="Version" /></a>
-    <img src="https://img.shields.io/badge/node-24-5FA04E?logo=nodedotjs&logoColor=white" alt="Node 24" />
+    <a href="https://github.com/4thlabs/hangar/releases/latest"><img src="https://img.shields.io/github/v/release/4thlabs/hangar?label=version&color=blue" alt="Version" /></a>
+    <img src="https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white" alt="Rust" />
     <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19" />
     <img src="https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-lightgrey" alt="amd64 | arm64" />
@@ -132,13 +132,15 @@ reverse proxy, is in [Getting started](docs/getting-started.md). Coming from 1.x
 | [Widgets](docs/widgets.md)                 | Every dashboard widget, its options and the API key it reads          |
 | [Docker Swarm](docs/swarm.md)              | The Cluster page, nodes, `compose.swarm.yml` and deploying to a swarm |
 | [CLI](docs/cli.md)                         | Driving the store from a terminal                                     |
-| [Development](docs/development.md)         | Running from source, scripts, database, tests and architecture        |
+| [Development](docs/development.md)         | Running from source, scripts, tests and architecture                  |
 
 ## Built with
 
-[Waku](https://waku.gg) (React Server Components) · [Hono](https://hono.dev) ·
-[Drizzle ORM](https://orm.drizzle.team) on SQLite · [Better Auth](https://better-auth.com) ·
-[Sidequest](https://github.com/sidequestjs/sidequest) for scheduled jobs · [dockerode](https://github.com/apocas/dockerode) ·
+[Rust](https://www.rust-lang.org) on [Tokio](https://tokio.rs), with [quoll](https://github.com/4thlabs/quoll) for the
+server, its contract and its clients, and [axum](https://github.com/tokio-rs/axum) beneath it. The page is
+[React](https://react.dev) on [Vite](https://vite.dev), with [TanStack Router](https://tanstack.com/router),
+[TanStack Query](https://tanstack.com/query) on the hooks [orval](https://orval.dev) writes from the contract,
+[TanStack Form](https://tanstack.com/form), [Paraglide](https://inlang.com/m/gerre34r/library-inlang-paraglideJs),
 [Tailwind CSS](https://tailwindcss.com) and [shadcn/ui](https://ui.shadcn.com).
 App icons come from [selfh.st/icons](https://selfh.st/icons), widget icons from
 [Dashboard Icons](https://dashboardicons.com), and the clock's from [Fluent Emoji](https://github.com/microsoft/fluentui-emoji).

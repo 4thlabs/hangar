@@ -232,7 +232,7 @@ The server knows the services, the page the widgets (#220):
 
 ## Readability
 
-Moved here from AGENTS.md, for `web/` and, until #181 removes it, `src/`. Write code for the next human reader.
+Moved here from AGENTS.md, for `web/`. Write code for the next human reader.
 Clarity beats cleverness and brevity.
 
 - Follow the project first: match existing conventions, naming, structure and tooling; run the formatter and linter

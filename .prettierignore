@@ -8,9 +8,7 @@ package-lock.json
 # Vendored agent skill docs
 .agents
 
-# Generated: shadcn components, drizzle schema and migrations, waku route types, the Rust server's OpenAPI document
-# and orval's client of it, with its MSW handlers
-src/modules/common/ui
+# Generated: shadcn components, the server's OpenAPI document and orval's client of it, with its MSW handlers
 web/src/modules/common/ui
 web/openapi.json
 web/src/libs/api/generated.ts
@@ -22,10 +20,5 @@ web/project.inlang/*
 !web/project.inlang/paraglide.config.ts
 # TanStack Router's tree of web/src/routes/
 web/src/routeTree.gen.ts
-# Where it was until #207, which a checkout built before it keeps: drop this line after #181.
-web/src/app/routeTree.gen.ts
 # The contract's document as it prints it, which its test compares
 crates/api/tests/openapi.snapshot.json
-src/libs/db/schemas/auth-schema.ts
-src/drizzle
-src/app/pages.gen.ts

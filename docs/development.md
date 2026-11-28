@@ -2,42 +2,40 @@
 
 ## Setup
 
-You need Node 24 and a Docker daemon reachable through its socket.
+You need Rust, Node 24, a Docker daemon reachable through its socket, and `cargo quoll`, at the tag of the quoll the
+contract uses:
 
 ```bash
 git clone https://github.com/4thlabs/hangar.git && cd hangar
-npm ci
+cargo install --git https://github.com/4thlabs/quoll --tag v0.11.0 quoll-cli --locked
+npm ci                 # the repository's tooling: Prettier and ESLint
+npm ci --prefix web    # the page
 cp .env.example .env
-npm run db:migrate
-npm run dev
+cargo quoll dev
 ```
 
-The app is served at <http://localhost:3010>. With the example `.env`, everything Hangar writes —
-the store clone, the installed links, `.env.global` and the database — goes to `./.data`, which
-is git-ignored.
+The page is served at <http://localhost:5173>. With the example `.env`, everything Hangar writes, the store clone,
+the installed links, `.env.global` and its notifications, goes to `./.data`, which is git-ignored.
 
 ## Scripts
 
-| Script                            | What it does                                   |
-| --------------------------------- | ---------------------------------------------- |
-| `npm run dev`                     | Waku dev server on port 3010                   |
-| `npm run build` / `npm start`     | Production build, and serving it               |
-| `npm test`                        | Vitest, once                                   |
-| `npm run typecheck`               | `tsc --noEmit`                                 |
-| `npm run format` / `format:check` | Prettier                                       |
-| `npm run lint` / `lint:fix`       | ESLint, on `src/` and `web/src`                |
-| `npm run typegen`                 | Regenerates Waku's typed routes                |
-| `npm run db:generate`             | Generates a Drizzle migration from the schemas |
-| `npm run db:migrate`              | Applies the migrations to `HANGAR_DB_HOST`     |
-| `npm run db:studio`               | Opens Drizzle Studio on the database           |
+| Command                                 | What it does                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| `cargo quoll dev`                       | The server, orval and Vite, each run again as its sources change          |
+| `cargo quoll build`                     | The OpenAPI document, orval's TypeScript, then `tsc` and Vite's build     |
+| `cargo test --workspace --all-features` | The Rust tests                                                            |
+| `npm test --prefix web`                 | The page's tests, Vitest once                                             |
+| `npm run lint --prefix web`             | oxlint's type-aware rules on the page, once orval's TypeScript is written |
+| `npm run lint`                          | ESLint on `web/src`, warnings as errors                                   |
+| `npm run format` / `format:check`       | Prettier, on the whole repository                                         |
+| `cargo run -p hangar-cli -- <args>`     | The `hangar` binary                                                       |
 
-CI runs `format:check`, `lint`, `typecheck`, `test` and `build` on every pull request and push to
-`main`, its `rust` job checks the Cargo workspace, and its `web` job builds, lints and tests the Rust
-server's page (see the Rust section of
-[`AGENTS.md`](../AGENTS.md)). Its `cli` job builds the static `hangar` binary for the host, and `image-cli`
-the Dockerfile's `cli` stage, which puts it in the image. Each push to `main` (a merged pull request) and
-each `v*` tag also builds the image for `amd64` and `arm64` and publishes it to `ghcr.io/4thlabs/hangar`:
-as `edge` for `main`, as the release tags for a `v*` tag.
+CI runs on every pull request and push to `main`. Its `ci` job runs `format:check` and `lint`, its `rust` job checks
+the Cargo workspace, and its `web` job builds, lints and tests the page (see the Rust section of
+[`AGENTS.md`](../AGENTS.md)). Its `cli` job builds the static `hangar` binary for the host, and `image-check` builds
+the image. Each push to `main` (a merged pull request) and each `v*` tag also builds the image for `amd64` and `arm64`
+and publishes it to `ghcr.io/4thlabs/hangar`, once the `rust`, `web` and `image-check` jobs pass: as `edge` for
+`main`, as the release tags for a `v*` tag.
 
 A release is cut with `gh release create vX.Y.Z --notes "…"`, which pushes the tag. The `v*` tag
 then attaches the binaries of the `cli` job to its release, with their checksums
@@ -45,23 +43,14 @@ then attaches the binaries of the `cli` job to its release, with their checksums
 A tag pushed alone, with `git push`, gets a release without notes, which `gh release edit vX.Y.Z
 --notes "…"` fills in.
 
-## The Rust server
+## The server
 
-The server rewritten in Rust (see the Rust section of [`AGENTS.md`](../AGENTS.md)) runs beside the Waku version, on
-the same data directory and the same `.env`. Its page is in `web/`, in English only. You need Rust, and
-`cargo quoll`, at the tag of the quoll the contract uses:
-
-```bash
-cargo install --git https://github.com/4thlabs/quoll --tag v0.11.0 quoll-cli --locked
-npm ci --prefix web
-cargo quoll dev
-```
-
-`cargo quoll dev` writes the OpenAPI document and orval's hooks, starts the server, then Vite, which serves the page
-at <http://localhost:5173> and proxies `/api` to the server. A change to a crate rebuilds and restarts the server, a
-change to the contract writes the hooks again. The server listens on 127.0.0.1:3011, the `HOST` and `PORT` that the
-`env` of `[[workspace.metadata.quoll.server]]` gives it, beside its `url` and the proxy's target, so that it runs
-beside `npm run dev` on 3010.
+The server is in Rust, in the Cargo workspace (see the Rust section of [`AGENTS.md`](../AGENTS.md)). Its page is in
+`web/`, in English only. `cargo quoll dev` writes the OpenAPI document and orval's hooks, starts the server, then Vite,
+which serves the page at <http://localhost:5173> and proxies `/api` to the server. A change to a crate rebuilds and
+restarts the server, a change to the contract writes the hooks again. The server listens on 127.0.0.1:3011, the `HOST`
+and `PORT` that the `env` of `[[workspace.metadata.quoll.server]]` gives it, beside its `url` and the proxy's target, so
+that it runs beside a Hangar container on 3010.
 
 `npm run lint --prefix web` runs oxlint's type-aware rules on the page, once `cargo quoll gen` has written orval's
 TypeScript. The page's coding rules, and what each linter checks, are in
@@ -96,18 +85,18 @@ The users of `hangar.yml` sign in (see [the store](store.md#users)), by password
 provider, and every route but those of `/api/auth` and `/api/health` answers 401 without a session. The session is
 a cookie the server signs with a key derived from `HANGAR_SECRET`, `openssl rand -base64 32` prints one: it holds the
 user's email, when they signed in, its expiry, and a value of their credentials, and nothing is kept on the server. A
-session lasts seven days, and is renewed once a day old while the page is open, as Better Auth's are in the Waku
-version, but never past thirty days from the sign-in. Signing out clears the cookie; a user removed from
+session lasts seven days, and is renewed once a day old while the page is open, but never past thirty days from the
+sign-in. Signing out clears the cookie; a user removed from
 `hangar.yml`, or whose password's hash or `oidcSubject` changed, is signed out at their next request; changing
 `HANGAR_SECRET` signs everyone out.
 
 The cookies are `HttpOnly` and `SameSite=Lax`. When `HANGAR_URL` is `https`, they are `Secure` too, with the prefix
 `__Host-` (`__Host-hangar-session`), which a page of a subdomain, as the apps Hangar serves, cannot set. Over plain
 HTTP, a LAN address or `http://localhost` under `cargo quoll dev`, a browser keeps neither, Safari on `localhost`
-included: they are `hangar-session` and `hangar-oidc`, neither `Secure` nor `__Host-`, and anyone on the network
-can read them. **Plain HTTP is for a trusted network only**: anywhere else, serve Hangar over HTTPS. A `POST` or any
-other request that changes something is refused with a 403 from another origin than `HANGAR_URL`'s, as Better Auth
-refuses one from `BETTER_AUTH_URL`'s. Under `cargo quoll dev`, the page's origin is Vite's:
+included: they are `hangar-session` and `hangar-oidc`, neither `Secure` nor `__Host-`, and anyone on the network can
+read them. **Plain HTTP is for a trusted network only**: anywhere else, serve Hangar over HTTPS. A `POST` or any other
+request that changes something is refused with a 403 from another origin than `HANGAR_URL`'s. Under `cargo quoll dev`,
+the page's origin is Vite's:
 
 ```bash
 HANGAR_URL=http://localhost:5173
@@ -132,7 +121,7 @@ too: `http://localhost:5173/api/auth/oidc/callback`.
 
 ### The store
 
-The store's routes run on the core's `Store`, as the Waku version's actions do on `HangarStore`. **Store → Install**
+The store's routes run on the core's `Store`. **Store → Install**
 links an app into `app-installed/` and seeds the variables its files reference; **Uninstall** runs `docker compose down`
 first, and removes the link once compose has taken the app down: an app compose does not take down stays installed, so
 that compose still reaches its files. Its folder in the store and its volumes are kept. An app installed that the store
@@ -219,7 +208,7 @@ The server reaches the daemon that `DOCKER_HOST` names, `unix:///path` or `tcp:/
 own socket; a `DOCKER_HOST` it does not support, or `DOCKER_TLS_VERIFY` set, stops it at the start. **Apps** and an
 app's page read the containers of the compose projects, and `GET /api/docker/overview` the usage of the whole host
 (`info` and `df`), from a cache: one read of the daemon shared by the requests that wait for it, served as it is for a
-minute, then served while it is read again, as the Waku version's `Cache` does; the overview, whose `df` is the
+minute, then served while it is read again; the overview, whose `df` is the
 daemon's slowest call, for five minutes. A failed read is not kept, and a failed reread keeps the last value; after a
 failure, the daemon is not asked again before a wait, from 2 seconds doubled up to a minute, and a failed read is
 tried again once its wait has passed. The server follows the
@@ -320,8 +309,8 @@ leave the services it stopped down. The container of Hangar needs a stop grace p
 ### Backups
 
 A backup zips the data folder of an app, `app-data/<path>` or `app-data/<app>`, as its entry in `hangar.yml`'s
-`backups` says (see [the store's docs](store.md#backups)), into `app-backups/<app>/<time>.zip`, the Waku version's
-archives: written as `.zip.partial`, renamed once complete, and the oldest removed beyond `keep`. Its include and
+`backups` says (see [the store's docs](store.md#backups)), into `app-backups/<app>/<time>.zip`, as 1.x
+named them: written as `.zip.partial`, renamed once complete, and the oldest removed beyond `keep`. Its include and
 exclude globs match dotfiles, and it follows no symbolic link. Its work on the disk runs on Tokio's blocking threads,
 and the backups of one app take turns.
 
@@ -384,12 +373,12 @@ call's parameters, a limit and a user included. Two cards that make the same cal
 options too; a different limit is another call. A call is fresh for the widget's `ttl`, 30 minutes unless `hangar.yml`
 says, then served while it is made again behind its reader for 15 minutes more, which is also how long a service that
 stopped answering keeps its last answer. A failed first call is not kept. An entry is forgotten once no reader would be
-served it any more, as a later read of the same part finds it. Nothing is called without a reader: the Waku version's
-keep-warm loop, which polled every widget every 30 seconds, is gone. The readers of a call share one load, which runs on
-its own, so a page that leaves does not cancel it. GitHub's releases and Finnhub's calls are kept per repository and
-per symbol, shared by every placement. A service that does not answer a part asked, or not as the server reads it, is a
-502, `widgets.unavailable`, the cause in the server's log. Docker's stats read `GET /api/docker/overview`, and the apps
-due an update from `GET /api/docker/apps`, as the image check marks them, both read again as the daemon's changes come.
+served it any more, as a later read of the same part finds it. Nothing is called without a reader. The readers of a call
+share one load, which runs on its own, so a page that leaves does not cancel it. GitHub's releases and Finnhub's calls
+are kept per repository and per symbol, shared by every placement. A service that does not answer a part asked, or not
+as the server reads it, is a 502, `widgets.unavailable`, the cause in the server's log. Docker's stats read
+`GET /api/docker/overview`, and the apps due an update from `GET /api/docker/apps`, as the image check marks them, both
+read again as the daemon's changes come.
 
 `GET /api/services/images/<key>/<id>` relays a Jellyfin poster, a Frigate thumbnail or a tcg-collector card, so that
 the browser needs neither the service's address nor its key. The id is the one the server wrote in a part, its kind
@@ -423,70 +412,41 @@ are not read in advance.
 
 **Settings → Hangar** reads `GET /api/self-update`: the image Hangar was started from, from its container's compose
 labels, its container named by the server's hostname, which Docker sets to its short id. It says instead why Hangar
-cannot update itself: no container of that name, a container compose did not create, or an update that runs.
-**Update Hangar** asks first, then `POST /api/self-update` starts the relay, `hangar-self-update`, as the Waku version
-does. The relay runs from the image Hangar runs, by its id, and pulls Hangar's service, then recreates it alone with
-`up -d --no-deps`. It mounts the daemon's socket, from where Hangar's own comes, and the project's folders at their
-paths on the host. The relay a previous update left is removed first, and a start while one runs is refused with a 409,
-`self_update.in_progress`; the server takes the starts one at a time. The relay stays once done, for `docker logs`.
+cannot update itself: no container of that name, a container compose did not create, or an update that runs. **Update
+Hangar** asks first, then `POST /api/self-update` starts the relay, `hangar-self-update`. The relay runs from the image
+Hangar runs, by its id, with Hangar's own environment and no healthcheck, and pulls Hangar's service, then recreates it
+alone with `up -d --no-deps`. It mounts the daemon's socket, from where Hangar's own comes, and the project's folders at
+their paths on the host. The relay a previous update left is removed first, with its anonymous volume, and a start while
+one runs is refused with a 409, `self_update.in_progress`; the server takes the starts one at a time. The relay stays
+once done, for `docker logs`.
 
 **User settings**, from the user's menu, picks the palette and the color mode, which the browser keeps in two cookies
 and applies at once. The page is English only: there is no language to pick.
 
-## Database
+## State
 
-Hangar keeps its own state in SQLite, through Drizzle: the Better Auth tables
-(`src/libs/db/schemas/auth-schema.ts`) and the notifications
-(`src/libs/db/schemas/notification-schema.ts`). Sidequest stores its jobs in the same file.
-
-To change the schema, edit those files, then run `npm run db:generate` and commit the folder it
-adds under `src/drizzle/`. The container applies pending migrations on every start.
+Hangar has no database. Its users are in the store's `hangar.yml`, its notifications in
+`app-data/hangar/notifications.json`, the last 100, and its jobs' history in memory, the last 50 runs. The rest is the
+data directory's files, laid out by the core's `DataDir`.
 
 ## Architecture
 
 ```
-src/
-├── app/        # what Waku needs: thin pages, middleware, API routes, styles
-├── modules/    # one per page domain: apps, store, terminal, settings, auth, notifications, widgets, common
-├── libs/       # framework-free libraries: hangar, docker, ssh, terminals, db, jobs, backups, env, …
-├── cli/        # the commander CLI
-└── drizzle/    # generated migrations
+crates/
+├── core/     # hangar-core: the store, the data directory, compose and docker, the backups; quoll's client alone
+├── api/      # hangar-api: the server's contract, one quoll::group! per area, and its OpenAPI document
+├── server/   # hangar-server: the routes of the contract on the core, the jobs, the sign-in, and the page
+└── cli/      # hangar-cli: the `hangar` binary, on the core
+web/          # the page: a Vite SPA on the TanStack Query hooks orval writes from the document
 ```
 
-- **`libs`** hold the logic as classes that take their dependencies through their constructor,
-  so a test can pass an in-memory database instead of mocking a module. `HangarStore` owns the
-  store clone, the links and the compose calls; `HangarConfig` reads `hangar.yml`; `HangarEnv`
-  manages `.env.global`; `Docker` wraps the daemon and caches its answers, refreshed by its events;
-  `AppBackups` zips an app's data folder, which the `BackupApp` job runs on the schedules
-  `BackupJobs` keeps in step with `hangar.yml`. `TerminalSessions` keeps the open terminals, whose
-  shells `ContainerShells` starts in a container and `HostShells` on the host, over SSH, signing in
-  from the terminal itself (`SshSignIn`, `SshTerminal`).
-  Slow reads go through the one `Cache` (`#libs/cache`, see [ADR 0001](adr/0001-cache.md)).
-- **`modules`** hold each page's server actions, components and hooks. The pages in `src/app` only
-  compose them.
-- **Server-only code** is bound in each library's `server/` entry point, guarded with
-  `import "server-only"`. The libraries themselves carry no guard, because three entry points run
-  in plain Node: the CLI, the migration script and the Sidequest worker (`sidequest.jobs.js`).
-
-The conventions — entry points, the `#libs/*` and `#*` import map, where code goes — are written
-down in [`AGENTS.md`](../AGENTS.md). Read it before adding a library or a module.
+The conventions, the Rust code's and the page's, are written down in [`AGENTS.md`](../AGENTS.md),
+[`docs/rust/CODING_RULES.md`](rust/CODING_RULES.md) and [`docs/web/CODING_RULES.md`](web/CODING_RULES.md). Read
+them before adding a crate, a module or a page.
 
 ## Adding a widget
 
-1. Create `src/modules/widgets/<app>/`: an `api/client.ts` built on `ServiceClient`, and a `.tsx`
-   exporting the widget's body (`load` and `render`), which `defineWidget` wraps in the cache, the
-   skeleton and the error card.
-2. Describe it in `<app>/descriptor.ts` with `describeWidget`: its schema
-   (`WidgetSchema.service("foo-status")` for a widget that reads a store app), the `app` it reads,
-   its title, its icon from [Dashboard Icons](https://dashboardicons.com) (`WidgetIcon.dashboard`)
-   and how to build it from its lazily imported module. No JSX there: the CLI loads the descriptors.
-3. List the descriptor in `src/modules/widgets/config/widgets.ts`.
-4. Document it in [`docs/widgets.md`](widgets.md).
-
-The existing widgets each come with tests next to them, against a mocked service; follow one of
-them.
-
-On the Rust server, the server knows the services and the page the widgets. A widget is:
+The server knows the services, and the page the widgets. A widget is:
 
 1. Its options in the core's `WidgetKind`, read from `hangar.yml` in `crates/core/src/store/config/widget.rs`, its type
    in the contract's `WidgetType`, and its service in `Declared::of` (`crates/server/src/services.rs`), whose `match`

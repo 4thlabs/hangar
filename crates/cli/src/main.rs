@@ -1,6 +1,6 @@
 //! `hangar`: Hangar from a shell, on `hangar-core`. It installs the store and brings its apps up and down, with the
-//! commands and the targets of the Node CLI, `bin/cli.js`, so that the same invocations work with both until the
-//! switch. It also hashes the password of a user of `hangar.yml`, for the Rust server.
+//! commands and the targets of 1.x's Node CLI, so that the same invocations still work. It also hashes the password of
+//! a user of `hangar.yml`, for the server.
 
 mod cli;
 mod environment;

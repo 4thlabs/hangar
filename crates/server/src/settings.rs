@@ -1,5 +1,5 @@
-//! The settings of the server, read from the environment once at the start, as the Waku version reads them in
-//! `src/libs/env/env.ts`: a value that is missing or bad stops the server with a message that names its variable.
+//! The settings of the server, read from the environment once at the start: a value that is missing or bad stops the
+//! server with a message that names its variable.
 
 mod auth;
 

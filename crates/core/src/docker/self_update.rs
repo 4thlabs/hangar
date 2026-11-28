@@ -1,5 +1,4 @@
-//! Hangar's update of itself: the container it runs in, pulled and recreated by compose from a relay container, as the
-//! Waku version does it in `src/libs/docker/self-update.ts`.
+//! Hangar's update of itself: the container it runs in, pulled and recreated by compose from a relay container.
 //!
 //! Compose cannot run from inside Hangar for this: recreating the container stops it, and the command with it, before
 //! the new one is started. A relay container runs the commands instead, from the image Hangar runs, which carries the
