@@ -74,26 +74,26 @@ On start, the entrypoint starts the server on port `3010`. A health check polls 
 
 ## Environment variables
 
-| Variable                    | Required | Description                                                                                            |
-| --------------------------- | :------: | ------------------------------------------------------------------------------------------------------ |
-| `HANGAR_STORE_URL`          |    ✓     | Git URL of your store. Cloned into `app-store/` on first install, then fast-forwarded.                 |
-| `DOMAIN`                    |    ✓     | Base domain of your apps. A widget links to `https://<container>.<DOMAIN>` unless told otherwise.      |
-| `HANGAR_DATA_DIR`           |    ✓     | The data directory. The image defaults to `/app/data`; set it to the host path, as above.              |
-| `HANGAR_URL`                |    ✓     | The URL you open Hangar at, an origin alone: `https://hangar.example.com`. See below.                  |
-| `HANGAR_SECRET`             |    ✓     | At least 32 bytes, which sign the session cookies. Generate one with `openssl rand -base64 32`.        |
-| `<NAME>_PASSWORD_HASH`      |          | The [password's hash](#a-users-password-hash) of a user of `hangar.yml`.                               |
-| `HANGAR_OIDC_ISSUER`        |          | An OpenID Connect provider users may sign in with, as [the store](store.md#users) describes.           |
-| `HANGAR_OIDC_CLIENT_ID`     |          | The client the provider knows Hangar as. Required with `HANGAR_OIDC_ISSUER`.                           |
-| `HANGAR_OIDC_CLIENT_SECRET` |          | The client's secret, for a confidential client.                                                        |
-| `HANGAR_OIDC_REDIRECT_URL`  |          | Where the provider sends the browser back: `$HANGAR_URL/api/auth/oidc/callback` by default.            |
-| `GITHUB_TOKEN`              |          | Raises the GitHub API rate limit for the [GitHub releases widget](widgets.md#github-releases).         |
-| `FINNHUB_API_KEY`           |          | The Finnhub API key the [stock prices widget](widgets.md#stock-prices) needs.                          |
-| `HANGAR_SSH_HOST`           |          | The host the [header's terminal](#terminal-on-the-host) signs in to over SSH.                          |
-| `HANGAR_SSH_USER`           |          | The account it signs in as. The terminal needs both this and `HANGAR_SSH_HOST`.                        |
-| `HANGAR_SSH_PORT`           |          | The SSH port, `22` by default.                                                                         |
-| `PUID` / `PGID`             |          | User and group id (default `1000`), inherited by the stacks' compose environment.                      |
-| `TZ`                        |          | The time zone the jobs' schedules are read in, as `Europe/Paris`: UTC without it.                      |
-| `HOST` / `PORT`             |          | Where the server listens, `0.0.0.0` and `3010` by default. A `HOST` must cover `127.0.0.1`: see below. |
+| Variable                    | Required | Description                                                                                                       |
+| --------------------------- | :------: | ----------------------------------------------------------------------------------------------------------------- |
+| `HANGAR_STORE_URL`          |    ✓     | Git URL of your store. Cloned into `app-store/` on first install, then fast-forwarded.                            |
+| `DOMAIN`                    |    ✓     | Base domain of your apps. A widget links to `https://<container>.<DOMAIN>` unless told otherwise.                 |
+| `HANGAR_DATA_DIR`           |    ✓     | The data directory. The image defaults to `/app/data`; set it to the host path, as above.                         |
+| `HANGAR_URL`                |    ✓     | The URL you open Hangar at, an origin alone: `https://hangar.example.com`. See below.                             |
+| `HANGAR_SECRET`             |    ✓     | At least 32 bytes, which sign the session cookies. Generate one with `openssl rand -base64 32`.                   |
+| `<NAME>_PASSWORD_HASH`      |          | The [password's hash](#a-users-password-hash) of a user of `hangar.yml`.                                          |
+| `HANGAR_OIDC_ISSUER`        |          | An OpenID Connect provider users may sign in with, as [the store](store.md#users) describes.                      |
+| `HANGAR_OIDC_CLIENT_ID`     |          | The client the provider knows Hangar as. Required with `HANGAR_OIDC_ISSUER`.                                      |
+| `HANGAR_OIDC_CLIENT_SECRET` |          | The client's secret, for a confidential client.                                                                   |
+| `HANGAR_OIDC_REDIRECT_URL`  |          | Where the provider sends the browser back: `$HANGAR_URL/api/auth/oidc/callback` by default.                       |
+| `GITHUB_TOKEN`              |          | Raises the GitHub API rate limit for the [GitHub releases widget](widgets.md#github-releases).                    |
+| `FINNHUB_API_KEY`           |          | The Finnhub API key the [stock prices widget](widgets.md#stock-prices) needs.                                     |
+| `HANGAR_SSH_HOST`           |          | The host the [header's terminal](#terminal-on-the-host) signs in to over SSH.                                     |
+| `HANGAR_SSH_USER`           |          | The account it signs in as. The terminal needs both this and `HANGAR_SSH_HOST`.                                   |
+| `HANGAR_SSH_PORT`           |          | The SSH port, `22` by default.                                                                                    |
+| `PUID` / `PGID`             |          | User and group id (default `1000`), inherited by the stacks' compose environment.                                 |
+| `TZ`                        |          | The time zone the jobs' schedules are read in, as `Europe/Paris`: UTC without it.                                 |
+| `HOST` / `PORT`             |          | Where the server listens, `0.0.0.0` and `3010` by default. A `HOST` must cover `127.0.0.1`, for the health check. |
 
 Every variable is validated at startup: a missing or malformed one stops the server, and its log names every variable
 at fault, rather than surfacing later as a broken page. `<NAME>_PASSWORD_HASH` is the exception: it is checked when a
@@ -293,10 +293,8 @@ the file are left alone. A `hangar-self-update` container runs the two commands 
 Hangar cannot recreate the container it runs in. It stays once done, until the next update, so
 `docker logs hangar-self-update` shows how the last one went.
 
-That container runs Compose in your `compose.yml`'s folder, with Hangar's own environment but not your shell's. A
-variable the file interpolates takes the value Hangar was started with, as `PUID`, over the `.env` next to it: a value
-changed in `.env` since then is taken by a `docker compose up -d` by hand. Any other variable must come from that
-`.env`, not from `export`s.
+That container runs Compose in your `compose.yml`'s folder as you would by hand, but with no environment of its own:
+the variables the file needs must come from the `.env` next to it, as it is when you update, not from `export`s.
 
 An upgrade from 1.x changes the accounts, two variables and the compose file first: see
 [Upgrading from 1.x](upgrading.md).

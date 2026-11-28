@@ -259,7 +259,7 @@ jobs:
 
   image:
     name: Build ${{ matrix.platform }}
-    needs: [rust, web, image-check]
+    needs: [ci, rust, web, image-check]
     # A merged PR (a push to main) publishes `edge`; a `v*` tag publishes the release.
     if: github.event_name == 'push'
 

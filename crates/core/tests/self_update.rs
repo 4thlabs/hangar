@@ -2,6 +2,7 @@
 //! each request: what the read and the start inspect, and the relay the start creates, removes and starts.
 
 use std::collections::HashMap;
+use std::os::unix::fs::PermissionsExt as _;
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, Bytes};
@@ -170,7 +171,7 @@ fn hangar() -> Value {
         "State": { "Running": true },
         "Config": {
             "Image": "ghcr.io/4thlabs/hangar:latest",
-            "Env": ["PATH=/usr/bin:/bin", "PUID=99", "PGID=100", "HANGAR_DATA_DIR=/srv/hangar/data"],
+            "Env": ["PATH=/usr/bin:/bin", "PUID=1000", "DOCKER_HOST=tcp://socket-proxy:2375"],
             "Labels": {
                 "com.docker.compose.project": "hangar",
                 "com.docker.compose.service": "hangar",
@@ -341,7 +342,10 @@ async fn starts_a_relay_from_the_running_image_that_pulls_then_recreates_hangar_
             "Entrypoint": [
                 "sh",
                 "-c",
-                r#"docker compose "$@" pull "$SERVICE" && docker compose "$@" up -d --no-deps "$SERVICE""#,
+                concat!(
+                    r#"env -i PATH="$PATH" PWD="$PWD" docker compose "$@" pull "$SERVICE" && "#,
+                    r#"env -i PATH="$PATH" PWD="$PWD" docker compose "$@" up -d --no-deps "$SERVICE""#,
+                ),
                 "sh",
                 "-p",
                 "hangar",
@@ -353,13 +357,7 @@ async fn starts_a_relay_from_the_running_image_that_pulls_then_recreates_hangar_
                 "/srv/shared/proxy.yml",
             ],
             "Cmd": [],
-            "Env": [
-                "PATH=/usr/bin:/bin",
-                "PUID=99",
-                "PGID=100",
-                "HANGAR_DATA_DIR=/srv/hangar/data",
-                "SERVICE=hangar",
-            ],
+            "Env": ["SERVICE=hangar"],
             "WorkingDir": "/srv/hangar",
             "Healthcheck": { "Test": ["NONE"] },
             "HostConfig": {
@@ -384,30 +382,79 @@ fn created(daemon: &FakeDaemon) -> Value {
 }
 
 #[tokio::test]
-async fn gives_the_relay_hangar_s_environment_for_compose_to_interpolate_as_hangar_was_started() {
-    let mut container = hangar();
-    container["Config"]["Env"] = json!([
-        "PUID=99",
-        "PGID=100",
-        "SERVICE=other",
-        "HANGAR_URL=https://h.example.com"
-    ]);
-    let (daemon, docker) = FakeDaemon::with(&container, None).await;
+async fn runs_compose_as_by_hand_from_the_project_s_folder_with_path_and_pwd_alone() {
+    let (daemon, docker) = FakeDaemon::with(&hangar(), None).await;
 
     docker
         .start_self_update(Some(HANGAR))
         .await
         .expect("started");
 
-    // Compose reads the shell's `PUID` over `.env`: the image's 1000 would recreate Hangar as another user.
+    // The relay's command, run here with what the relay would inherit, from the image and from a Hangar behind a
+    // socket proxy, and a `docker` that writes down how compose was called.
+    let entrypoint: Vec<String> =
+        serde_json::from_value(created(&daemon)["Entrypoint"].clone()).expect("the entrypoint");
+    let dir = tempfile::tempdir().expect("a folder");
+    let log = dir.path().join("docker.log");
+    let fake = dir.path().join("docker");
+
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\necho \"args: $*\" >> '{}'\nenv | sort >> '{}'\n",
+            log.display(),
+            log.display()
+        ),
+    )
+    .expect("written");
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("executable");
+
+    let path = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").expect("the tests have a PATH")
+    );
+    let status = std::process::Command::new(&entrypoint[0])
+        .args(&entrypoint[1..])
+        .current_dir(dir.path())
+        .env_clear()
+        .env("PATH", &path)
+        .env("SERVICE", "hangar")
+        .env("PUID", "1000")
+        .env("DOCKER_HOST", "tcp://socket-proxy:2375")
+        .env("HANGAR_DATA_DIR", "/app/data")
+        .status()
+        .expect("the script ran");
+
+    assert!(status.success());
+
+    let logged = std::fs::read_to_string(&log).expect("docker ran");
+    let calls: Vec<&str> = logged
+        .lines()
+        .filter(|line| line.starts_with("args: "))
+        .collect();
+
     assert_eq!(
-        created(&daemon)["Env"],
-        json!([
-            "PUID=99",
-            "PGID=100",
-            "HANGAR_URL=https://h.example.com",
-            "SERVICE=hangar"
-        ])
+        calls,
+        [
+            "args: compose -p hangar --project-directory /srv/hangar -f /srv/hangar/compose.yml -f /srv/shared/proxy.yml pull hangar",
+            "args: compose -p hangar --project-directory /srv/hangar -f /srv/hangar/compose.yml -f /srv/shared/proxy.yml up -d --no-deps hangar",
+        ]
+    );
+
+    // Compose reads the shell's variables over the project's `.env`: none of the relay's reaches it.
+    for variable in ["SERVICE=", "PUID=", "DOCKER_HOST=", "HANGAR_DATA_DIR="] {
+        assert!(
+            !logged.contains(variable),
+            "{variable} reached compose:\n{logged}"
+        );
+    }
+    assert!(logged.contains(&format!("PATH={path}")), "{logged}");
+    let folder = dir.path().canonicalize().expect("its path");
+
+    assert!(
+        logged.contains(&format!("PWD={}", folder.display())),
+        "{logged}"
     );
 }
 

@@ -6,7 +6,8 @@
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint web/src --max-warnings 0"
+    "lint": "eslint web/src --max-warnings 0",
+    "lint:fix": "eslint web/src --fix"
   },
   "devDependencies": {
     "@babel/core": "^7.29.7",

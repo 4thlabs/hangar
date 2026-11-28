@@ -173,9 +173,6 @@ pub(crate) struct InspectedConfig {
     pub(crate) image: String,
     #[serde(deserialize_with = "null_as_default")]
     pub(crate) labels: HashMap<String, String>,
-    /// Its environment, `NAME=value`: the image's, with what it was started with over it.
-    #[serde(deserialize_with = "null_as_default")]
-    pub(crate) env: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

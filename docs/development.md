@@ -34,7 +34,7 @@ CI runs on every pull request and push to `main`. Its `ci` job runs `format:chec
 the Cargo workspace, and its `web` job builds, lints and tests the page (see the Rust section of
 [`AGENTS.md`](../AGENTS.md)). Its `cli` job builds the static `hangar` binary for the host, and `image-check` builds
 the image. Each push to `main` (a merged pull request) and each `v*` tag also builds the image for `amd64` and `arm64`
-and publishes it to `ghcr.io/4thlabs/hangar`, once the `rust`, `web` and `image-check` jobs pass: as `edge` for
+and publishes it to `ghcr.io/4thlabs/hangar`, once the `ci`, `rust`, `web` and `image-check` jobs pass: as `edge` for
 `main`, as the release tags for a `v*` tag.
 
 A release is cut with `gh release create vX.Y.Z --notes "…"`, which pushes the tag. The `v*` tag
@@ -414,8 +414,9 @@ are not read in advance.
 labels, its container named by the server's hostname, which Docker sets to its short id. It says instead why Hangar
 cannot update itself: no container of that name, a container compose did not create, or an update that runs. **Update
 Hangar** asks first, then `POST /api/self-update` starts the relay, `hangar-self-update`. The relay runs from the image
-Hangar runs, by its id, with Hangar's own environment and no healthcheck, and pulls Hangar's service, then recreates it
-alone with `up -d --no-deps`. It mounts the daemon's socket, from where Hangar's own comes, and the project's folders at
+Hangar runs, by its id, with no healthcheck, and pulls Hangar's service, then recreates it alone with
+`up -d --no-deps`, compose run under `env -i` with `PATH` and `PWD` alone, as by hand from the project's folder: it
+reads the project's `.env` as it is, and none of the relay's variables. It mounts the daemon's socket, from where Hangar's own comes, and the project's folders at
 their paths on the host. The relay a previous update left is removed first, with its anonymous volume, and a start while
 one runs is refused with a 409, `self_update.in_progress`; the server takes the starts one at a time. The relay stays
 once done, for `docker logs`.
