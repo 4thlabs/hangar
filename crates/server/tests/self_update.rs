@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::State;
@@ -26,8 +27,18 @@ const URL: &str = "https://hangar.example.com";
 /// The hostname of Hangar's container, its short id.
 const HANGAR: &str = "4f1c2a9e7b3d";
 
+/// The relay's name.
+const RELAY: &str = "hangar-self-update";
+
+/// The route that creates a container.
+const CREATE: &str = "POST /containers/create";
+
+/// How long the fake daemon takes to create a container.
+const CREATE_TAKES: Duration = Duration::from_millis(200);
+
 /// A daemon that answers each `METHOD /path` as the test says, Docker's 404 of a container that does not exist
-/// otherwise, records the routes it was sent, and never sends an event.
+/// otherwise, records the routes it was sent, and never sends an event. Unless the test says otherwise, it creates the
+/// relay as Docker does, in a moment, as one that runs from then on, and refuses a second of its name with a 409.
 #[derive(Debug, Default)]
 struct FakeDaemon {
     answers: Mutex<HashMap<String, (StatusCode, Value)>>,
@@ -57,11 +68,6 @@ impl FakeDaemon {
                 }),
             )
             .on(
-                "POST /containers/create",
-                StatusCode::CREATED,
-                &json!({ "Id": "relay-id" }),
-            )
-            .on(
                 "POST /containers/relay-id/start",
                 StatusCode::NO_CONTENT,
                 &Value::Null,
@@ -84,6 +90,28 @@ impl FakeDaemon {
             .expect("no test panics with the lock")
             .insert(route.to_owned(), (status, body.clone()));
         self
+    }
+
+    /// Creates the relay, after the moment Docker takes, which leaves another start the time to look for one: then it
+    /// runs, as once started, and a second of its name is refused.
+    async fn create(&self) -> (StatusCode, Value) {
+        tokio::time::sleep(CREATE_TAKES).await;
+
+        let mut answers = self.answers.lock().expect("no test panics with the lock");
+        let relay = format!("GET /containers/{RELAY}/json");
+
+        if answers.contains_key(&relay) {
+            let message = format!("Conflict. The container name \"/{RELAY}\" is already in use");
+
+            return (StatusCode::CONFLICT, json!({ "message": message }));
+        }
+
+        answers.insert(
+            relay,
+            (StatusCode::OK, json!({ "State": { "Running": true } })),
+        );
+
+        (StatusCode::CREATED, json!({ "Id": "relay-id" }))
     }
 
     /// The routes it was sent that were not reads.
@@ -116,18 +144,20 @@ impl FakeDaemon {
             .expect("no test panics with the lock")
             .push(route.clone());
 
-        let (status, body) = daemon
+        let answer = daemon
             .answers
             .lock()
             .expect("no test panics with the lock")
             .get(&route)
-            .cloned()
-            .unwrap_or_else(|| {
-                (
-                    StatusCode::NOT_FOUND,
-                    json!({ "message": format!("No such container: {path}") }),
-                )
-            });
+            .cloned();
+        let (status, body) = match answer {
+            Some(answer) => answer,
+            None if route == CREATE => daemon.create().await,
+            None => (
+                StatusCode::NOT_FOUND,
+                json!({ "message": format!("No such container: {path}") }),
+            ),
+        };
         let body = if body.is_null() {
             Body::empty()
         } else {
@@ -226,12 +256,6 @@ async fn reads_the_image_then_starts_the_relay_and_tells_it_runs() {
         ["POST /containers/create", "POST /containers/relay-id/start"]
     );
 
-    daemon.on(
-        "GET /containers/hangar-self-update/json",
-        StatusCode::OK,
-        &json!({ "State": { "Running": true } }),
-    );
-
     assert_eq!(
         api.self_update().status().await.expect("the status"),
         SelfUpdateView::Unavailable {
@@ -296,7 +320,7 @@ async fn answers_a_daemon_that_fails_with_its_codes_and_not_its_words() {
     let (daemon, docker_host) = FakeDaemon::serve().await;
 
     daemon.on(
-        "POST /containers/create",
+        CREATE,
         StatusCode::INTERNAL_SERVER_ERROR,
         &json!({ "message": "mounts denied: /srv/hangar" }),
     );
@@ -321,5 +345,33 @@ async fn answers_a_daemon_that_fails_with_its_codes_and_not_its_words() {
                 .expect_err("no daemon")
         ),
         ErrorCode::DockerUnavailable
+    );
+}
+
+#[tokio::test]
+async fn starts_one_relay_for_two_starts_at_once_and_tells_the_other_one_runs() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+    let api = serve(dir.path(), &docker_host, Some(HANGAR)).await;
+
+    let (first, second) = (api.self_update(), api.self_update());
+    let (first, second) = tokio::join!(first.start(), second.start());
+    let mut outcomes = [first, second];
+
+    outcomes.sort_by_key(Result::is_err);
+
+    let [started, refused] = outcomes;
+
+    assert_eq!(
+        started.expect("one starts").image,
+        "ghcr.io/4thlabs/hangar:latest"
+    );
+    assert_eq!(
+        code(&refused.expect_err("the other is refused")),
+        ErrorCode::SelfUpdateInProgress
+    );
+    assert_eq!(
+        daemon.changes(),
+        [CREATE, "POST /containers/relay-id/start"]
     );
 }

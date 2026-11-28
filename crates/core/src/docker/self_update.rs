@@ -110,7 +110,9 @@ impl Docker {
     /// Hangar's own comes, and the project's folders at their paths on the host, as the daemon resolves the compose
     /// files' relative paths against those, and `${PWD}` from the relay's working directory.
     ///
-    /// Two starts at once may both find no relay: the second's create then fails, as the name is taken.
+    /// Two starts at once may both find no relay, or one find the relay the other created and has not started yet, as
+    /// one that does not run: the second's create then fails, as the name is taken, or it removes the first's relay,
+    /// whose start then fails. A caller serializes its starts, as the server does.
     ///
     /// # Errors
     ///
