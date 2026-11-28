@@ -6,6 +6,7 @@ import {
   getDockerProjectQueryOptions,
   getDockerProjectsQueryKey,
   getDockerProjectsQueryOptions,
+  getSwarmViewQueryKey,
   type DockerChange,
 } from "#libs/api";
 
@@ -27,4 +28,6 @@ export const staleAfterDockerChange: Readonly<Record<DockerChange, readonly Quer
   // The projects, each project's detail under them, and the compose batches, as one starts or ends.
   containers: [getDockerProjectsQueryKey(), getComposeBatchesQueryKey()],
   overview: [getDockerOverviewQueryKey()],
+  // The swarm, and the tasks of its stacks under it.
+  swarm: [getSwarmViewQueryKey()],
 };

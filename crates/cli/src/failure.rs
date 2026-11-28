@@ -5,7 +5,7 @@ use std::io;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use hangar_core::{ComposeError, PasswordError, RunError, StoreError};
+use hangar_core::{ComposeError, PasswordError, RunError, StackError, StoreError};
 
 /// A command that failed, or that was refused before it ran.
 #[derive(Debug, thiserror::Error)]
@@ -48,6 +48,10 @@ pub(crate) enum Failure {
         apps: Vec<String>,
     },
 
+    /// A `docker stack` command failed on an app, or was refused before it ran.
+    #[error(transparent)]
+    Stack(#[from] StackError),
+
     /// A command run as it is, as `docker compose ls`, failed.
     #[error(transparent)]
     Run(#[from] RunError),
@@ -83,6 +87,7 @@ impl Failure {
             Self::Compose(error) => Self::compose_exit_code(error),
             Self::Batch(error) => Self::compose_exit_code(error),
             Self::NoCompose(failure) => failure.exit_code(),
+            Self::Stack(StackError::Failed { source, .. }) => source.exit_code(),
             _ => 1,
         }
     }
@@ -121,6 +126,17 @@ impl Failure {
                 ..
             },
         ) = compose
+        {
+            return format!("{error}, exit {}", self.exit_code());
+        }
+
+        // Docker's stderr went on the terminal it inherited already.
+        if let Self::Stack(
+            error @ StackError::Failed {
+                source: RunError::Failed { .. },
+                ..
+            },
+        ) = self
         {
             return format!("{error}, exit {}", self.exit_code());
         }

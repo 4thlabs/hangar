@@ -18,6 +18,7 @@ use crate::jobs::{Clock, HangarJobs, Jobs, Updates};
 use crate::notifications::Notifier;
 use crate::services::ServicesState;
 use crate::store::StoreState;
+use crate::swarm::SwarmState;
 use crate::trailing_slash::TrailingSlash;
 use crate::widgets::WidgetsState;
 
@@ -29,6 +30,7 @@ pub struct App {
     pub(crate) docker: Arc<DockerState>,
     pub(crate) notifier: Notifier,
     pub(crate) compose: Arc<ComposeState>,
+    pub(crate) swarm: Arc<SwarmState>,
     pub(crate) jobs: Arc<Jobs>,
     pub(crate) backups: Arc<Backups>,
     pub(crate) widgets: Arc<WidgetsState>,
@@ -63,6 +65,13 @@ impl App {
             notifier.clone(),
             Arc::clone(&locks),
         );
+        let swarm = SwarmState::new(
+            settings,
+            runtime.clone(),
+            Arc::clone(&docker_state),
+            notifier.clone(),
+            Arc::clone(&locks),
+        );
         let backups = Arc::new(Backups::new(
             settings,
             runtime.clone(),
@@ -78,6 +87,7 @@ impl App {
                 docker_changes,
                 notifier.clone(),
                 Arc::clone(&locks),
+                Arc::clone(&swarm),
             ),
             widgets: WidgetsState::new(settings, runtime.clone()),
             services: ServicesState::new(settings, runtime.clone()),
@@ -88,6 +98,7 @@ impl App {
                 notifier.clone(),
                 locks,
             ),
+            swarm,
             docker: docker_state,
             notifier,
             jobs: HangarJobs::scheduler(updates, Arc::clone(&backups), Clock::System),
@@ -134,6 +145,7 @@ pub fn router(app: App) -> axum::Router {
         docker: app.clone(),
         notifications: app.clone(),
         compose: app.clone(),
+        swarm: app.clone(),
         jobs: app.clone(),
         backups: app.clone(),
         widgets: app.clone(),

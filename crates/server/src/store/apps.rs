@@ -134,7 +134,9 @@ services:
         }
     }
 
-    /// Uninstalls `app`, which the store reads: its link is removed once compose has taken it down, or kept.
+    /// Uninstalls `app`, which the store reads: its link is removed once compose has taken it down, or kept, and its
+    /// stack removed when this node is a manager and the swarm runs one of it, while its `compose.swarm.yml` is still
+    /// in reach; a stack left is notified, and does not keep the app installed.
     async fn take_down(&self, app: StoreApp) -> Result<StoreApp> {
         let failed = || ErrorCode::UninstallFailed {
             app: app.name.clone(),
@@ -157,6 +159,7 @@ services:
                 | ComposeError::Invalid { .. }
                 | ComposeError::Unchecked { .. } => Failure::logged(failed(), &error),
             })?;
+        self.swarm.remove_on_uninstall(&app.id).await;
         self.store
             .uninstall_app(&app.id)
             .await

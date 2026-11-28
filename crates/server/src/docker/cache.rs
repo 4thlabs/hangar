@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
-use hangar_core::DockerError;
+use hangar_core::{DockerError, SwarmError};
 use tokio::time::Instant;
 
 use crate::failure::Failure;
@@ -22,6 +22,10 @@ pub(crate) enum LoadError {
     /// The daemon did not answer, or answered with an error.
     #[error(transparent)]
     Docker(#[from] DockerError),
+    /// The swarm could not be read: the daemon did not answer, or answered with an error of its own, as a manager that
+    /// lost its quorum.
+    #[error(transparent)]
+    Swarm(#[from] SwarmError),
     /// The load panicked: a bug, which the next load may not meet.
     #[error("the read of the {value} panicked")]
     Panicked {
@@ -34,7 +38,7 @@ pub(crate) enum LoadError {
 type Loading<T> = Shared<BoxFuture<'static, Loaded<T>>>;
 
 /// How a value is read from the daemon.
-type Load<T> = Box<dyn Fn() -> BoxFuture<'static, Result<T, DockerError>> + Send + Sync>;
+type Load<T> = Box<dyn Fn() -> BoxFuture<'static, Result<T, LoadError>> + Send + Sync>;
 
 /// How long a value is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +92,7 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
 
     /// A value called `name` in the log, kept by `policy`, read by `load`; `on_change` is called once a reload changes
     /// it.
-    pub(crate) fn new<L, F>(
+    pub(crate) fn new<L, F, E>(
         name: &'static str,
         policy: Policy,
         load: L,
@@ -96,12 +100,13 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
     ) -> Arc<Self>
     where
         L: Fn() -> F + Send + Sync + 'static,
-        F: Future<Output = Result<T, DockerError>> + Send + 'static,
+        F: Future<Output = Result<T, E>> + Send + 'static,
+        E: Into<LoadError>,
     {
         Arc::new(Self {
             name,
             policy,
-            load: Box::new(move || load().boxed()),
+            load: Box::new(move || load().map(|loaded| loaded.map_err(Into::into)).boxed()),
             on_change: Box::new(on_change),
             state: Mutex::new(State {
                 value: None,
@@ -252,7 +257,7 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
                 .await
             {
                 Ok(Ok(value)) => Ok(Arc::new(value)),
-                Ok(Err(error)) => Err(Arc::new(LoadError::Docker(error))),
+                Ok(Err(error)) => Err(Arc::new(error)),
                 Err(_) => Err(Arc::new(LoadError::Panicked { value: this.name })),
             };
 

@@ -5,7 +5,7 @@ use std::io;
 use std::pin::pin;
 use std::process::ExitCode;
 
-use hangar_core::{CancellationToken, ComposeError, RunError, Runtime};
+use hangar_core::{CancellationToken, ComposeError, RunError, Runtime, StackError};
 
 use crate::failure::Failure;
 use crate::terminal::Terminal;
@@ -137,8 +137,10 @@ impl Interrupts {
 
     /// Whether the child ended on SIGINT, killed by it or exiting with 130 as compose does.
     fn ended_on_sigint(failure: &Failure) -> bool {
-        let Failure::Compose(ComposeError::Failed { source, .. }) = failure else {
-            return false;
+        let source = match failure {
+            Failure::Compose(ComposeError::Failed { source, .. })
+            | Failure::Stack(StackError::Failed { source, .. }) => source,
+            _ => return false,
         };
         let is_child_end = matches!(source, RunError::Failed { .. } | RunError::Killed { .. });
 

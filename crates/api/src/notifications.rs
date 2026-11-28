@@ -80,6 +80,22 @@ pub enum NotificationMessage {
         /// Why, as the run of its job keeps it.
         error: ErrorDetail,
     },
+    /// A stack was deployed, or updated, and its replicas run.
+    StackDeployed {
+        /// The stack, the app's id.
+        stack: String,
+    },
+    /// A stack's deploy failed: why is in its output, and in the server's log.
+    StackDeployFailed {
+        /// The stack, the app's id.
+        stack: String,
+    },
+    /// An app was uninstalled, but its stack could not be removed: it is left to remove from a manager, and the server's
+    /// log says why.
+    StackLeftover {
+        /// The stack, the app's id.
+        stack: String,
+    },
     /// The services a backup stopped did not start again: the app is left down.
     BackupRestartFailed {
         /// The app.

@@ -1,5 +1,6 @@
 //! The command line, as the Node CLI's commander definitions take it: `hangar store install`, `store up`,
-//! `store down`, `store ls` and `store <target> <command>`; and `hangar user hash`, the Rust server's alone.
+//! `store down`, `store ls` and `store <target> <command>`; `hangar swarm <target> <command>` and `swarm ls`; and
+//! `hangar user hash`, the Rust server's alone.
 
 use std::process::ExitCode;
 
@@ -7,7 +8,7 @@ use clap::{Parser, Subcommand};
 
 use crate::failure::Failure;
 use crate::hangar::Hangar;
-use crate::request::ComposeRequest;
+use crate::request::{ComposeRequest, StackRequest};
 use crate::user::UserCommands;
 
 /// Hangar from a shell: the store and the compose commands on its apps.
@@ -40,6 +41,35 @@ Examples:
         command: StoreCommand,
     },
 
+    /// Commands for the apps that run in the swarm.
+    #[command(
+        arg_required_else_help = true,
+        after_help = "\
+hangar swarm <target> <command> [args...] runs a docker stack command on a target: an app by its id, a category of \
+hangar.yml, or `deploy` and `rm` alone for every app with a compose.swarm.yml. A group covers its apps that have one. \
+The arguments are passed to docker as they are, after Hangar's own.
+
+Commands:
+  deploy [args...]            docker stack deploy -c compose.yml -c compose.swarm.yml --detach=false ...args <app>
+  config [args...]            docker stack config -c compose.yml -c compose.swarm.yml ...args
+  rm [args...]                docker stack rm ...args <app>
+  ps [args...]                docker stack ps ...args <app>
+  services [args...]          docker stack services ...args <app>
+  logs <service> [args...]    docker service logs ...args <app>_<service>
+
+On one app, docker gets the terminal; on several, `deploy` runs one app at a time, `rm` in reverse, any other on \
+every app at once.
+
+Examples:
+  hangar swarm deploy
+  hangar swarm Media rm
+  hangar swarm miniflux logs db -f"
+    )]
+    Swarm {
+        #[command(subcommand)]
+        command: SwarmCommand,
+    },
+
     /// Commands for the users of hangar.yml, who sign in to the Rust server.
     #[command(arg_required_else_help = true)]
     User {
@@ -54,6 +84,22 @@ enum UserCommand {
     /// Prints the argon2id hash of a password, for the `passwordHash` of a user in hangar.yml. The password is asked
     /// on the terminal, or read from the first line of stdin.
     Hash,
+}
+
+/// The commands of `hangar swarm`.
+#[derive(Debug, Subcommand)]
+enum SwarmCommand {
+    /// Shows the stacks running in the swarm: `docker stack ls`.
+    Ls {
+        /// Passed to `docker stack ls`.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+
+    /// `<target> <command> [args...]`: a docker stack command on an app, a category, or `deploy` and `rm` on every app
+    /// with a compose.swarm.yml.
+    #[command(external_subcommand)]
+    Target(Vec<String>),
 }
 
 /// The commands of `hangar store`.
@@ -93,6 +139,12 @@ impl Cli {
     pub(crate) async fn run(self, hangar: &Hangar) -> Result<(), Failure> {
         let command = match self.command {
             Commands::Store { command } => command,
+            Commands::Swarm {
+                command: SwarmCommand::Ls { args },
+            } => return hangar.list_stacks(&args).await,
+            Commands::Swarm {
+                command: SwarmCommand::Target(args),
+            } => return hangar.stack(StackRequest::parse(args)?).await,
             Commands::User {
                 command: UserCommand::Hash,
             } => return UserCommands::hash().await,
@@ -133,7 +185,7 @@ impl Cli {
 mod tests {
     use clap::Parser;
 
-    use super::{Cli, Commands, StoreCommand, UserCommand};
+    use super::{Cli, Commands, StoreCommand, SwarmCommand, UserCommand};
 
     fn store(args: &[&str]) -> StoreCommand {
         let cli = Cli::try_parse_from(["hangar", "store"].iter().chain(args))
@@ -161,6 +213,29 @@ mod tests {
         };
 
         assert_eq!(args, ["jellyfin", "logs", "-f"]);
+    }
+
+    #[test]
+    fn takes_anything_after_swarm_but_ls_as_a_target_and_its_command() {
+        let swarm = |args: &[&str]| {
+            let cli = Cli::try_parse_from(["hangar", "swarm"].iter().chain(args))
+                .expect("the command line parses");
+            let Commands::Swarm { command } = cli.command else {
+                panic!("`hangar swarm` is the swarm's command");
+            };
+
+            command
+        };
+
+        let SwarmCommand::Target(args) = swarm(&["miniflux", "logs", "db", "-f"]) else {
+            panic!("`swarm miniflux` names a target");
+        };
+        let SwarmCommand::Ls { args: ls } = swarm(&["ls", "--format", "json"]) else {
+            panic!("`swarm ls` lists the stacks");
+        };
+
+        assert_eq!(args, ["miniflux", "logs", "db", "-f"]);
+        assert_eq!(ls, ["--format", "json"]);
     }
 
     #[test]

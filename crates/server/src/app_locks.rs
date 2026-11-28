@@ -1,5 +1,7 @@
-//! The installed apps that a command holds, a compose batch over them, an install or an uninstall of one, or a backup
-//! that stops its services, so that two never run on one app at once, and the store's sync, which no batch runs beside.
+//! The installed apps that a command holds, a compose batch over them, an install or an uninstall of one, a backup
+//! that stops its services, or a deploy or a removal of its stack, so that two never run on one app at once, and the
+//! store's sync, which no batch runs beside. An app's stack is apart from its compose project: a compose batch and a
+//! deploy of its stack run on one app at once, an uninstall, which removes both, beside neither.
 //! An uninstall's `down` then its unlink, with an `up` of a batch between them, would leave a stack running that no
 //! installed app manages; a sync pulls and links the files a batch's compose reads; an `up` while a backup has stopped
 //! the services would zip a live database, and a `down` would make its start fail.
@@ -25,6 +27,8 @@ struct Held {
     changes: BTreeSet<String>,
     /// The apps a backup that stops their services holds.
     backups: BTreeSet<String>,
+    /// The apps whose stack a deploy or a removal holds.
+    stacks: BTreeSet<String>,
     /// Whether a sync of the store runs.
     is_syncing: bool,
 }
@@ -38,6 +42,8 @@ enum Holder {
     Change,
     /// A backup that stops the services.
     Backup,
+    /// A deploy or a removal of the app's stack.
+    Stack,
 }
 
 /// The apps a command holds, until it is dropped.
@@ -121,7 +127,7 @@ impl AppLocks {
     pub(crate) fn claim_change(self: &Arc<Self>, app: &str) -> Result<AppClaim, ErrorCode> {
         let mut held = self.held();
 
-        if held.holds(app) {
+        if held.holds(app) || held.stacks.contains(app) {
             tracing::warn!(%app, "an install or an uninstall was refused: another command holds its app");
 
             return Err(ErrorCode::AppBusy {
@@ -154,6 +160,29 @@ impl AppLocks {
         held.backups.insert(app.to_owned());
 
         Ok(self.claimed(Holder::Backup, vec![app.to_owned()]))
+    }
+
+    /// Holds `app` for a deploy or a removal of its stack, which no install or uninstall of the app, other deploy or
+    /// removal of it, nor sync of the store, whose pull changes the files a deploy reads, runs beside; a compose batch
+    /// or a backup of its compose project does.
+    ///
+    /// # Errors
+    ///
+    /// A 409, `compose.app_busy`, when an install, an uninstall, a deploy or a removal holds it, or a sync runs.
+    pub(crate) fn claim_stack(self: &Arc<Self>, app: &str) -> Result<AppClaim, ErrorCode> {
+        let mut held = self.held();
+
+        if held.is_syncing || held.changes.contains(app) || held.stacks.contains(app) {
+            tracing::warn!(%app, is_syncing = held.is_syncing, "a stack's deploy or removal was refused: its app is busy");
+
+            return Err(ErrorCode::AppBusy {
+                app: app.to_owned(),
+            });
+        }
+
+        held.stacks.insert(app.to_owned());
+
+        Ok(self.claimed(Holder::Stack, vec![app.to_owned()]))
     }
 
     /// Marks a sync of the store running, which no batch runs beside; a backup that holds an app does not hold it up.
@@ -214,6 +243,7 @@ impl Drop for AppClaim {
             Holder::Batch => &mut held.batches,
             Holder::Change => &mut held.changes,
             Holder::Backup => &mut held.backups,
+            Holder::Stack => &mut held.stacks,
         };
 
         for app in &self.apps {
@@ -391,5 +421,50 @@ mod tests {
         let (_, held) = locks.claim_free(["gamma", "beta"]).expect("released");
 
         assert!(held.is_empty());
+    }
+
+    #[test]
+    fn holds_a_stack_apart_from_its_compose_project_but_not_from_its_uninstall() {
+        let locks = Arc::new(AppLocks::default());
+        let batch = locks.claim_batch(["alpha"]).expect("nothing is held");
+        let deploy = locks
+            .claim_stack("alpha")
+            .expect("a compose batch runs beside a deploy");
+
+        assert_eq!(
+            locks
+                .claim_stack("alpha")
+                .expect_err("a deploy holds alpha"),
+            busy("alpha")
+        );
+
+        drop(batch);
+
+        assert_eq!(
+            locks
+                .claim_change("alpha")
+                .expect_err("a deploy holds alpha"),
+            busy("alpha")
+        );
+
+        drop(deploy);
+
+        let uninstall = locks.claim_change("alpha").expect("released");
+
+        assert_eq!(
+            locks
+                .claim_stack("alpha")
+                .expect_err("an uninstall holds alpha"),
+            busy("alpha")
+        );
+
+        drop(uninstall);
+
+        let _sync = locks.claim_sync().expect("nothing is held");
+
+        assert_eq!(
+            locks.claim_stack("beta").expect_err("a sync runs"),
+            busy("beta")
+        );
     }
 }

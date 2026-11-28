@@ -1,17 +1,18 @@
-//! The commands, on the core: installing the store, compose on its apps, and listing the compose projects.
+//! The commands, on the core: installing the store, compose on its apps, listing the compose projects, and the stacks
+//! of the apps that run in the swarm.
 
 use std::pin::pin;
 
 use futures::StreamExt;
 use hangar_core::{
     AppStatus, BatchEvent, Command, CommandRunner, Compose, ComposeBatch, ComposeCommand, Config,
-    OnFailure, Output, RunError, Runtime, Store,
+    OnFailure, Output, RunError, Runtime, Stacks, Store,
 };
 use tokio::io::AsyncWriteExt;
 
 use crate::environment::Variables;
 use crate::failure::Failure;
-use crate::request::ComposeRequest;
+use crate::request::{ComposeRequest, StackRequest};
 use crate::terminal::Terminal;
 
 /// The commands of `hangar store`, run by one runtime, which Ctrl-C interrupts.
@@ -70,6 +71,41 @@ impl Hangar {
         let outcome = Self::run_batch(&compose, request.command, &apps, &config).await;
 
         self.explain(outcome).await
+    }
+
+    /// Runs a `docker stack` command on the apps of its target, as the Node CLI does: a group, every app or a category,
+    /// covers its apps with a `compose.swarm.yml`, and an app named directly needs one. On one app named directly,
+    /// docker inherits the terminal, for `logs -f`; over a group, each app's run prints on the terminal too, `deploy`
+    /// one at a time, `rm` in reverse, any other at once.
+    pub(crate) async fn stack(&self, request: StackRequest) -> Result<(), Failure> {
+        let data_dir = self.variables.data_dir()?;
+        // Only `hangar.yml` is read: the URL serves an install alone.
+        let config = Store::new(String::new(), data_dir.clone(), self.runtime.clone())
+            .config()
+            .await?;
+        let stacks = Stacks::new(data_dir, self.runtime.clone());
+        let apps = request.target.apps(&config);
+
+        if !request.target.is_group(&config)
+            && let [app] = apps.as_slice()
+        {
+            let run = stacks.run(app, &request.command, Output::Inherit);
+
+            return Ok(self.terminal.hand_over(run).await?);
+        }
+
+        let apps = stacks.manageable(&apps).await;
+
+        Ok(stacks
+            .run_each(&apps, &request.command, Output::Inherit)
+            .await?)
+    }
+
+    /// `swarm ls [args...]`: `docker stack ls`, on the terminal.
+    pub(crate) async fn list_stacks(&self, args: &[String]) -> Result<(), Failure> {
+        let list = Command::new("docker").args(["stack", "ls"]).args(args);
+
+        Ok(self.runtime.run(&list, Output::Inherit).await?)
     }
 
     /// `store ls [args...]`: `docker compose ls`, on the terminal.

@@ -159,7 +159,11 @@ impl DockerState {
             match changes.recv().await {
                 Ok(change) => Some((vec![change], changes)),
                 Err(RecvError::Lagged(_)) => Some((
-                    vec![DockerChange::Containers, DockerChange::Overview],
+                    vec![
+                        DockerChange::Containers,
+                        DockerChange::Overview,
+                        DockerChange::Swarm,
+                    ],
                     changes,
                 )),
                 Err(RecvError::Closed) => None,

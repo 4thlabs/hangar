@@ -1,5 +1,6 @@
 //! The store of the data directory, on the core's [`Store`]: its apps, installed or uninstalled, its `hangar.yml`,
-//! `.env.global`, the app editor, and the sync that clones or pulls it apart from the request.
+//! `.env.global`, the app editor, and the sync that clones or pulls it apart from the request. An uninstall takes the
+//! app's stack down with its compose project.
 
 mod apps;
 mod command_log;
@@ -19,6 +20,8 @@ use crate::Settings;
 use crate::app_locks::AppLocks;
 use crate::docker::DockerChanges;
 use crate::notifications::Notifier;
+use crate::swarm::SwarmState;
+pub(crate) use command_log::CommandLog;
 use gate::{Change, ChangeGate};
 
 /// What the routes of the store, of `hangar.yml` and of `.env.global` run on. The sync outlives the request that
@@ -27,6 +30,8 @@ use gate::{Change, ChangeGate};
 pub(crate) struct StoreState {
     store: Store<Runtime>,
     compose: Compose<Runtime>,
+    /// The swarm, whose stack of an app an uninstall removes.
+    swarm: Arc<SwarmState>,
     /// The last sync since the server started, which the page reads again.
     sync: watch::Sender<Option<StoreSync>>,
     /// The changes of the store, one at a time, and none while a sync runs.
@@ -53,6 +58,7 @@ impl StoreState {
         docker_changes: DockerChanges,
         notifier: Notifier,
         locks: Arc<AppLocks>,
+        swarm: Arc<SwarmState>,
     ) -> Arc<Self> {
         Arc::new(Self {
             store: Store::new(
@@ -61,6 +67,7 @@ impl StoreState {
                 runtime.clone(),
             ),
             compose: Compose::new(settings.data_dir.clone(), runtime),
+            swarm,
             sync: watch::Sender::new(None),
             gate: ChangeGate::default(),
             starting: Mutex::new(()),

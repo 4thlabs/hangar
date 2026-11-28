@@ -16,6 +16,7 @@ mod jobs;
 mod notifications;
 mod services;
 mod store;
+mod swarm;
 mod widgets;
 
 pub use api::*;
@@ -32,4 +33,5 @@ pub use jobs::*;
 pub use notifications::*;
 pub use services::*;
 pub use store::*;
+pub use swarm::*;
 pub use widgets::*;

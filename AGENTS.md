@@ -300,12 +300,15 @@ builds text for the user alone: what it says to the page is a code and its param
   (`store.unknown_app`), its params (`{ app }`), its status and its English message, written in one place,
   `ErrorCode::message`. A handler returns `ErrorCode::UnknownApp { .. }.into()`, or `Failure::logged(code, &error)` for
   a failure of its own, which logs the cause whole and sends only the code's words. No `Error::new(status, format!(..))`
-  of words of its own, and never a command's output, where a URL's credentials or an environment value may be. The
-  one exception is Docker's complaint about a compose file the editor saves (`editor.compose_rejected`): it is about
-  the operator's own file, and the only way to say what to fix in it, so it goes as a param, the app's files named by
-  their paths in its folder, a URL's credentials taken out, and the values of `.env.global` and of the server's
-  environment too, which an interpolation error echoes. A notification is already a key and its params, rendered
-  where it is read. Logs, and the messages the core's errors carry, stay English text.
+  of words of its own, and never a command's output, where a URL's credentials or an environment value may be. There are
+  two exceptions. One is Docker's complaint about a compose file the editor saves (`editor.compose_rejected`): it is
+  about the operator's own file, and the only way to say what to fix in it, so it goes as a param, the app's files named
+  by their paths in its folder, a URL's credentials taken out, and the values of `.env.global` and of the server's
+  environment too, which an interpolation error echoes. The other is the daemon's refusal of a swarm call
+  (`swarm.daemon_refused`), an address it cannot choose, a quorum to keep, a rotated token: it is about the operator's
+  own cluster, and in Docker's words alone, so it goes as a param too, a join token and a URL's credentials taken out. A
+  notification is already a key and its params, rendered where it is read. Logs, and the messages the core's errors
+  carry, stay English text.
 - **Wire.** A problem carries the code as its `type`, `/problems/<code>` relative to the server
   (`/problems/store.unknown_app`), its params as extension members (`"app": "alpha"`), and the code's English message
   as its detail, all written by `From<ErrorCode> for quoll::Error`; a param is named as RFC 9457 names a member, three
