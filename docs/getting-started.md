@@ -21,8 +21,6 @@ services:
   hangar:
     image: ghcr.io/4thlabs/hangar:latest
     container_name: hangar
-    # The users' password hashes, and any other variable of Hangar's own.
-    env_file: .env
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
@@ -51,6 +49,15 @@ proxy (see [below](#behind-a-reverse-proxy)).
 > at an identical path, and pointing `HANGAR_DATA_DIR` at it, is what makes a path Hangar sees
 > the same path the daemon sees.
 
+Create a `.env` beside it, which compose reads for the `${…}` of the file:
+
+```sh
+DOMAIN=example.com
+HANGAR_STORE_URL=https://github.com/you/your-hangar-store.git
+HANGAR_URL=https://hangar.example.com
+HANGAR_SECRET=…   # openssl rand -base64 32
+```
+
 Then:
 
 ```bash
@@ -65,32 +72,38 @@ On start, the entrypoint starts the server on port `3010`. A health check polls 
 > default, 10 seconds, may kill Hangar before, and leave the app down. Give it more than a `docker compose stop` and
 > a `start` of your largest app take.
 
-> [!NOTE]
-> With `env_file: .env`, every variable of Hangar's `.env` reaches its environment, and the `docker compose` and `git`
-> commands it runs inherit them. A command's output that echoes one of their values, as an interpolation error does,
-> shows `***` in its place on the page.
-
 ## Environment variables
 
-| Variable               | Required | Description                                                                                       |
-| ---------------------- | :------: | ------------------------------------------------------------------------------------------------- |
-| `HANGAR_STORE_URL`     |    ✓     | Git URL of your store. Cloned into `app-store/` on first install, then fast-forwarded.            |
-| `DOMAIN`               |    ✓     | Base domain of your apps. A widget links to `https://<container>.<DOMAIN>` unless told otherwise. |
-| `HANGAR_DATA_DIR`      |    ✓     | The data directory. The image defaults to `/app/data`; set it to the host path, as above.         |
-| `HANGAR_DB_HOST`       |    ✓     | Path of the SQLite database. The image defaults to `/app/data/app-data/hangar/hangar.db`.         |
-| `BETTER_AUTH_URL`      |          | The public URL Hangar is reached at, used by the sign-in flow.                                    |
-| `BETTER_AUTH_SECRET`   |          | At least 32 characters; signs the sessions. Generate one with `openssl rand -base64 32`.          |
-| `GITHUB_TOKEN`         |          | Raises the GitHub API rate limit for the [GitHub releases widget](widgets.md#github-releases).    |
-| `FINNHUB_API_KEY`      |          | The Finnhub API key the [stock prices widget](widgets.md#stock-prices) needs.                     |
-| `HANGAR_SSH_HOST`      |          | The host the [header's terminal](#terminal-on-the-host) signs in to over SSH.                     |
-| `HANGAR_SSH_USER`      |          | The account it signs in as. The terminal needs both this and `HANGAR_SSH_HOST`.                   |
-| `HANGAR_SSH_PORT`      |          | The SSH port, `22` by default.                                                                    |
-| `PUID` / `PGID`        |          | User and group id (default `1000`), inherited by the stacks' compose environment.                 |
-| `<NAME>_PASSWORD_HASH` |          | The Rust server's: the [password's hash](#a-users-password-hash) of a user of `hangar.yml`.       |
+| Variable                    | Required | Description                                                                                            |
+| --------------------------- | :------: | ------------------------------------------------------------------------------------------------------ |
+| `HANGAR_STORE_URL`          |    ✓     | Git URL of your store. Cloned into `app-store/` on first install, then fast-forwarded.                 |
+| `DOMAIN`                    |    ✓     | Base domain of your apps. A widget links to `https://<container>.<DOMAIN>` unless told otherwise.      |
+| `HANGAR_DATA_DIR`           |    ✓     | The data directory. The image defaults to `/app/data`; set it to the host path, as above.              |
+| `HANGAR_URL`                |    ✓     | The URL you open Hangar at, an origin alone: `https://hangar.example.com`. See below.                  |
+| `HANGAR_SECRET`             |    ✓     | At least 32 bytes, which sign the session cookies. Generate one with `openssl rand -base64 32`.        |
+| `<NAME>_PASSWORD_HASH`      |          | The [password's hash](#a-users-password-hash) of a user of `hangar.yml`.                               |
+| `HANGAR_OIDC_ISSUER`        |          | An OpenID Connect provider users may sign in with, as [the store](store.md#users) describes.           |
+| `HANGAR_OIDC_CLIENT_ID`     |          | The client the provider knows Hangar as. Required with `HANGAR_OIDC_ISSUER`.                           |
+| `HANGAR_OIDC_CLIENT_SECRET` |          | The client's secret, for a confidential client.                                                        |
+| `HANGAR_OIDC_REDIRECT_URL`  |          | Where the provider sends the browser back: `$HANGAR_URL/api/auth/oidc/callback` by default.            |
+| `GITHUB_TOKEN`              |          | Raises the GitHub API rate limit for the [GitHub releases widget](widgets.md#github-releases).         |
+| `FINNHUB_API_KEY`           |          | The Finnhub API key the [stock prices widget](widgets.md#stock-prices) needs.                          |
+| `HANGAR_SSH_HOST`           |          | The host the [header's terminal](#terminal-on-the-host) signs in to over SSH.                          |
+| `HANGAR_SSH_USER`           |          | The account it signs in as. The terminal needs both this and `HANGAR_SSH_HOST`.                        |
+| `HANGAR_SSH_PORT`           |          | The SSH port, `22` by default.                                                                         |
+| `PUID` / `PGID`             |          | User and group id (default `1000`), inherited by the stacks' compose environment.                      |
+| `TZ`                        |          | The time zone the jobs' schedules are read in, as `Europe/Paris`: UTC without it.                      |
+| `HOST` / `PORT`             |          | Where the server listens, `0.0.0.0` and `3010` by default. A `HOST` must cover `127.0.0.1`: see below. |
 
-Every variable is validated at startup: a missing or malformed one stops the server with its name
-in the error, rather than surfacing later as a broken page. `<NAME>_PASSWORD_HASH` is the exception: it is checked
-when a user takes it, a wrong one signs nobody in, and one that no user takes is never read.
+Every variable is validated at startup: a missing or malformed one stops the server, and its log names every variable
+at fault, rather than surfacing later as a broken page. `<NAME>_PASSWORD_HASH` is the exception: it is checked when a
+user takes it, a wrong one signs nobody in, and one that no user takes is never read.
+
+`HANGAR_URL` must be the address the browser shows: a sign-in or a change sent from another origin is refused. Over
+`https`, the session cookie is `Secure`. Over plain `http`, it is not, so keep such an install on a trusted network.
+
+The image's health check calls `http://127.0.0.1:$PORT/api/health`, inside the container. A `HOST` of your own must
+listen on the loopback too, as `0.0.0.0` does, or the container is reported unhealthy.
 
 These are Hangar's own variables. The variables your **stacks** need live in `.env.global`,
 described below.
@@ -107,35 +120,55 @@ Everything Hangar keeps sits under `HANGAR_DATA_DIR`:
 │   └── store/<app>/compose.yml
 ├── app-installed/              # one symlink per installed app, plus the shared files
 │   └── <app> -> ../app-store/store/<app>
-└── app-data/                   # APP_DATA_DIR: where stacks keep their volumes
-    └── hangar/
-        ├── hangar.db           # Hangar's own database (users, notifications, jobs)
-        └── ssh/                # the host terminal's imported key, and the host keys it trusts
+├── app-data/                   # APP_DATA_DIR: where stacks keep their volumes
+│   └── hangar/
+│       ├── notifications.json  # Hangar's last 100 notifications
+│       └── ssh/                # the host terminal's imported key, and the host keys it trusts
+└── app-backups/                # the backups of each app, one folder per app
 ```
+
+Hangar has no database: its users are in `hangar.yml`, and its job history in memory. An install upgraded from 1.x
+may still hold `app-data/hangar/hangar.db`, which Hangar no longer reads (see [Upgrading from 1.x](upgrading.md)).
 
 Installing an app is creating its symlink in `app-installed/`; uninstalling stops the stack, then
 removes the link. The store clone itself is never touched by an install.
 
 ## First launch
 
-1. **Create your account.** Open `http://<host>:3010` and register. Sign-in is email and password.
-   This first account is the only one: once it exists, registration is closed.
-2. **Install the store.** In **Paramètres → Store**, install the store: Hangar clones
-   `HANGAR_STORE_URL`, links every app `hangar.yml` lists, and creates `.env.global`. The same
-   button later pulls the store's latest commit.
-3. **Fill in the environment.** **Paramètres → Environnement** lists every `APP_*` and `<APP>_*`
-   variable the installed stacks reference and that has no value yet. `APP_DATA_DIR` is filled in
-   for you.
-4. **Start your apps.** On **Apps**, select stacks and bring them up.
+1. **List the users.** In your store's `hangar.yml`, add each user under `users`, with a name and an email (see
+   [the store](store.md#users)), and push. Hangar has no sign-up page: only these users sign in.
+2. **Give them a password.** `hangar user hash` prints a password's hash. Before the first start, run it from the
+   image:
+
+   ```bash
+   docker run --rm -it --entrypoint hangar ghcr.io/4thlabs/hangar:latest user hash
+   ```
+
+   Put each hash in Hangar's `.env`, and its line in `compose.yml`, as [below](#a-users-password-hash), then start
+   Hangar, or recreate its container.
+
+3. **Install the store.** Users sign in once Hangar has read `hangar.yml`, so the first install runs from the CLI:
+
+   ```bash
+   docker exec hangar hangar store install
+   ```
+
+   It clones `HANGAR_STORE_URL`, links every app `hangar.yml` lists, and creates `.env.global`. Later, **Settings →
+   Store → Update** pulls the store's latest commit and does the same. The backups `hangar.yml` schedules start on
+   their crons once Hangar restarts, or once the store is updated from the page: the CLI runs apart from the server.
+
+4. **Sign in.** Open `http://<host>:3010` and sign in with a user's email and password.
+5. **Fill in the environment.** **Settings → Environment** lists every `APP_*` and `<APP>_*` variable the installed
+   stacks reference and that has no value yet. `APP_DATA_DIR` is filled in for you.
+6. **Start your apps.** On **Apps**, select stacks and bring them up.
 
 > [!WARNING]
-> Until the first account exists, anyone who reaches the sign-up page can create it, and an
-> account can run `docker compose` on your host. Create yours as soon as Hangar is up, and keep
-> it on a trusted network or behind an authenticating proxy.
+> There are no roles: a user signed in can run `docker compose` on your host. Keep Hangar on a trusted network or
+> behind an authenticating proxy, and list only the people you trust.
 
 ## A user's password hash
 
-The Rust server signs in the users of `hangar.yml` (see [the store](store.md#users)). A user's password hash can
+Hangar signs in the users of `hangar.yml` (see [the store](store.md#users)). A user's password hash can
 stay out of the store, in Hangar's own `.env`, beside its `compose.yml`, not in the store's `.env.global`. Its
 variable is `<NAME>_PASSWORD_HASH`, where `<NAME>` is the user's `name` in upper case, with each character that is
 not an ASCII letter or digit written `_`: `Thomas` gives `THOMAS_PASSWORD_HASH`, `Ana Maria` gives
@@ -143,19 +176,18 @@ not an ASCII letter or digit written `_`: `Thomas` gives `THOMAS_PASSWORD_HASH`,
 `.env` value as a variable, and an unquoted hash would reach Hangar cut to pieces.
 
 ```sh
-THOMAS_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
+<NAME>_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
 ```
 
-Then pass it to Hangar's container, with `env_file: .env` or a line of its own under `environment:`, and recreate the
-container:
+Then pass it to Hangar's container with a line of its own under `environment:`, one per user, the user's variable in
+place of `<NAME>_PASSWORD_HASH`, and recreate the container:
 
 ```yaml
 services:
   hangar:
-    env_file: .env
-    # or
     environment:
-      - THOMAS_PASSWORD_HASH=${THOMAS_PASSWORD_HASH}
+      # …the variables above
+      - <NAME>_PASSWORD_HASH=${<NAME>_PASSWORD_HASH}
 ```
 
 A name that starts with a digit, as `2pac`, gives a variable compose cannot interpolate (`2PAC_PASSWORD_HASH`): pass
@@ -165,6 +197,11 @@ Hangar reads it when it starts. A `passwordHash` in `hangar.yml` wins over it. A
 until it is fixed, and the server's log names its variable.
 
 ## Terminal on the host
+
+> [!NOTE]
+> Hangar 2.0 has no terminal yet: the host's and the containers' come back with #182, as this section describes them.
+> Until then, use `ssh` and `docker exec -it <container> sh`. Hangar already reads `HANGAR_SSH_*`, and keeps the key
+> and the host keys of `app-data/hangar/ssh/`.
 
 The terminal button in the header, beside the notifications, opens a shell on the host, over SSH:
 Hangar runs in a container, so a shell of its own would be the container's. Name the account in
@@ -205,30 +242,36 @@ container's shell, in contrast, ends when its sheet closes, or with its **Fermer
 
 ## Background jobs
 
-Two jobs run inside Hangar, scheduled at the first request the server answers:
+Hangar runs its jobs itself, from the start of its server, in the time zone of `TZ`:
 
-| Job                  | Schedule       | What it does                                                                                      |
-| -------------------- | -------------- | ------------------------------------------------------------------------------------------------- |
-| `CheckImageVersion`  | `17 */4 * * *` | Asks each registry for the digest of every image the installed apps run, and notifies on updates. |
-| `UpdateOutdatedApps` | `47 4 * * *`   | Pulls and recreates every app whose registry serves a newer image, then notifies with the result. |
+| Job                | Schedule       | What it does                                                                                      |
+| ------------------ | -------------- | ------------------------------------------------------------------------------------------------- |
+| Image check        | `17 */4 * * *` | Asks each registry for the digest of every image the installed apps run, and notifies on updates. |
+| Update of the apps | `47 4 * * *`   | Pulls and recreates every app whose registry serves a newer image, then notifies with the result. |
+| Backup of an app   | its `schedule` | Archives the app's data, for each app [`backups`](store.md#backups) gives a schedule.             |
 
-Both can be run by hand from **Paramètres → Jobs**, which also shows their last results. Both run
-off the hour on purpose: registries rate-limit the burst of crons that fire at `:00`. If they
-still throttle you, raise [`registryThrottling`](store.md#registrythrottling) in `hangar.yml`.
+The image check also runs once when the server starts. Every job can be run by hand from **Settings → Jobs**, which
+shows the last 50 runs since the server started: the history is kept in memory, and starts empty after a restart. The
+first two run off the hour on purpose: registries rate-limit the burst of crons that fire at `:00`. If they still
+throttle you, raise [`registryThrottling`](store.md#registrythrottling) in `hangar.yml`.
 
 ## Behind a reverse proxy
 
-Hangar compresses its own responses, but static assets are served before that middleware runs,
-so let the proxy compress them. Exclude `text/event-stream`: compose output, logs and stats are
-streamed as server-sent events, and a buffering proxy would deliver them all at once at the end.
-Exclude `application/zip` too: Traefik's list replaces its own default, which leaves archives out,
-and a backup gzipped again would download without its size. With Traefik:
+Hangar compresses its own answers, the page's assets included, as the browser accepts, so the proxy needs no
+compression of its own. With Traefik, the router alone:
 
 ```yaml
 labels:
   - traefik.enable=true
-  - traefik.http.routers.hangar.middlewares=hangar-compress
-  - traefik.http.middlewares.hangar-compress.compress.excludedcontenttypes=text/event-stream,application/zip
+```
+
+A proxy that compresses everything must leave out two kinds of answers. One is `text/event-stream`: compose output,
+logs and stats are streamed as server-sent events, and a buffering proxy would deliver them all at once at the end.
+The other is `application/zip`: a backup gzipped again would download without its size. Traefik's own list leaves
+archives out, but a list of yours replaces it:
+
+```yaml
+- traefik.http.middlewares.hangar-compress.compress.excludedcontenttypes=text/event-stream,application/zip
 ```
 
 ## Updating Hangar
@@ -241,8 +284,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Or from Hangar itself: **Paramètres → Hangar → Mettre à jour Hangar**, **Settings → Hangar →
-Update Hangar** on the Rust server's page, pulls the image of the tag in your `compose.yml` and,
+Or from Hangar itself: **Settings → Hangar → Update Hangar** pulls the image of the tag in your `compose.yml` and,
 when it changed, recreates Hangar's container. The other services of
 the file are left alone. A `hangar-self-update` container runs the two commands above, since
 Hangar cannot recreate the container it runs in. It stays once done, until the next update, so
@@ -251,4 +293,5 @@ Hangar cannot recreate the container it runs in. It stays once done, until the n
 That container runs Compose in your `compose.yml`'s folder but not in your shell: the variables
 the file needs must come from the `.env` next to it, not from `export`s.
 
-Either way, migrations run on start, so there is nothing else to do.
+An upgrade from 1.x changes the accounts, two variables and the compose file first: see
+[Upgrading from 1.x](upgrading.md).

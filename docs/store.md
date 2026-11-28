@@ -116,7 +116,7 @@ page.
 `.env.global`, at the root of the data directory, is the environment every stack is composed
 with. Hangar scans the installed apps — their `*.yml`, `*.yaml` and `*.env` files — for the
 `${VAR}` and `$VAR` references they make, and adds the missing ones to the file, empty, so the
-**Paramètres → Environnement** page shows you what is left to fill.
+**Settings → Environment** page shows you what is left to fill.
 
 Only namespaced variables are seeded:
 
@@ -140,7 +140,7 @@ Jellyfin widget. See [Widgets](widgets.md).
 
 `config/hangar.yml` is validated when it is loaded and before it is saved: an invalid file is
 reported with the faulty field and never written. A store without one still installs; its apps
-are just left ungrouped. You can edit it in **Paramètres → Configuration**.
+are just left ungrouped. You can edit it in **Settings → Configuration**.
 
 ```yaml
 categories:
@@ -235,7 +235,7 @@ backups:
 | `exclude`  | string[] | `[]`     | Globs of the files and folders to leave out; an excluded folder is not walked into. |
 
 The globs match dotfiles too (`.config/`, `.local/`): `**` is everything. Symbolic links are left
-out, never followed; the run's report in **Paramètres → Jobs** counts them.
+out, never followed; the run's report in **Settings → Jobs** counts them.
 
 The archives are kept in `<data>/app-backups/<app>/`, named after the time they were started
 (`2026-10-18T03-30-00-000Z.zip`, in UTC). The ones made by hand count towards `keep` like the
@@ -251,7 +251,7 @@ network or with a `hostname:` of its own it cannot, so leave `stop` off for its 
 
 **Schedules.** A schedule follows the time zone of the Hangar container (`TZ`). A run is never
 retried and is aborted after 6 hours; a failed one is notified. Saving `hangar.yml` from
-**Paramètres → Configuration**, or updating the store from **Paramètres → Store**, applies the new
+**Settings → Configuration**, or updating the store from **Settings → Store**, applies the new
 schedules at once. A `store install` from the [CLI](cli.md) runs in another process: the server only
 sees its schedules once restarted.
 
@@ -259,17 +259,17 @@ sees its schedules once restarted.
 Stop the app first; zip keeps no owner, so give the files back to the app's user afterwards:
 
 ```bash
-node bin/cli.js store immich stop
+hangar store immich stop
 unzip -o immich-2026-10-18T03-00-00-000Z.zip -d <data>/app-data
 chown -R 1000:1000 <data>/app-data/immich/library
-node bin/cli.js store immich start
+hangar store immich start
 ```
 
 ### `users`
 
-Default `[]`. Who may sign in to the Rust server, which runs beside the Waku version until the
-switch; the Waku version ignores the field and keeps its own account. There are no roles: a user
-signed in may do everything.
+Default `[]`. Who may sign in: Hangar has no sign-up page, and these users alone sign in. There are no roles: a user
+signed in may do everything. Hangar 1.x ignores the field and keeps its own account (see
+[Upgrading from 1.x](upgrading.md#the-users)).
 
 ```yaml
 users:
@@ -329,7 +329,7 @@ provider where anyone can claim an email cannot sign in as them.
 The file is read again at each request: a user added can sign in at once, and one removed, or whose
 password's hash or `oidcSubject` changed, is signed out at their next request, wherever the hash comes from. The
 users are read apart from the rest of the file: a mistake among them never stops the CLI, compose or the editor,
-but while it is there the server signs nobody in, and its log says which field is at fault. The
-Rust server's **Settings → Configuration** checks them too, and refuses to save a file with a user
+but while it is there the server signs nobody in, and its log says which field is at fault.
+**Settings → Configuration** checks them too, and refuses to save a file with a user
 wrong, naming the field: saved from the page, the file would sign out everyone, the one who would
 fix it included.
