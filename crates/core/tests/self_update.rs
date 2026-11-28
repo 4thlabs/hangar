@@ -412,6 +412,25 @@ async fn clears_the_relay_a_previous_update_left_behind() {
 }
 
 #[tokio::test]
+async fn removes_the_relay_left_behind_with_its_anonymous_volume() {
+    let (daemon, docker) = FakeDaemon::with(&hangar(), Some(&relay(false))).await;
+
+    docker
+        .start_self_update(Some(HANGAR))
+        .await
+        .expect("started");
+
+    let removed = daemon
+        .changes()
+        .into_iter()
+        .find(|request| request.method == Method::DELETE)
+        .expect("the relay removed");
+
+    // The volume the image's `VOLUME /app/data` gives the relay, which outlives it otherwise.
+    assert_eq!(removed.query.as_deref(), Some("v=true"));
+}
+
+#[tokio::test]
 async fn refuses_a_second_update_while_the_first_one_still_runs() {
     let (daemon, docker) = FakeDaemon::with(&hangar(), Some(&relay(true))).await;
     let error = docker

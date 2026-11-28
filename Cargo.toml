@@ -1,6 +1,5 @@
 [workspace]
-# The server rewritten in Rust, beside the Waku version, which stays the published image until the switch; its page
-# is in `web/`, which no crate holds.
+# Hangar's server and CLI, in Rust, which the image runs since #181; its page is in `web/`, which no crate holds.
 members = ["crates/*"]
 resolver = "3"
 

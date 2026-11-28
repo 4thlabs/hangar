@@ -2,9 +2,6 @@ services:
   hangar:
     image: ghcr.io/4thlabs/hangar:latest
     container_name: hangar
-    # The users' `<NAME>_PASSWORD_HASH`, single-quoted, and any other variable of Hangar's own. The stacks Hangar runs
-    # inherit its environment, these among them; a value a command echoes is masked in what the page shows.
-    env_file: .env
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
@@ -33,13 +30,8 @@ services:
       - default
       - servarr
     labels:
+      # Hangar compresses its own answers, the page's assets included: the router needs no compress middleware.
       - traefik.enable=true
-      # Hangar compresses its own responses, but `/assets/*` is served before that middleware
-      # runs — 806 kB of JS against 247 kB gzipped. SSE is excluded or the stream is buffered
-      # instead of delivered frame by frame. This list replaces Traefik's own, which leaves zips out:
-      # a backup is compressed already, and gzipping it again would drop its Content-Length.
-      - traefik.http.routers.hangar.middlewares=hangar-compress
-      - traefik.http.middlewares.hangar-compress.compress.excludedcontenttypes=text/event-stream,application/zip
 
 networks:
   default:
