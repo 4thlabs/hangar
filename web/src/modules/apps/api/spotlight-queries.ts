@@ -4,7 +4,7 @@ import { getSpotlightAppsQueryOptions } from "#libs/api";
 export const spotlightQueries = {
   /**
    * The installed apps, read from the store alone, so that the palette lists them with Docker down: only while the
-   * palette is open, and again each time it opens. What the last read gave shows meanwhile.
+   * palette is open on them, `read`, and again each time it opens. What the last read gave shows meanwhile.
    */
-  apps: (open: boolean) => getSpotlightAppsQueryOptions({ query: { enabled: open } }),
+  apps: (read: boolean) => getSpotlightAppsQueryOptions({ query: { enabled: read } }),
 };

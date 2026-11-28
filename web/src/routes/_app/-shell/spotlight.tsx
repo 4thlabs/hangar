@@ -1,3 +1,4 @@
+import { CatchBoundary } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
 import { SpotlightButton } from "#modules/spotlight/components/spotlight-button.tsx";
 import type { SpotlightState } from "#modules/spotlight/components/spotlight-palette.tsx";
@@ -31,9 +32,17 @@ export function NavbarSpotlight() {
     <>
       <SpotlightButton onOpen={() => open(null)} />
       {isLoaded && (
-        <Suspense fallback={null}>
-          <NavbarSpotlightPalette state={state} onStateChange={setState} />
-        </Suspense>
+        // A palette that cannot load, as its chunk gone with a version of Hangar since replaced, takes nothing else
+        // down: the frame stays, and the palette is gone until the page is loaded again.
+        <CatchBoundary
+          getResetKey={() => "palette"}
+          errorComponent={() => null}
+          onCatch={error => console.error("The search palette could not be shown", error)}
+        >
+          <Suspense fallback={null}>
+            <NavbarSpotlightPalette state={state} onStateChange={setState} />
+          </Suspense>
+        </CatchBoundary>
       )}
     </>
   );

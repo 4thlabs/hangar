@@ -3,13 +3,8 @@ import { colorModes, isColorMode, isThemePalette, themePalettes } from "#libs/pr
 import { usePreferences, useSetPreferences } from "#modules/common/hooks/use-preferences.ts";
 import { Button } from "#modules/common/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "#modules/common/ui/dropdown-menu.tsx";
+import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from "#modules/common/ui/dropdown-menu-radio.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "#modules/common/ui/dropdown-menu.tsx";
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "#modules/common/ui/field.tsx";
 import { settingsLabels } from "#modules/settings/helpers/settings-labels.ts";
 import { m } from "#paraglide/messages.js";

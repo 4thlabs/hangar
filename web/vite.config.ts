@@ -18,12 +18,13 @@ const firstLoad = ["index.html", "src/routes/_app/route.tsx?tsr-split=component"
  * of the services stay in `generated.ts`, the module the shell imports, whichever page uses them. Raised from 795 by
  * #179, at 801.27 kB: the swarm's eleven routes in `generated.ts`, the classes of `/cluster` in the one stylesheet
  * Tailwind writes for every page, and the words of the log panel, `common`'s since the swarm's service logs use it too,
- * in the chunk of the shell's words. Raised from 805 by #180, at 819.11 kB: the search palette's button, shortcuts and
- * sources in the frame, about 9 kB, the palette itself loaded at its first opening; the user menu's link to
- * `/user/settings` and that route, about 6 kB, as the chunks the frame shares with its card changed; and the words and
- * options of the settings' Hangar tab.
+ * in the chunk of the shell's words. Raised from 805 by #180, at 815.92 kB, 14.65 above #179: 9.08 for
+ * the search palette's button, its shortcuts and its two sources in the frame, the palette and its items loaded at its
+ * first opening; 2.44 for `/user/settings`, its route and the user menu's link to it, its card's radio items kept out
+ * of the frame in `ui/dropdown-menu-radio.tsx`; and 3.13 for the routes of the spotlight and of the self-update in
+ * `generated.ts`, the options of the settings' Hangar tab, which the route's loader warms, and the words of their codes.
  */
-const firstLoadBudgetKb = 823;
+const firstLoadBudgetKb = 820;
 
 /** The chunk `fileName` and every chunk it imports statically, which the browser loads with it, added to `loaded`. */
 function loadedWith(bundle: Rolldown.OutputBundle, fileName: string, loaded: Set<string>): Set<string> {
