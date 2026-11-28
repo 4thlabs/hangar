@@ -94,6 +94,8 @@ routes/
       index.tsx  index.test.tsx     /settings
     cluster/
       index.tsx                     /cluster
+    user/
+      settings.tsx  settings.test.tsx   /user/settings
     $.tsx                           not-found, in the frame
     -not-found-page.tsx
 ```

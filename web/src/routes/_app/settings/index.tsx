@@ -3,6 +3,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "#modules/common/ui/tab
 import { settingsQueries } from "#modules/settings/api/settings-queries.ts";
 import { ConfigSettingsCard } from "#modules/settings/components/config-settings-card.tsx";
 import { EnvSettingsCard } from "#modules/settings/components/env-settings-card.tsx";
+import { HangarUpdateCard } from "#modules/settings/components/hangar-update-card.tsx";
 import { JobsSettingsCard } from "#modules/settings/components/jobs-settings-card.tsx";
 import { StoreSettingsCard } from "#modules/settings/components/store-settings-card.tsx";
 import { settingsLabels } from "#modules/settings/helpers/settings-labels.ts";
@@ -17,13 +18,14 @@ export const Route = createFileRoute("/_app/settings/")({
   loader: ({ context }) => {
     void context.queryClient.prefetchQuery(settingsQueries.storeStatus());
     void context.queryClient.prefetchQuery(settingsQueries.jobs());
+    void context.queryClient.prefetchQuery(settingsQueries.selfUpdate());
   },
   component: SettingsPage,
 });
 
 /**
- * `/settings`: the store, `.env.global`, `hangar.yml` and the server's jobs, a tab each, the URL's hash saying which one
- * is open.
+ * `/settings`: the store, `.env.global`, `hangar.yml`, the server's jobs and Hangar's update of itself, a tab each, the
+ * URL's hash saying which one is open.
  */
 function SettingsPage() {
   const hash = useLocation({ select: location => location.hash });
@@ -59,6 +61,9 @@ function SettingsPage() {
         </TabsContent>
         <TabsContent value="jobs">
           <JobsSettingsCard />
+        </TabsContent>
+        <TabsContent value="hangar">
+          <HangarUpdateCard />
         </TabsContent>
       </Tabs>
     </main>

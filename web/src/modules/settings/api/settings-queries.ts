@@ -10,6 +10,9 @@ import {
   getJobsListQueryKey,
   getJobsListQueryOptions,
   getJobsRunMutationOptions,
+  getSelfUpdateStartMutationOptions,
+  getSelfUpdateStatusQueryKey,
+  getSelfUpdateStatusQueryOptions,
   getStoreAppsQueryKey,
   getStoreStatusQueryKey,
   getStoreStatusQueryOptions,
@@ -54,6 +57,8 @@ export const settingsQueries = {
     getJobsListQueryOptions({
       query: { staleTime: warmedFor, refetchInterval: query => jobsPollDelay(query.state.data ?? []) },
     }),
+  /** The image Hangar's update of itself pulls, or why it cannot update itself where it runs. Warmed. */
+  selfUpdate: () => getSelfUpdateStatusQueryOptions({ query: { staleTime: warmedFor } }),
 };
 
 /** What a sync that ended may have changed: the apps it linked, the hangar.yml it brought, the .env.global it seeded. */
@@ -100,6 +105,17 @@ export const settingsMutations = {
   cancelJob: () =>
     getJobsCancelMutationOptions({
       mutation: { onSettled: (_data, _error, _variables, _onMutateResult, { client }) => readJobsAgain(client) },
+    }),
+  /**
+   * Starts Hangar's update of itself; whether it can is read again whatever the outcome: one started runs, one refused
+   * says why.
+   */
+  startSelfUpdate: () =>
+    getSelfUpdateStartMutationOptions({
+      mutation: {
+        onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
+          client.invalidateQueries({ queryKey: getSelfUpdateStatusQueryKey() }),
+      },
     }),
 };
 
