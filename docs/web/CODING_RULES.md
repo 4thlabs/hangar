@@ -255,7 +255,7 @@ Clarity beats cleverness and brevity.
   public APIs: every export has a JSDoc comment with a one-line summary.
 - Data: explicit types and shapes; named constants instead of magic numbers or strings.
 - Formats: a format of a size, a time or a missing value is `libs/format`'s (`bytes`, in binary units, `dateTime`,
-  `missingValue`). A module's helper only wraps it.
+  `shortDateTime`, `missingValue`). A module's helper only wraps it.
 - Errors: never swallow them; add context; keep the happy path readable.
 - Scope: change only what the task needs; keep refactors separate from behavior changes.
 

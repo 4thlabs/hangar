@@ -1,4 +1,5 @@
 import type { StoreSync } from "#libs/api";
+import { shortDateTime } from "#libs/format";
 import { describeErrorDetail } from "#modules/common/helpers/error-message.ts";
 import { settingsLabels } from "#modules/settings/helpers/settings-labels.ts";
 import { m } from "#paraglide/messages.js";
@@ -7,9 +8,6 @@ import { m } from "#paraglide/messages.js";
 
 /** How often a page reads the store again while a sync runs, in milliseconds. */
 export const syncPollMs = 1000;
-
-/** The time a sync ended at, in English. */
-const syncTimeFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
 
 /**
  * The words of the operation of `sync`; those of an update for an operation this page does not know, from a newer
@@ -35,7 +33,7 @@ export function describeSync(sync: StoreSync): string {
     return labels.failed({ reason });
   }
 
-  return sync.finishedAt ? labels.endedAt({ time: syncTimeFormat.format(new Date(sync.finishedAt)) }) : labels.ended();
+  return sync.finishedAt ? labels.endedAt({ time: shortDateTime(sync.finishedAt) }) : labels.ended();
 }
 
 /** What the toast of a sync started says. */
