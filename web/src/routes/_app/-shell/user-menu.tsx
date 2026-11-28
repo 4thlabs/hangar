@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { ChevronDownIcon, LogOutIcon, SettingsIcon } from "lucide-react";
-import { useRef } from "react";
 import { authMutations, authQueries } from "#modules/auth/api/auth-queries.ts";
 import { loginPath } from "#modules/auth/api/session.ts";
 import { toastFailure } from "#modules/common/components/toast.ts";
+import { mayLeave } from "#modules/common/helpers/may-leave.ts";
 import { Button } from "#modules/common/ui/button.tsx";
 import {
   DropdownMenu,
@@ -15,6 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#modules/common/ui/dropdown-menu.tsx";
+import { Spinner } from "#modules/common/ui/spinner.tsx";
 import { m } from "#paraglide/messages.js";
 import { UserAvatar } from "#routes/_app/-shell/user-avatar.tsx";
 
@@ -25,58 +26,30 @@ export function UserMenu() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const logout = useMutation(authMutations.logout());
-  // Whether a sign-out waits for the page to go to `/login`: a page that keeps it, on Stay, leaves it waiting, and the
-  // next sign-out waits with it rather than again.
-  const isLeaving = useRef(false);
 
   if (!user) {
     return null;
   }
 
   /**
-   * Goes to `/login` first, which a page that holds unsaved work asks about, then signs out once the page went there:
-   * the user who stays on that page stays signed in. A navigation that goes anywhere else gives the sign-out up.
+   * Asks first, as a page that holds unsaved work does, then signs out, then leaves for `/login` without asking again.
+   * On Stay nothing is sent, and the user stays signed in; a sign-out that fails says why and leaves the page as it is.
    */
-  function handleSignOut() {
-    if (isLeaving.current) {
-      void navigate({ to: loginPath, replace: true });
-
+  async function handleSignOut() {
+    if (!(await mayLeave(router.history, router.buildLocation({ to: loginPath }).publicHref))) {
       return;
     }
-
-    const left = router.state.location.href;
-
-    isLeaving.current = true;
-
-    const stop = router.subscribe("onBeforeNavigate", ({ toLocation }) => {
-      stop();
-      isLeaving.current = false;
-
-      if (toLocation.pathname === loginPath) {
-        void signOut(left);
-      }
-    });
-
-    void navigate({ to: loginPath, replace: true });
-  }
-
-  /**
-   * Signs out, the page on its way to `/login`: the signed-in user's reads are dropped before it shows. A sign-out that
-   * fails leaves the user signed in, so it says why, and the page goes back to `left`, the page they left, unless it has
-   * left `/login` meanwhile.
-   */
-  async function signOut(left: string) {
-    queryClient.clear();
 
     try {
       await logout.mutateAsync();
     } catch (error) {
       toastFailure(m.common_shell_sign_out_failed(), error);
 
-      if (router.state.location.pathname === loginPath) {
-        void router.navigate({ href: left, replace: true });
-      }
+      return;
     }
+
+    await navigate({ to: loginPath, replace: true, ignoreBlocker: true });
+    queryClient.clear();
   }
 
   return (
@@ -120,9 +93,14 @@ export function UserMenu() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem variant="destructive" onClick={handleSignOut}>
-            <LogOutIcon />
-            <span>{m.common_shell_sign_out()}</span>
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={logout.isPending}
+            closeOnClick={false}
+            onClick={() => void handleSignOut()}
+          >
+            {logout.isPending ? <Spinner /> : <LogOutIcon />}
+            <span>{logout.isPending ? m.common_shell_signing_out() : m.common_shell_sign_out()}</span>
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
