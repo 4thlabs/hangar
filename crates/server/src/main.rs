@@ -2,13 +2,18 @@
 //! bad, and serves its API and its page where `HOST` and `PORT` say until Ctrl-C or `SIGTERM`.
 
 use std::error::Error;
+use std::io::IsTerminal as _;
 use std::process::ExitCode;
 
 use hangar_core::{Docker, Environment};
 use hangar_server::{App, Settings};
 
 fn main() -> ExitCode {
-    tracing_subscriber::fmt().with_target(false).init();
+    // Colours on a terminal alone: `docker logs` would show their escape codes.
+    tracing_subscriber::fmt()
+        .with_ansi(std::io::stdout().is_terminal())
+        .with_target(false)
+        .init();
 
     let environment = match Environment::load() {
         Ok(environment) => environment,

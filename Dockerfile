@@ -74,14 +74,12 @@ WORKDIR /app
 # HANGAR_STORE_URL, DOMAIN, HANGAR_URL and HANGAR_SECRET have no default on purpose: the store carries the stacks and
 # their categories, so it is the operator's own repository, and the rest are the operator's own too. Supply them at run
 # time or the server refuses to start. It listens on 0.0.0.0:3010 unless HOST and PORT say otherwise. HOME is in the
-# data volume, so that git's global config, which the entrypoint writes, outlives the container. NO_COLOR keeps the
-# colours' escape codes out of `docker logs`.
+# data volume, so that git's global config, which the entrypoint writes, outlives the container.
 ENV PUID=1000 \
     PGID=1000 \
     HOME=/app/data \
     HANGAR_DATA_DIR=/app/data \
-    HANGAR_PAGE_DIR=/app/web \
-    NO_COLOR=1
+    HANGAR_PAGE_DIR=/app/web
 
 COPY --from=server /usr/local/bin/hangar /usr/local/bin/hangar-server /usr/local/bin/
 COPY --from=page /web/dist ./web

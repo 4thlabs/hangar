@@ -271,7 +271,10 @@ The other is `application/zip`: a backup gzipped again would download without it
 archives out, but a list of yours replaces it:
 
 ```yaml
-- traefik.http.middlewares.hangar-compress.compress.excludedcontenttypes=text/event-stream,application/zip
+labels:
+  - traefik.enable=true
+  - traefik.http.routers.hangar.middlewares=hangar-compress
+  - traefik.http.middlewares.hangar-compress.compress.excludedcontenttypes=text/event-stream,application/zip
 ```
 
 ## Updating Hangar
@@ -290,8 +293,10 @@ the file are left alone. A `hangar-self-update` container runs the two commands 
 Hangar cannot recreate the container it runs in. It stays once done, until the next update, so
 `docker logs hangar-self-update` shows how the last one went.
 
-That container runs Compose in your `compose.yml`'s folder but not in your shell: the variables
-the file needs must come from the `.env` next to it, not from `export`s.
+That container runs Compose in your `compose.yml`'s folder, with Hangar's own environment but not your shell's. A
+variable the file interpolates takes the value Hangar was started with, as `PUID`, over the `.env` next to it: a value
+changed in `.env` since then is taken by a `docker compose up -d` by hand. Any other variable must come from that
+`.env`, not from `export`s.
 
 An upgrade from 1.x changes the accounts, two variables and the compose file first: see
 [Upgrading from 1.x](upgrading.md).

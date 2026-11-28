@@ -10,7 +10,9 @@ use std::fmt;
 use std::path::Path;
 
 use super::container::{PROJECT_LABEL, SERVICE_LABEL};
-use super::engine::{ContainerCreate, ContainerInspection, Containers as _, CreateHostConfig};
+use super::engine::{
+    ContainerCreate, ContainerInspection, Containers as _, CreateHealthcheck, CreateHostConfig,
+};
 use super::{Docker, DockerError};
 
 /// The relay's name: one at a time, and easy to find for `docker logs`.
@@ -143,8 +145,12 @@ impl Docker {
             image: own.image.clone(),
             entrypoint: Self::relay_entrypoint(&target),
             cmd: Vec::new(),
-            env: vec![format!("SERVICE={}", target.service)],
+            env: Self::relay_env(&own, &target),
             working_dir: target.working_dir.clone(),
+            // The image's checks Hangar's server, which the relay does not run: it would only fail, every 30 s.
+            healthcheck: CreateHealthcheck {
+                test: vec!["NONE".to_owned()],
+            },
             host_config: CreateHostConfig { binds },
         };
         let created = self
@@ -246,6 +252,19 @@ impl Docker {
             working_dir,
             config_files: config_files.split(',').map(str::to_owned).collect(),
         })
+    }
+
+    /// The relay's environment: Hangar's own, as it was started, and the service the script recreates. Compose reads the
+    /// shell's variables over the project's `.env`, so that the relay's, the image's defaults alone, would interpolate
+    /// `${PUID:-1000}` as 1000 where Hangar was started with another.
+    fn relay_env(own: &ContainerInspection, target: &SelfUpdateTarget) -> Vec<String> {
+        own.config
+            .env
+            .iter()
+            .filter(|variable| !variable.starts_with("SERVICE="))
+            .cloned()
+            .chain([format!("SERVICE={}", target.service)])
+            .collect()
     }
 
     /// The relay's entrypoint: the script, then the arguments of the project, `-p`, `--project-directory` and each

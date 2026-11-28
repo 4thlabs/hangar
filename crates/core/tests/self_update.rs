@@ -170,6 +170,7 @@ fn hangar() -> Value {
         "State": { "Running": true },
         "Config": {
             "Image": "ghcr.io/4thlabs/hangar:latest",
+            "Env": ["PATH=/usr/bin:/bin", "PUID=99", "PGID=100", "HANGAR_DATA_DIR=/srv/hangar/data"],
             "Labels": {
                 "com.docker.compose.project": "hangar",
                 "com.docker.compose.service": "hangar",
@@ -352,8 +353,15 @@ async fn starts_a_relay_from_the_running_image_that_pulls_then_recreates_hangar_
                 "/srv/shared/proxy.yml",
             ],
             "Cmd": [],
-            "Env": ["SERVICE=hangar"],
+            "Env": [
+                "PATH=/usr/bin:/bin",
+                "PUID=99",
+                "PGID=100",
+                "HANGAR_DATA_DIR=/srv/hangar/data",
+                "SERVICE=hangar",
+            ],
             "WorkingDir": "/srv/hangar",
+            "Healthcheck": { "Test": ["NONE"] },
             "HostConfig": {
                 "Binds": [
                     "/run/docker.sock:/var/run/docker.sock",
@@ -363,6 +371,56 @@ async fn starts_a_relay_from_the_running_image_that_pulls_then_recreates_hangar_
             },
         }))
     );
+}
+
+/// The body of the relay `daemon` was asked to create.
+fn created(daemon: &FakeDaemon) -> Value {
+    daemon
+        .changes()
+        .into_iter()
+        .find(|request| request.path == "/containers/create")
+        .and_then(|request| request.body)
+        .expect("the relay created")
+}
+
+#[tokio::test]
+async fn gives_the_relay_hangar_s_environment_for_compose_to_interpolate_as_hangar_was_started() {
+    let mut container = hangar();
+    container["Config"]["Env"] = json!([
+        "PUID=99",
+        "PGID=100",
+        "SERVICE=other",
+        "HANGAR_URL=https://h.example.com"
+    ]);
+    let (daemon, docker) = FakeDaemon::with(&container, None).await;
+
+    docker
+        .start_self_update(Some(HANGAR))
+        .await
+        .expect("started");
+
+    // Compose reads the shell's `PUID` over `.env`: the image's 1000 would recreate Hangar as another user.
+    assert_eq!(
+        created(&daemon)["Env"],
+        json!([
+            "PUID=99",
+            "PGID=100",
+            "HANGAR_URL=https://h.example.com",
+            "SERVICE=hangar"
+        ])
+    );
+}
+
+#[tokio::test]
+async fn starts_the_relay_without_the_healthcheck_of_hangar_s_image() {
+    let (daemon, docker) = FakeDaemon::with(&hangar(), None).await;
+
+    docker
+        .start_self_update(Some(HANGAR))
+        .await
+        .expect("started");
+
+    assert_eq!(created(&daemon)["Healthcheck"], json!({ "Test": ["NONE"] }));
 }
 
 #[tokio::test]

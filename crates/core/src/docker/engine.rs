@@ -173,6 +173,9 @@ pub(crate) struct InspectedConfig {
     pub(crate) image: String,
     #[serde(deserialize_with = "null_as_default")]
     pub(crate) labels: HashMap<String, String>,
+    /// Its environment, `NAME=value`: the image's, with what it was started with over it.
+    #[serde(deserialize_with = "null_as_default")]
+    pub(crate) env: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -202,7 +205,16 @@ pub(crate) struct ContainerCreate {
     /// `NAME=value`.
     pub(crate) env: Vec<String>,
     pub(crate) working_dir: String,
+    pub(crate) healthcheck: CreateHealthcheck,
     pub(crate) host_config: CreateHostConfig,
+}
+
+/// The healthcheck of a container created, in place of its image's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct CreateHealthcheck {
+    /// `["NONE"]` turns off the image's.
+    pub(crate) test: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
