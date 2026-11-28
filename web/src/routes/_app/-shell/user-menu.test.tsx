@@ -1,11 +1,14 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAuthSessionQueryKey } from "#libs/api";
-import { getAuthLogoutMockHandler } from "#libs/api/mock";
+import { getAuthLogoutMockHandler, getAuthOptionsMockHandler } from "#libs/api/mock";
 import { ana, network, problem } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 /** Signs out from the user menu. */
 async function signOut() {
@@ -79,5 +82,50 @@ describe("the user menu", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     expect(queryClient.getQueryData(getAuthSessionQueryKey())).toBeUndefined();
+  });
+
+  it("shows the sign-in's options once signed out, read on the way to the sign-in", async () => {
+    let answerOptions: () => void = () => {};
+    const optionsAnswered = new Promise<void>(resolve => (answerOptions = resolve));
+
+    network.use(
+      getAuthLogoutMockHandler(),
+      getAuthOptionsMockHandler(async () => {
+        await optionsAnswered;
+
+        return { oidc: true };
+      }),
+    );
+
+    const router = renderAt("/nowhere?from=menu");
+
+    await signOut();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+
+    // Answered only once the page is on the sign-in, its read under way while the client was emptied.
+    act(() => answerOptions());
+
+    expect(await screen.findByRole("link", { name: "Sign in with single sign-on" })).toBeDefined();
+  });
+
+  it("forgets everything the user read when the page cannot go to the sign-in once signed out", async () => {
+    const lost = new Error("the navigation was lost");
+
+    network.use(getAuthLogoutMockHandler());
+
+    const router = renderAt("/nowhere?from=menu");
+    const { queryClient } = router.options.context;
+
+    await screen.findByRole("button", { name: "User menu of Ana Lima" });
+    // A read of the signed-in user's that no page observes; the frame's own are read again as it stays.
+    queryClient.setQueryData(["read", "before"], "the user's");
+    vi.spyOn(router, "navigate").mockRejectedValue(lost);
+
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await signOut();
+
+    await waitFor(() => expect(logged).toHaveBeenCalledWith("Could not go to /login", lost));
+    expect(queryClient.getQueryData(["read", "before"])).toBeUndefined();
   });
 });

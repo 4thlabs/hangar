@@ -12,6 +12,7 @@ import {
 } from "#libs/api/mock";
 import { coded, countCalls, feed, network, problem } from "#mock/network.ts";
 import { renderAt, renderInBrowserAt } from "#mock/page.tsx";
+import { mayLeave } from "#modules/common/helpers/may-leave.ts";
 
 const alpha: AppFileList = {
   app: { id: "alpha", name: "Alpha", icon: null, installed: true, swarmReady: false, url: null },
@@ -696,6 +697,70 @@ describe("/store/$id/edit, left with unsaved files", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(router.state.location.pathname).toBe("/store/alpha/edit");
     expect(editorText()).toContain("# draft");
+  });
+
+  it("answers a navigation held as Stay when another comes, and asks about the new one", async () => {
+    editor();
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+
+    // A sign-out asks first, and is held; a navigation comes meanwhile, as Back or a 401's.
+    const signOutAsked = mayLeave(router.history, "/login");
+
+    await leaveDialog();
+    act(() => void router.navigate({ href: "/nowhere" }));
+
+    expect(await signOutAsked).toBe(false);
+
+    fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Discard and leave" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/nowhere"));
+  });
+
+  it("lets the navigation go when a save that ends while the dialog is open leaves nothing unsaved", async () => {
+    let answerSave: () => void = () => {};
+    const saveAnswered = new Promise<void>(resolve => (answerSave = resolve));
+
+    editor();
+    network.use(
+      getEditorWriteMockHandler(async () => {
+        await saveAnswered;
+
+        return { composeChanged: false };
+      }),
+    );
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    act(() => void router.navigate({ href: "/nowhere" }));
+
+    expect(within(await leaveDialog()).getByText("Leave with 1 unsaved file?")).toBeDefined();
+
+    act(() => answerSave());
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/nowhere"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("registers its blocker once while the files are unsaved, not at each keystroke", async () => {
+    editor();
+
+    const router = renderAt("/store/alpha/edit");
+    const block = vi.spyOn(router.history, "block");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("a");
+    typeInEditor("b");
+    typeInEditor("c");
+
+    await waitFor(() => expect(editorText()).toContain("cba"));
+    expect(block).toHaveBeenCalledTimes(1);
   });
 
   it("leaves on Discard and leave, naming every unsaved file", async () => {
