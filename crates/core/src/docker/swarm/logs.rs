@@ -7,7 +7,7 @@ use futures::{Stream, StreamExt, try_join};
 
 use super::super::engine::{Nodes as _, ServiceLogs, Services as _, Tasks as _};
 use super::super::{Docker, DockerError};
-use super::{hostnames, service_name, stack_name, task_filters, task_name};
+use super::{SwarmError, hostnames, rejected, service_name, stack_name, task_filters, task_name};
 
 /// How many lines of the past a followed log starts with.
 const TAIL: &str = "200";
@@ -65,23 +65,25 @@ impl Docker {
     ///
     /// # Errors
     ///
-    /// [`DockerError::NotFound`] when the stack has no such service: no reading another stack's logs;
-    /// [`DockerError::Daemon`] when the daemon cannot be reached or does not send the log, as on a node that is not a
-    /// manager. The stream ends with an error when the daemon fails while it is followed.
+    /// [`SwarmError::UnknownService`] when the stack has no such service: no reading another stack's logs;
+    /// [`SwarmError::Rejected`] when the daemon answers an error of its own, as on a node that is not a manager, with
+    /// its status and its message, and [`SwarmError::Docker`] when it cannot be reached. The stream ends with a
+    /// [`DockerError::Daemon`] when the daemon fails while it is followed.
     pub async fn service_logs(
         &self,
         stack: &str,
         service: &str,
-    ) -> Result<impl Stream<Item = Result<String, DockerError>> + Send + 'static, DockerError> {
-        let listing = |error| DockerError::daemon(FOLLOWING, error);
+    ) -> Result<impl Stream<Item = Result<String, DockerError>> + Send + 'static, SwarmError> {
+        let listing = |error| rejected(FOLLOWING, error);
         let services = self.engine.services().list(false).await.map_err(listing)?;
         let Some(target) = services
             .iter()
             .find(|candidate| stack_name(candidate) == stack && service_name(candidate) == service)
         else {
-            return Err(DockerError::not_found(format!(
-                "service {service} of stack {stack}"
-            )));
+            return Err(SwarmError::UnknownService {
+                stack: stack.to_owned(),
+                service: service.to_owned(),
+            });
         };
         let filters = task_filters([target.id.as_str()], None);
         let (tasks, nodes) = try_join!(async { self.engine.tasks().list(&filters).await }, async {

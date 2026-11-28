@@ -373,6 +373,35 @@ async fn gives_the_daemon_s_own_words_when_it_refuses_a_change() {
 }
 
 #[tokio::test]
+async fn tells_a_node_that_is_not_a_manager_from_a_daemon_out_of_reach() {
+    let (daemon, docker) = FakeDaemon::serve().await;
+    let message = "This node is not a swarm manager. Worker nodes can't be used to view or modify cluster state.";
+
+    daemon.on(
+        "GET /services",
+        Answer::with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &json!({ "message": message }),
+        ),
+    );
+
+    let refused = docker.stack_tasks("miniflux").await;
+    let unreachable = Docker::with_host("tcp://127.0.0.1:1")
+        .expect("a client")
+        .stack_tasks("miniflux")
+        .await;
+
+    assert!(
+        matches!(&refused, Err(SwarmError::Rejected { status: 503, message: said, .. }) if said == message),
+        "{refused:?}"
+    );
+    assert!(
+        matches!(&unreachable, Err(SwarmError::Docker(_))),
+        "{unreachable:?}"
+    );
+}
+
+#[tokio::test]
 async fn creates_and_joins_a_swarm_listening_on_the_managers_port() {
     let (daemon, docker) = FakeDaemon::serve().await;
 
@@ -538,6 +567,6 @@ async fn follows_a_service_s_logs_each_line_labelled_with_its_task_and_node() {
     );
     assert!(matches!(
         docker.service_logs("whoami", "miniflux_db").await,
-        Err(hangar_core::DockerError::NotFound { .. })
+        Err(SwarmError::UnknownService { .. })
     ));
 }

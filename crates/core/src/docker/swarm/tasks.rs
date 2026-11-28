@@ -2,9 +2,9 @@
 
 use futures::try_join;
 
+use super::super::Docker;
 use super::super::engine::{Nodes as _, ServiceInfo, Services as _, TaskInfo, Tasks as _};
-use super::super::{Docker, DockerError};
-use super::{hostnames, service_name, stack_name, task_filters, task_name};
+use super::{SwarmError, hostnames, rejected, service_name, stack_name, task_filters, task_name};
 
 /// One task of a stack, current or past.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -76,10 +76,10 @@ impl Docker {
     ///
     /// # Errors
     ///
-    /// [`DockerError::Daemon`] when the daemon cannot be reached or does not answer, as on a node that is not a
-    /// manager.
-    pub async fn stack_tasks(&self, stack: &str) -> Result<Vec<StackTask>, DockerError> {
-        let listing = |error| DockerError::daemon("list a stack's tasks", error);
+    /// [`SwarmError::Rejected`] when the daemon answers an error of its own, as `This node is not a swarm manager.`
+    /// with a 503, and [`SwarmError::Docker`] when it cannot be reached.
+    pub async fn stack_tasks(&self, stack: &str) -> Result<Vec<StackTask>, SwarmError> {
+        let listing = |error| rejected("list a stack's tasks", error);
         let services = self.engine.services().list(false).await.map_err(listing)?;
         let services: Vec<&ServiceInfo> = services
             .iter()

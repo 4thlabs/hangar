@@ -16,6 +16,8 @@ use super::StackError;
 /// | `services [args]`        | `docker stack services …args <app>`                                                   |
 /// | `logs <service> [args]`  | `docker service logs …args <app>_<service>`: `docker stack` has no logs               |
 ///
+/// A service named with its stack's prefix already, `<app>_<service>` as `docker stack services` lists it, keeps it.
+///
 /// ```
 /// use hangar_core::StackCommand;
 ///
@@ -145,10 +147,20 @@ impl StackCommand {
             Self::Logs { service, args } => [
                 owned(&["service", "logs"]),
                 args.clone(),
-                vec![format!("{app}_{service}")],
+                vec![Self::service_name(app, service)],
             ]
             .concat(),
         }
+    }
+
+    /// The full name of the service `service` of the stack `app`, `<app>_<service>` as `docker stack deploy` names it;
+    /// a name that carries the prefix already, as `docker stack services` lists it, is kept.
+    fn service_name(app: &str, service: &str) -> String {
+        if service.starts_with(&format!("{app}_")) {
+            return service.to_owned();
+        }
+
+        format!("{app}_{service}")
     }
 
     /// The order this command runs over several apps in, as the Waku version's: `deploy` forwards, `rm` in
@@ -212,6 +224,8 @@ mod tests {
         assert_eq!(args("ps --no-trunc"), "stack ps --no-trunc web");
         assert_eq!(args("services"), "stack services web");
         assert_eq!(args("logs db -f"), "service logs -f web_db");
+        assert_eq!(args("logs web_db"), "service logs web_db");
+        assert_eq!(args("logs webapp_db"), "service logs web_webapp_db");
     }
 
     #[test]

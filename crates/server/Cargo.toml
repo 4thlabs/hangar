@@ -11,7 +11,7 @@ name = "hangar-server"
 path = "src/main.rs"
 
 [dependencies]
-axum = { version = "0.8", default-features = false }
+axum.workspace = true
 # What the cookies hold, JSON in base64url, which a cookie's value takes as it is.
 base64 = "0.22"
 # The jars axum-extra's `SignedCookieJar` and `PrivateCookieJar` wrap, under quoll's handlers, which take no extractor:
@@ -61,7 +61,7 @@ url = "2"
 
 [dev-dependencies]
 # The OpenID Connect provider the tests fake, on port 0.
-axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+axum = { workspace = true, features = ["form", "http1", "json", "query", "tokio"] }
 # The times of the ID tokens the fake provider signs.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The key the fake provider signs with, made from fixed bytes: no key is committed.

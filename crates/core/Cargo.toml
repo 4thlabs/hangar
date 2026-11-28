@@ -41,7 +41,7 @@ nix = { workspace = true, features = ["dir", "fs", "hostname", "signal"] }
 
 [dev-dependencies]
 # The fake daemon of the swarm's tests, served on port 0.
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+axum = { workspace = true, features = ["http1", "tokio"] }
 # The statuses a fake answer of the daemon has.
 http.workspace = true
 # The data directory of a test.
