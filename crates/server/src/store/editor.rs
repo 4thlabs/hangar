@@ -97,6 +97,7 @@ impl StoreState {
             icon: None,
             installed,
             swarm_ready: false,
+            url: None,
         })
     }
 

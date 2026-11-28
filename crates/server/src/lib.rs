@@ -1,16 +1,16 @@
 //! Hangar's server, on `hangar-core` and quoll: the routes of `hangar-api`'s contract, under `/api`, and the page, the
 //! Vite build of `web/`, on one origin. Its [`Settings`] come from the environment, checked once at the start. Every
 //! route but those of signing in and the health route takes a session, the signed cookie of a user of `hangar.yml`.
-//! The store's routes run on the core's `Store`: its apps, its `hangar.yml`, `.env.global`, and its sync, which runs
-//! apart from the request that starts it. The Docker routes read a cache of the daemon that its events keep fresh. The
+//! The store's routes run on the core's `Store`: its apps, each with the URL the reverse proxy serves it at, which the
+//! search palette lists too, its `hangar.yml`, `.env.global`, and its sync, which runs apart from the request that
+//! starts it. The Docker routes read a cache of the daemon that its events keep fresh. The
 //! notifications are one list for every user, kept in a JSON file of the data directory and pushed as they are filed,
 //! and the compose commands of the Apps pages run in batches on their own, their output streamed and kept for a page
 //! that comes back. The jobs run on their crons in the server's process, one at a time per queue: the image check, which
 //! tells the Docker pages the apps that have an update, and the update of those apps, every night.
 //! The dashboard's widgets read their services, one route each, through a quoll contract of each service's own: a
-//! card asks the parts it shows, each a call of the service, kept by the call and made only when a page asks. The search
-//! palette lists the installed apps from the store alone, and Hangar updates itself through a relay container that
-//! pulls its image and recreates its compose service.
+//! card asks the parts it shows, each a call of the service, kept by the call and made only when a page asks. Hangar
+//! updates itself through a relay container that pulls its image and recreates its compose service.
 
 mod app;
 mod app_locks;
@@ -25,7 +25,6 @@ mod notifications;
 mod self_update;
 mod services;
 mod settings;
-mod spotlight;
 mod store;
 mod swarm;
 mod timestamp;

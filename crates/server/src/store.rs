@@ -46,6 +46,8 @@ pub(crate) struct StoreState {
     docker_changes: DockerChanges,
     /// Told when `hangar.yml` may have changed: saved, or pulled with the store.
     config_changes: watch::Sender<()>,
+    /// The domain the apps are served under, `<container>.<DOMAIN>`.
+    domain: String,
 }
 
 impl StoreState {
@@ -75,6 +77,7 @@ impl StoreState {
             locks,
             docker_changes,
             config_changes: watch::Sender::new(()),
+            domain: settings.domain.clone(),
         })
     }
 

@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { appsSpotlightItems } from "#modules/apps/helpers/apps-spotlight.ts";
+import type { StoreApp } from "#libs/api";
+import { appsSpotlightItems, appsSpotlightResults } from "#modules/apps/helpers/apps-spotlight.ts";
+
+/** An installed app of the store, which the reverse proxy serves at `url`, or not. */
+function app(id: string, name: string, url: string | null = null, icon: string | null = null): StoreApp {
+  return { id, name, icon, installed: true, swarmReady: false, url };
+}
 
 describe("appsSpotlightItems", () => {
   it("opens an app the reverse proxy serves first, then offers its page and its editor", () => {
     const [vaultwarden] = appsSpotlightItems([
-      { id: "vaultwarden", name: "Vaultwarden", icon: "vw.svg", url: "https://bitwarden.example.com" },
+      app("vaultwarden", "Vaultwarden", "https://bitwarden.example.com", "vw.svg"),
     ]);
 
     expect(vaultwarden).toEqual({
@@ -21,12 +27,46 @@ describe("appsSpotlightItems", () => {
   });
 
   it("goes to the page of an app the reverse proxy does not serve, and still offers its editor", () => {
-    const [jellyfin] = appsSpotlightItems([{ id: "jellyfin", name: "Jellyfin", icon: null, url: null }]);
+    const [jellyfin] = appsSpotlightItems([app("jellyfin", "Jellyfin")]);
 
     expect(jellyfin?.icon).toBeUndefined();
     expect(jellyfin?.actions).toEqual({
       enter: { kind: "navigate", label: "View the page", href: "/apps/jellyfin" },
       modShift: { kind: "navigate", label: "Edit", href: "/store/jellyfin/edit" },
     });
+  });
+
+  it("lists the installed apps alone, by name whatever its case, then by id", () => {
+    const items = appsSpotlightItems([
+      { ...app("immich", "Immich"), installed: false },
+      app("jellyfin", "Jellyfin"),
+      app("pihole", "adguard home"),
+      app("plex", "jellyfin"),
+      app("vaultwarden", "Vaultwarden"),
+    ]);
+
+    expect(items.map(item => item.id)).toEqual(["pihole", "jellyfin", "plex", "vaultwarden"]);
+  });
+});
+
+describe("appsSpotlightResults", () => {
+  const apps = [app("jellyfin", "Jellyfin")];
+
+  it("waits for the first read, and says it failed when it did", () => {
+    expect(appsSpotlightResults({ apps: undefined, isError: false, isFetching: true }).results).toEqual({
+      status: "pending",
+    });
+
+    expect(appsSpotlightResults({ apps: undefined, isError: true, isFetching: false }).results).toEqual({
+      status: "failed",
+    });
+  });
+
+  it("keeps the apps a read again could not refresh, and says it failed but while it reads again", () => {
+    const failed = appsSpotlightResults({ apps, isError: true, isFetching: false }).results;
+    const readAgain = appsSpotlightResults({ apps, isError: true, isFetching: true }).results;
+
+    expect(failed).toMatchObject({ status: "ready", readFailed: true });
+    expect(readAgain).toMatchObject({ status: "ready", readFailed: false });
   });
 });

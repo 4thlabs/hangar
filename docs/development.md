@@ -390,13 +390,21 @@ keeps it a day, `Cache-Control: private, max-age=86400`.
 ### The search palette
 
 The navbar's palette opens on Ctrl+K, ⌘K on Apple devices, or from its button, on every source; Alt+A or Alt+P, ⌥A or
-⌥P, opens it on the apps or on the pages alone, as typing `@` or `/` first does. The apps come from `GET
-/api/spotlight/apps`, the installed apps by name, read from the store alone, so that the palette lists them with Docker
-down, each with `https://<container>.<DOMAIN>` when its main service sets `traefik.enable=true`. The page reads them
-only while the palette is open, and again each time it opens. Enter opens an app the reverse proxy serves in a new tab,
-and goes to the page of any other; Ctrl+Enter goes to its page, and Ctrl+Shift+Enter to its editor. The pages, the
-navbar's, each settings tab and the user's settings, are the page's own. Each module gives its source as a pure
-function of what it reads, in its `helpers/`, and the shell composes them.
+⌥P, opens it on the apps or on the pages alone, as typing `@` or `/` first does. The apps are the installed ones of `GET
+/api/store/apps`, which the store reads from its folder alone, so that the palette lists them with Docker down; each
+has its `url`, `https://<container>.<DOMAIN>`, when its main service sets `traefik.enable=true`. The palette sorts them
+by name, whatever its case. It reads them only while it is open on them, and again each time it opens. Its read is the
+store page's, of no filter, so that what that page read shows at once, and an install or an uninstall reads them again.
+Enter opens an app the reverse proxy serves in a new tab, and goes to the page of any other; Ctrl+Enter goes to its
+page, and Ctrl+Shift+Enter to its editor. The pages, the navbar's, each settings tab and the user's settings, are the
+page's own. Each module gives its source as a pure function of what it reads, in its `helpers/`, and the shell composes
+them.
+
+The palette's code, fuzzysort and Base UI's autocomplete with it, is a chunk of its own, out of what a signed-in page
+loads first. The shell preloads it once it has rendered, when the browser is idle (`requestIdleCallback`, else after a
+second), and as the pointer or the focus reaches the search button, so that the first Ctrl+K does not wait for it. The
+preload and the opening share one load: a preload that failed holds nothing, and the opening loads it again. The apps
+are not read in advance.
 
 ### Hangar's update of itself
 

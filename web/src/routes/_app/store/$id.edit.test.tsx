@@ -12,7 +12,7 @@ import { coded, countCalls, feed, network, problem } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 const alpha: AppFileList = {
-  app: { id: "alpha", name: "Alpha", icon: null, installed: true, swarmReady: false },
+  app: { id: "alpha", name: "Alpha", icon: null, installed: true, swarmReady: false, url: null },
   files: ["compose.yml", "config/settings.yml"],
 };
 

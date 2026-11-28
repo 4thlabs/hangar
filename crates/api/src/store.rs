@@ -80,6 +80,9 @@ pub struct StoreApp {
     pub installed: bool,
     /// Whether it ships a `compose.swarm.yml` with content, and can then be deployed in the swarm.
     pub swarm_ready: bool,
+    /// Where the browser opens it, `https://<container>.<DOMAIN>`, when its main service sets `traefik.enable=true`;
+    /// `None` for an app the reverse proxy does not serve, as a database or a VPN sidecar.
+    pub url: Option<String>,
 }
 
 /// The apps a listing keeps, and how many apps each filter would keep.
