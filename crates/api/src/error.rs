@@ -483,6 +483,115 @@ pub enum ErrorCode {
         /// The app.
         app: String,
     },
+    /// The action does not apply to the node: it is already as the action would make it.
+    #[serde(rename = "swarm.already_done")]
+    NodeAlreadyDone {
+        /// The node's id.
+        node: String,
+    },
+
+    /// The node is the cluster's last manager: demoting it would leave the cluster with none.
+    #[serde(rename = "swarm.last_manager")]
+    LastManager {
+        /// The node's id.
+        node: String,
+    },
+
+    /// The node was promoted but never joined the managers, which the daemon cannot demote it from: just promoted, it
+    /// is joining; out of reach, it can be removed.
+    #[serde(rename = "swarm.not_raft_member")]
+    NotRaftMember {
+        /// The node's id.
+        node: String,
+    },
+
+    /// The node is a manager, which the daemon removes only once demoted.
+    #[serde(rename = "swarm.manager_not_removable")]
+    ManagerNotRemovable {
+        /// The node's id.
+        node: String,
+    },
+
+    /// The node is ready, which the daemon does not remove: drained, it leaves the swarm from its own host.
+    #[serde(rename = "swarm.node_not_down")]
+    NodeNotDown {
+        /// The node's id.
+        node: String,
+    },
+
+    /// The swarm has no node of this id.
+    #[serde(rename = "swarm.unknown_node")]
+    UnknownNode {
+        /// The id asked for.
+        node: String,
+    },
+
+    /// A node label's key that a placement constraint cannot name: letters, digits, `-`, `_` and `.`, from a letter or
+    /// a digit, up to 128.
+    #[serde(rename = "swarm.invalid_label_key")]
+    InvalidLabelKey {
+        /// The key.
+        key: String,
+    },
+
+    /// A node label's value of more than one line, or of more than 255 characters.
+    #[serde(rename = "swarm.invalid_label_value")]
+    InvalidLabelValue {
+        /// The label's key.
+        key: String,
+    },
+
+    /// An address that is none: a host, `host:port`, `[ipv6]:port` or an interface's name.
+    #[serde(rename = "swarm.invalid_address")]
+    InvalidAddress {
+        /// The address, as it was given.
+        address: String,
+    },
+
+    /// A join token that is none: it starts with `SWMTKN-1-`. Never echoed: it is a secret.
+    #[serde(rename = "swarm.invalid_token")]
+    InvalidToken,
+
+    /// The daemon refused, in its own words, which say what to fix: an address it cannot choose, a rotated token, a
+    /// quorum to keep, a node that is not a manager. They are about the operator's own cluster, and are the only way
+    /// to say what to fix in it.
+    #[serde(rename = "swarm.daemon_refused")]
+    DaemonRefused {
+        /// The daemon's message, a join token taken out.
+        message: String,
+    },
+
+    /// The app is not installed with a `compose.swarm.yml` that has content: its stack is none the server deploys or
+    /// removes.
+    #[serde(rename = "swarm.not_swarm_app")]
+    NotSwarmApp {
+        /// The app's id, the stack's name.
+        stack: String,
+    },
+
+    /// The stack has no service of this name.
+    #[serde(rename = "swarm.unknown_service")]
+    UnknownService {
+        /// The stack.
+        stack: String,
+        /// The service's full name, as it was asked.
+        service: String,
+    },
+
+    /// A stack's deploy failed: its output says why.
+    #[serde(rename = "swarm.deploy_failed")]
+    DeployFailed {
+        /// The stack.
+        stack: String,
+    },
+
+    /// A stack's removal failed.
+    #[serde(rename = "swarm.remove_failed")]
+    RemoveFailed {
+        /// The stack.
+        stack: String,
+    },
+
     /// No widget of the service asked is placed under this key: none at all, one of another service, the clock, or
     /// Docker's stats, which the page reads itself.
     #[serde(rename = "widgets.unknown_placement")]
@@ -628,6 +737,9 @@ impl ErrorCode {
             | Self::UnknownImage { .. }
             | Self::BackupNotDeclared { .. }
             | Self::UnknownArchive { .. }
+            | Self::UnknownNode { .. }
+            | Self::NotSwarmApp { .. }
+            | Self::UnknownService { .. }
             | Self::NoOidcProvider => StatusCode::NOT_FOUND,
             Self::WidgetUnavailable { .. } => StatusCode::BAD_GATEWAY,
             Self::InvalidCredentials
@@ -646,7 +758,13 @@ impl ErrorCode {
             | Self::AppBusy { .. }
             | Self::BatchRunning { .. }
             | Self::JobEnded { .. }
-            | Self::BackupQueued { .. } => StatusCode::CONFLICT,
+            | Self::BackupQueued { .. }
+            | Self::NodeAlreadyDone { .. }
+            | Self::LastManager { .. }
+            | Self::NotRaftMember { .. }
+            | Self::ManagerNotRemovable { .. }
+            | Self::NodeNotDown { .. }
+            | Self::DaemonRefused { .. } => StatusCode::CONFLICT,
             Self::ConfigSyntax { .. }
             | Self::ConfigInvalid { .. }
             | Self::InvalidVariableName { .. }
@@ -671,7 +789,11 @@ impl ErrorCode {
             | Self::LinkedDataFolder { .. }
             | Self::DataFolderOutside { .. }
             | Self::InvalidGlob { .. }
-            | Self::RunsHangar { .. } => StatusCode::BAD_REQUEST,
+            | Self::RunsHangar { .. }
+            | Self::InvalidLabelKey { .. }
+            | Self::InvalidLabelValue { .. }
+            | Self::InvalidAddress { .. }
+            | Self::InvalidToken => StatusCode::BAD_REQUEST,
             Self::AppsUnreadable
             | Self::InstallFailed { .. }
             | Self::UninstallFailed { .. }
@@ -695,7 +817,9 @@ impl ErrorCode {
             | Self::NotStopped { .. }
             | Self::NotRestarted { .. }
             | Self::BackupTimedOut { .. }
-            | Self::BackupFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+            | Self::BackupFailed { .. }
+            | Self::DeployFailed { .. }
+            | Self::RemoveFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -825,6 +949,41 @@ impl ErrorCode {
                 format!("the backup of {app} took more than six hours and was stopped")
             }
             Self::BackupFailed { app } => Self::hinted(&format!("the backup of {app} failed")),
+            Self::NodeAlreadyDone { node } => format!("the node {node} is already in that state"),
+            Self::LastManager { node } => format!(
+                "the node {node} is the cluster's last manager: demoting it would leave the cluster with none"
+            ),
+            Self::NotRaftMember { node } => format!(
+                "the node {node} has not joined the managers: just promoted, retry in a moment; out of reach, remove it"
+            ),
+            Self::ManagerNotRemovable { node } => {
+                format!("the node {node} is a manager: demote it before removing it")
+            }
+            Self::NodeNotDown { node } => format!(
+                "the node {node} is ready: drain it, then have it leave the swarm, before removing it"
+            ),
+            Self::UnknownNode { node } => format!("the swarm has no node {node}"),
+            Self::InvalidLabelKey { key } => format!(
+                "{key} cannot name a node label: letters, digits, -, _ and ., from a letter or a digit, up to 128"
+            ),
+            Self::InvalidLabelValue { key } => {
+                format!("the value of the label {key} is not one line of 255 characters at most")
+            }
+            Self::InvalidAddress { address } => format!("{address} is not an address"),
+            Self::InvalidToken => "this is not a join token: it starts with SWMTKN-1-".to_owned(),
+            Self::DaemonRefused { message } => format!("Docker refused: {message}"),
+            Self::NotSwarmApp { stack } => {
+                format!("{stack} is not an installed app ready for the swarm")
+            }
+            Self::UnknownService { stack, service } => {
+                format!("the stack {stack} has no service {service}")
+            }
+            Self::DeployFailed { stack } => {
+                Self::hinted(&format!("the deploy of the stack {stack} failed"))
+            }
+            Self::RemoveFailed { stack } => {
+                Self::hinted(&format!("the removal of the stack {stack} failed"))
+            }
             Self::UnknownPlacement { key } => {
                 format!("no widget of this service is placed as {key}")
             }

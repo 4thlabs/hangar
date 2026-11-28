@@ -1123,6 +1123,11 @@
             "const": "overview",
             "description": "The usage of the whole host.",
             "type": "string"
+          },
+          {
+            "const": "swarm",
+            "description": "The swarm: its nodes, its stacks and their tasks, as a node or a service changes, a stack is deployed or\nremoved, or a while has passed, as no event tells of a task.",
+            "type": "string"
           }
         ]
       },
@@ -2858,6 +2863,388 @@
             "type": "object"
           },
           {
+            "description": "The action does not apply to the node: it is already as the action would make it.",
+            "properties": {
+              "code": {
+                "const": "swarm.already_done",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "node": {
+                    "description": "The node's id.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "node"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The node is the cluster's last manager: demoting it would leave the cluster with none.",
+            "properties": {
+              "code": {
+                "const": "swarm.last_manager",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "node": {
+                    "description": "The node's id.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "node"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The node was promoted but never joined the managers, which the daemon cannot demote it from: just promoted, it\nis joining; out of reach, it can be removed.",
+            "properties": {
+              "code": {
+                "const": "swarm.not_raft_member",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "node": {
+                    "description": "The node's id.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "node"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The node is a manager, which the daemon removes only once demoted.",
+            "properties": {
+              "code": {
+                "const": "swarm.manager_not_removable",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "node": {
+                    "description": "The node's id.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "node"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The node is ready, which the daemon does not remove: drained, it leaves the swarm from its own host.",
+            "properties": {
+              "code": {
+                "const": "swarm.node_not_down",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "node": {
+                    "description": "The node's id.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "node"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The swarm has no node of this id.",
+            "properties": {
+              "code": {
+                "const": "swarm.unknown_node",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "node": {
+                    "description": "The id asked for.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "node"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A node label's key that a placement constraint cannot name: letters, digits, `-`, `_` and `.`, from a letter or\na digit, up to 128.",
+            "properties": {
+              "code": {
+                "const": "swarm.invalid_label_key",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "key": {
+                    "description": "The key.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A node label's value of more than one line, or of more than 255 characters.",
+            "properties": {
+              "code": {
+                "const": "swarm.invalid_label_value",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "key": {
+                    "description": "The label's key.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An address that is none: a host, `host:port`, `[ipv6]:port` or an interface's name.",
+            "properties": {
+              "code": {
+                "const": "swarm.invalid_address",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "address": {
+                    "description": "The address, as it was given.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "address"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A join token that is none: it starts with `SWMTKN-1-`. Never echoed: it is a secret.",
+            "properties": {
+              "code": {
+                "const": "swarm.invalid_token",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The daemon refused, in its own words, which say what to fix: an address it cannot choose, a rotated token, a\nquorum to keep, a node that is not a manager. They are about the operator's own cluster, and are the only way\nto say what to fix in it.",
+            "properties": {
+              "code": {
+                "const": "swarm.daemon_refused",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "message": {
+                    "description": "The daemon's message, a join token taken out.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "message"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The app is not installed with a `compose.swarm.yml` that has content: its stack is none the server deploys or\nremoves.",
+            "properties": {
+              "code": {
+                "const": "swarm.not_swarm_app",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "stack": {
+                    "description": "The app's id, the stack's name.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The stack has no service of this name.",
+            "properties": {
+              "code": {
+                "const": "swarm.unknown_service",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "service": {
+                    "description": "The service's full name, as it was asked.",
+                    "type": "string"
+                  },
+                  "stack": {
+                    "description": "The stack.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stack",
+                  "service"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A stack's deploy failed: its output says why.",
+            "properties": {
+              "code": {
+                "const": "swarm.deploy_failed",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "stack": {
+                    "description": "The stack.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A stack's removal failed.",
+            "properties": {
+              "code": {
+                "const": "swarm.remove_failed",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "stack": {
+                    "description": "The stack.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
             "description": "No widget of the service asked is placed under this key: none at all, one of another service, the clock, or\nDocker's stats, which the page reads itself.",
             "properties": {
               "code": {
@@ -3954,6 +4341,39 @@
           }
         ]
       },
+      "JoinCommands": {
+        "description": "The commands that add a node to the swarm, one per role, pointing at the server's node. Secrets: they carry the\ntokens, and their `Debug` leaves them out.",
+        "properties": {
+          "manager": {
+            "description": "`docker swarm join --token <manager token> <address>`.",
+            "type": "string"
+          },
+          "worker": {
+            "description": "`docker swarm join --token <worker token> <address>`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker",
+          "manager"
+        ],
+        "type": "object"
+      },
+      "JoinRole": {
+        "description": "The role a node joins as, which its token decides.",
+        "oneOf": [
+          {
+            "const": "worker",
+            "description": "A node that runs tasks.",
+            "type": "string"
+          },
+          {
+            "const": "manager",
+            "description": "A node that also takes part in the managers' decisions.",
+            "type": "string"
+          }
+        ]
+      },
       "LogEvent": {
         "description": "An event of a container's followed log.",
         "oneOf": [
@@ -4089,6 +4509,140 @@
           "compose"
         ],
         "type": "object"
+      },
+      "NodeAction": {
+        "description": "What the server can change on a node.",
+        "oneOf": [
+          {
+            "const": "promote",
+            "description": "Makes a worker a manager.",
+            "type": "string"
+          },
+          {
+            "const": "demote",
+            "description": "Makes a manager a worker.",
+            "type": "string"
+          },
+          {
+            "const": "drain",
+            "description": "Moves its tasks to the other nodes, and places no new one on it.",
+            "type": "string"
+          },
+          {
+            "const": "activate",
+            "description": "Lets the scheduler place tasks on it again.",
+            "type": "string"
+          },
+          {
+            "const": "remove",
+            "description": "Takes a worker that is down out of the swarm.",
+            "type": "string"
+          }
+        ]
+      },
+      "NodeAvailability": {
+        "description": "Whether the scheduler places tasks on a node.",
+        "oneOf": [
+          {
+            "const": "active",
+            "description": "It takes tasks.",
+            "type": "string"
+          },
+          {
+            "const": "pause",
+            "description": "It keeps its tasks and takes no new ones.",
+            "type": "string"
+          },
+          {
+            "const": "drain",
+            "description": "Its tasks move to the other nodes.",
+            "type": "string"
+          }
+        ]
+      },
+      "NodeChange": {
+        "description": "A change of a node.",
+        "properties": {
+          "action": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NodeAction"
+              }
+            ],
+            "description": "What to change."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "NodeLabelChanges": {
+        "description": "The node labels to change; the others are left as the daemon has them, so that a label added from the CLI since\nthe page read the node survives.",
+        "properties": {
+          "remove": {
+            "default": [],
+            "description": "The keys to drop; a key also in `set` is kept, with its new value.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "set": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "The labels to add or overwrite, by key: a key a constraint can name, letters, digits, `-`, `_` and `.`, from a\nletter or a digit, up to 128; a value of one line, up to 255 characters, empty allowed.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "NodeRole": {
+        "description": "A node's part in the cluster.",
+        "oneOf": [
+          {
+            "const": "leader",
+            "description": "The manager the others follow.",
+            "type": "string"
+          },
+          {
+            "const": "manager",
+            "description": "A manager that follows the leader.",
+            "type": "string"
+          },
+          {
+            "const": "worker",
+            "description": "A node that runs tasks.",
+            "type": "string"
+          }
+        ]
+      },
+      "NodeStatus": {
+        "description": "Whether the managers hear from a node.",
+        "oneOf": [
+          {
+            "const": "ready",
+            "description": "It answers.",
+            "type": "string"
+          },
+          {
+            "const": "down",
+            "description": "It stopped answering.",
+            "type": "string"
+          },
+          {
+            "const": "unknown",
+            "description": "The managers do not know yet.",
+            "type": "string"
+          },
+          {
+            "const": "disconnected",
+            "description": "It left the swarm's network.",
+            "type": "string"
+          }
+        ]
       },
       "Notification": {
         "description": "A notification, as the page shows it.",
@@ -4446,6 +5000,84 @@
                 "required": [
                   "app",
                   "error"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "key",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A stack was deployed, or updated, and its replicas run.",
+            "properties": {
+              "key": {
+                "const": "stackDeployed",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "stack": {
+                    "description": "The stack, the app's id.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "key",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A stack's deploy failed: why is in its output, and in the server's log.",
+            "properties": {
+              "key": {
+                "const": "stackDeployFailed",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "stack": {
+                    "description": "The stack, the app's id.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "key",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An app was uninstalled, but its stack could not be removed: it is left to remove from a manager, and the server's\nlog says why.",
+            "properties": {
+              "key": {
+                "const": "stackLeftover",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "stack": {
+                    "description": "The stack, the app's id.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stack"
                 ],
                 "type": "object"
               }
@@ -4903,6 +5535,170 @@
         ],
         "type": "object"
       },
+      "StackDeployEvent": {
+        "description": "An event of a stack's deploy.",
+        "oneOf": [
+          {
+            "description": "The first event: the command line, its files by their names alone.",
+            "properties": {
+              "commandLine": {
+                "description": "As `docker stack deploy -c compose.yml -c compose.swarm.yml --detach=false miniflux`.",
+                "type": "string"
+              },
+              "kind": {
+                "const": "started",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "commandLine"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A line `docker stack deploy` printed, stdout and stderr together, without its line break, the values of\n`.env.global` and of the server's environment, and the credentials of a URL, taken out. A line the same as the\none before it is left out: without a terminal, docker prints each refresh of its progress anew.",
+            "properties": {
+              "kind": {
+                "const": "line",
+                "type": "string"
+              },
+              "line": {
+                "description": "The line.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The last event, once the swarm was read again and the end notified.",
+            "properties": {
+              "error": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ErrorDetail"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Why it failed, as a code and its params beside its English message; `None` when it succeeded."
+              },
+              "kind": {
+                "const": "end",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "error"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StackHealth": {
+        "description": "How much of a stack runs.",
+        "oneOf": [
+          {
+            "const": "running",
+            "description": "Every task it should run.",
+            "type": "string"
+          },
+          {
+            "const": "partial",
+            "description": "Some of them.",
+            "type": "string"
+          },
+          {
+            "const": "stopped",
+            "description": "None.",
+            "type": "string"
+          },
+          {
+            "const": "undeployed",
+            "description": "None, as no stack of it was deployed: an installed app that can run in the swarm.",
+            "type": "string"
+          }
+        ]
+      },
+      "StackPlacement": {
+        "description": "The tasks of a stack running on a node.",
+        "properties": {
+          "hostname": {
+            "description": "Its hostname.",
+            "type": "string"
+          },
+          "nodeId": {
+            "description": "The node's id.",
+            "type": "string"
+          },
+          "tasks": {
+            "description": "How many of the stack's tasks run on it.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodeId",
+          "hostname",
+          "tasks"
+        ],
+        "type": "object"
+      },
+      "StackTask": {
+        "description": "A task of a stack, current or past.",
+        "properties": {
+          "desiredState": {
+            "description": "The state the managers want it in, as `running` or `shutdown`.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it failed, in the daemon's words; empty otherwise.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Its id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "`<service>.<slot>`, or `<service>.<node id>` for a task of a `global` service.",
+            "type": "string"
+          },
+          "node": {
+            "description": "The hostname of the node it was placed on; empty while it is not assigned.",
+            "type": "string"
+          },
+          "service": {
+            "description": "The service it runs, `<stack>_<service>`.",
+            "type": "string"
+          },
+          "since": {
+            "description": "When it reached its state, in RFC 3339.",
+            "type": "string"
+          },
+          "state": {
+            "description": "The state it is in, as `running`, `failed` or `rejected`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "service",
+          "node",
+          "desiredState",
+          "state",
+          "since",
+          "error"
+        ],
+        "type": "object"
+      },
       "StatsFrame": {
         "description": "The resource usage of the running containers of the installed apps: a page keeps the ids of those it shows.",
         "properties": {
@@ -5060,6 +5856,343 @@
           "error"
         ],
         "type": "object"
+      },
+      "SwarmCluster": {
+        "description": "The whole cluster, as only a manager describes it.",
+        "properties": {
+          "currentNodeId": {
+            "description": "The id of the node the server runs on.",
+            "type": "string"
+          },
+          "faultTolerance": {
+            "description": "How many of them can fail before the cluster loses its quorum.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Its id.",
+            "type": "string"
+          },
+          "managers": {
+            "description": "How many managers the Raft group has.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nodes": {
+            "description": "The server's node first, then the other managers, then the workers, each by hostname.",
+            "items": {
+              "$ref": "#/components/schemas/SwarmNode"
+            },
+            "type": "array"
+          },
+          "stacks": {
+            "description": "Every stack, and every service outside one, and every installed app that can run in the swarm and runs in no\nstack yet, by name.",
+            "items": {
+              "$ref": "#/components/schemas/SwarmStack"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "currentNodeId",
+          "managers",
+          "faultTolerance",
+          "nodes",
+          "stacks"
+        ],
+        "type": "object"
+      },
+      "SwarmInit": {
+        "description": "A swarm to create, with this node its first manager.",
+        "properties": {
+          "advertiseAddress": {
+            "description": "The address the other nodes reach this one at, as `192.168.1.10` or `eth0`; `None` lets the daemon pick it, as\nit does on a host with a single address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SwarmJoin": {
+        "description": "A swarm to join. Its `Debug` leaves the token out, which is a secret.",
+        "properties": {
+          "advertiseAddress": {
+            "description": "The address the other nodes reach this one at; `None` lets the daemon pick it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "managerAddress": {
+            "description": "A manager's `host:port`, usually on port 2377.",
+            "type": "string"
+          },
+          "token": {
+            "description": "The worker or the manager token, `SWMTKN-1-…`, which decides the role this node joins as.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "managerAddress",
+          "token"
+        ],
+        "type": "object"
+      },
+      "SwarmNode": {
+        "description": "One member of the cluster.",
+        "properties": {
+          "actions": {
+            "description": "The actions that apply to it now, in the order the page offers them.",
+            "items": {
+              "$ref": "#/components/schemas/NodeAction"
+            },
+            "type": "array"
+          },
+          "availability": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NodeAvailability"
+              }
+            ],
+            "description": "Whether it takes tasks."
+          },
+          "cpus": {
+            "description": "Its CPUs.",
+            "format": "double",
+            "type": "number"
+          },
+          "engineLabels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The labels its daemon sets from `daemon.json`, read as `engine.labels.<key>`: only the host changes them.",
+            "type": "object"
+          },
+          "engineVersion": {
+            "description": "The version of its daemon.",
+            "type": "string"
+          },
+          "hostname": {
+            "description": "Its hostname.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Its id.",
+            "type": "string"
+          },
+          "isRaftMember": {
+            "description": "Whether it sits in the managers' Raft group: a node promoted that never joined it is a manager in name only.",
+            "type": "boolean"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Its node labels, which placement constraints read as `node.labels.<key>`: the server can change them.",
+            "type": "object"
+          },
+          "memoryBytes": {
+            "description": "Its memory, in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "role": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NodeRole"
+              }
+            ],
+            "description": "Its part in the cluster."
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NodeStatus"
+              }
+            ],
+            "description": "Whether the managers hear from it."
+          },
+          "tasks": {
+            "description": "The tasks running on it, every stack counted.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "hostname",
+          "role",
+          "status",
+          "availability",
+          "isRaftMember",
+          "cpus",
+          "memoryBytes",
+          "engineVersion",
+          "labels",
+          "engineLabels",
+          "tasks",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "SwarmStack": {
+        "description": "A stack, a service outside one, or an installed app that can run in the swarm.",
+        "properties": {
+          "desired": {
+            "description": "The tasks it should run.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "health": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StackHealth"
+              }
+            ],
+            "description": "How much of it runs."
+          },
+          "manageable": {
+            "description": "Whether the server can deploy it and remove it: it is named after an installed app with a `compose.swarm.yml`,\nwhoever deployed it.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Its name: the stack's, the service's, or the app's id.",
+            "type": "string"
+          },
+          "placement": {
+            "description": "The nodes its tasks run on, in the order of the cluster's nodes; none when it runs nowhere.",
+            "items": {
+              "$ref": "#/components/schemas/StackPlacement"
+            },
+            "type": "array"
+          },
+          "running": {
+            "description": "Its running tasks, every service counted.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "health",
+          "running",
+          "desired",
+          "placement",
+          "manageable"
+        ],
+        "type": "object"
+      },
+      "SwarmView": {
+        "description": "The swarm as the server's node sees it.",
+        "oneOf": [
+          {
+            "description": "The node is in no swarm: one can be created, or joined.",
+            "properties": {
+              "state": {
+                "const": "inactive",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The node is joining a swarm.",
+            "properties": {
+              "state": {
+                "const": "pending",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The node is a manager of a locked swarm, which waits for its unlock key.",
+            "properties": {
+              "state": {
+                "const": "locked",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The node failed to join a swarm or to stay in one.",
+            "properties": {
+              "reason": {
+                "description": "Why, in the daemon's words, as it reports the node's state.",
+                "type": "string"
+              },
+              "state": {
+                "const": "error",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "reason"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The node is a worker, or a manager that lost the others: it knows the managers' addresses, and nothing of the\ncluster.",
+            "properties": {
+              "managers": {
+                "description": "The managers it knows, as `host:port`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "state": {
+                "const": "worker",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "managers"
+            ],
+            "type": "object"
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SwarmCluster"
+              },
+              {
+                "properties": {
+                  "state": {
+                    "const": "manager",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "state"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "The node is a manager: the whole cluster."
+          }
+        ]
       },
       "SyncOperation": {
         "description": "What a sync does.",
@@ -6296,6 +7429,488 @@
         "summary": "The resource usage of the running containers of the installed apps, a frame every second. Each stream measures its CPU shares from its own samples: the first frame has none. It does not end; a daemon that fails ends it with a problem.",
         "tags": [
           "Docker"
+        ]
+      }
+    },
+    "/api/docker/swarm": {
+      "get": {
+        "operationId": "swarm_view",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwarmView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "The swarm as the server's node sees it, read from the server's cache, which the daemon's events and time keep fresh: no event tells of a task. A 503 when the daemon does not answer, or a 409 when it refuses the lists, as a manager that lost its quorum.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/init": {
+      "post": {
+        "operationId": "swarm_init",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwarmInit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "Creates a swarm, this node its first manager, listening on every interface on port 2377. A 400 for an address that is not one, a 409 when the daemon refuses, as when it cannot choose an address on its own.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/join": {
+      "post": {
+        "operationId": "swarm_join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwarmJoin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "Joins a swarm, as a worker or a manager depending on the token, which is never logged. A 400 for an address or a token that is not one, a 409 when the daemon refuses, as for a manager it cannot reach.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/join-commands": {
+      "get": {
+        "operationId": "swarm_join_commands",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinCommands"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "The commands that add a node, read anew each time: they carry the tokens. A 409 on a node that is not a manager.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/join-tokens/{role}/rotate": {
+      "post": {
+        "operationId": "swarm_rotate_token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JoinRole"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "Replaces the join token of a role, so that the old one stops working; the nodes in the swarm stay.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/nodes/{node}": {
+      "post": {
+        "operationId": "swarm_change_node",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "Changes a node, once the action applies to it as the daemon lists it now: a 404 for a node the swarm does not have, a 409 when the action does not apply, or when the daemon refuses it.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/nodes/{node}/labels": {
+      "patch": {
+        "operationId": "swarm_change_labels",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeLabelChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "Changes a node's labels, over those it has now. A 400 for a label that is not one, a 404 for a node the swarm does not have.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/stacks/{stack}": {
+      "delete": {
+        "operationId": "swarm_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stack",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "Removes an installed app's stack; the app stays installed, its compose project untouched. A 404 for an app that is not installed with a `compose.swarm.yml`, a 409 while another command holds its stack.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/stacks/{stack}/deploy": {
+      "post": {
+        "operationId": "swarm_deploy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stack",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-item": {
+                  "$ref": "#/components/schemas/StackDeployEvent"
+                }
+              }
+            },
+            "description": "Server-sent events, the data of each the JSON of an item, whose schema is `x-item`. A failure ends the stream with an event `problem`, whose data is a `Problem`."
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "Deploys an installed app's stack, its `compose.yml` and its `compose.swarm.yml`, or updates it, and waits for its replicas: its output as it comes, and an `end`. A 404 for an app that is not installed with a `compose.swarm.yml`, a 409 while another command holds its stack. The deploy goes on once the stream is closed, and its end is notified.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/stacks/{stack}/services/{service}/logs": {
+      "get": {
+        "operationId": "swarm_service_logs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stack",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-item": {
+                  "$ref": "#/components/schemas/LogEvent"
+                }
+              }
+            },
+            "description": "Server-sent events, the data of each the JSON of an item, whose schema is `x-item`. A failure ends the stream with an event `problem`, whose data is a `Problem`."
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "The log of a service of a stack, by its full name, `<stack>_<service>`, followed: its last 200 lines, then each new one, every task on every node, each line labelled with its task and node, as `2026-11-28T10:00:00.000000000Z miniflux_db.1@nas | ready`, and an `end` once the service is gone. A 404 for a service the stack does not have.",
+        "tags": [
+          "Swarm"
+        ]
+      }
+    },
+    "/api/docker/swarm/stacks/{stack}/tasks": {
+      "get": {
+        "operationId": "swarm_tasks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stack",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StackTask"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "Every task of a stack, or of a service outside one, current and past, by name then the newest first; none for a stack that does not run.",
+        "tags": [
+          "Swarm"
         ]
       }
     },
@@ -8007,6 +9622,10 @@
     {
       "description": "The compose commands of the installed apps, run in batches on the server, whoever reads their output.",
       "name": "Compose"
+    },
+    {
+      "description": "The swarm of the server's node. A change answers once it is done, and the page reads the swarm again.",
+      "name": "Swarm"
     },
     {
       "description": "The jobs of the server, run on their schedules or when asked: the last 50 runs, kept in memory.",

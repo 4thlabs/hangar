@@ -255,6 +255,9 @@ pub enum DockerChange {
     Containers,
     /// The usage of the whole host.
     Overview,
+    /// The swarm: its nodes, its stacks and their tasks, as a node or a service changes, a stack is deployed or
+    /// removed, or a while has passed, as no event tells of a task.
+    Swarm,
 }
 
 quoll::group! {

@@ -75,6 +75,18 @@ const wordsByKey: Words = {
     title: m.notifications_backup_failed_title(),
     description: m.notifications_backup_failed_description({ app, error: describeErrorDetail(error) }),
   }),
+  stackDeployed: ({ params: { stack } }) => ({
+    title: m.notifications_stack_deployed_title(),
+    description: m.notifications_stack_deployed_description({ stack }),
+  }),
+  stackDeployFailed: ({ params: { stack } }) => ({
+    title: m.notifications_stack_deploy_failed_title(),
+    description: m.notifications_stack_deploy_failed_description({ stack }),
+  }),
+  stackLeftover: ({ params: { stack } }) => ({
+    title: m.notifications_stack_leftover_title(),
+    description: m.notifications_stack_leftover_description({ stack }),
+  }),
   backupRestartFailed: ({ params: { app, services } }) => ({
     title: m.notifications_backup_restart_failed_title(),
     description: m.notifications_backup_restart_failed_description({ app, services: names.format(services) }),

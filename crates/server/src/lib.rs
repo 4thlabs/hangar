@@ -23,6 +23,7 @@ mod notifications;
 mod services;
 mod settings;
 mod store;
+mod swarm;
 mod timestamp;
 mod trailing_slash;
 mod widgets;

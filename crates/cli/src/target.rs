@@ -1,4 +1,4 @@
-//! What a compose command runs on: every app `hangar.yml` lists, a category, or one app.
+//! What a compose or a stack command runs on: every app `hangar.yml` lists, a category, or one app.
 
 use hangar_core::Config;
 
@@ -12,6 +12,18 @@ pub(crate) enum Target {
 }
 
 impl Target {
+    /// Whether the target covers a group of apps in `config`, every app or a category, rather than one app named
+    /// directly: a stack command on a group covers its apps that can run in the swarm alone.
+    pub(crate) fn is_group(&self, config: &Config) -> bool {
+        match self {
+            Self::EveryApp => true,
+            Self::Named(name) => config
+                .categories
+                .iter()
+                .any(|category| category.name == *name),
+        }
+    }
+
     /// The apps the target covers in `config`, once each. A name that is no category is taken for an app, and a
     /// category with no app as well, as the Node CLI takes them; compose then says whether it is installed.
     pub(crate) fn apps(&self, config: &Config) -> Vec<String> {
@@ -72,6 +84,13 @@ categories:
             Target::Named("Media".into()).apps(&config()),
             ["jellyfin", "traefik"]
         );
+    }
+
+    #[test]
+    fn tells_a_group_from_an_app_named_directly() {
+        assert!(Target::EveryApp.is_group(&config()));
+        assert!(Target::Named("Empty".into()).is_group(&config()));
+        assert!(!Target::Named("jellyfin".into()).is_group(&config()));
     }
 
     #[test]

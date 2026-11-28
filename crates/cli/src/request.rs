@@ -1,7 +1,7 @@
-//! A compose command as the command line asks for it: its target, the command and its options, read the way the Node
-//! CLI reads them.
+//! A compose or a stack command as the command line asks for it: its target, the command and its options, read the way
+//! the Node CLI reads them.
 
-use hangar_core::{ComposeCommand, UpOptions};
+use hangar_core::{ComposeCommand, StackCommand, UpOptions};
 
 use crate::failure::Failure;
 use crate::target::Target;
@@ -13,6 +13,48 @@ pub(crate) struct ComposeRequest {
     pub(crate) target: Target,
     /// The command.
     pub(crate) command: ComposeCommand,
+}
+
+/// A `docker stack` command on a target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StackRequest {
+    /// What it runs on.
+    pub(crate) target: Target,
+    /// The command.
+    pub(crate) command: StackCommand,
+}
+
+impl StackRequest {
+    /// The commands that are a command on every app with a `compose.swarm.yml` rather than a target, as `swarm
+    /// deploy`: the Node CLI's `GlobalStackCommand`.
+    const ON_EVERY_APP: [&str; 2] = ["deploy", "rm"];
+
+    /// `swarm <target> <command> [args...]`, the target first: `deploy` and `rm` are themselves the command, on every
+    /// app.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Failure::NoTarget`] when `args` is empty, and [`Failure::Stack`] for a command that is none.
+    pub(crate) fn parse(args: Vec<String>) -> Result<Self, Failure> {
+        let mut words = args.into_iter();
+        let Some(name) = words.next() else {
+            return Err(Failure::NoTarget);
+        };
+
+        if Self::ON_EVERY_APP.contains(&name.as_str()) {
+            let line = std::iter::once(name).chain(words).collect();
+
+            return Ok(Self {
+                target: Target::EveryApp,
+                command: StackCommand::parse(line)?,
+            });
+        }
+
+        Ok(Self {
+            target: Target::Named(name),
+            command: StackCommand::parse(words.collect())?,
+        })
+    }
 }
 
 impl ComposeRequest {
@@ -238,5 +280,29 @@ mod tests {
         assert_eq!(request.target, Target::Named("jellyfin".into()));
         assert_eq!(request.command, passed(&[]));
         assert!(matches!(parse(&[]), Err(Failure::NoTarget)));
+    }
+
+    #[test]
+    fn takes_deploy_and_rm_alone_for_every_swarm_app_and_anything_else_for_a_target() {
+        let stack = |line: &[&str]| super::StackRequest::parse(words(line));
+        let every = stack(&["deploy", "--prune"]).expect("a deploy");
+        let logs = stack(&["miniflux", "logs", "db", "-f"]).expect("the logs");
+
+        assert_eq!(every.target, Target::EveryApp);
+        assert_eq!(
+            every.command,
+            hangar_core::StackCommand::Deploy(words(&["--prune"]))
+        );
+        assert_eq!(logs.target, Target::Named("miniflux".into()));
+        assert_eq!(
+            logs.command,
+            hangar_core::StackCommand::Logs {
+                service: "db".into(),
+                args: words(&["-f"])
+            }
+        );
+        assert!(matches!(stack(&[]), Err(Failure::NoTarget)));
+        assert!(matches!(stack(&["miniflux"]), Err(Failure::Stack(_))));
+        assert!(matches!(stack(&["miniflux", "up"]), Err(Failure::Stack(_))));
     }
 }

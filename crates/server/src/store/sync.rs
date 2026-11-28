@@ -290,13 +290,24 @@ mod tests {
             })
             .expect("the settings are valid");
 
-            StoreState::new(
+            let changes = crate::docker::DockerChanges::new();
+            let notifier = Notifier::load(&settings.data_dir).await;
+            let locks = std::sync::Arc::default();
+            let docker = crate::docker::DockerState::new(
                 &settings,
-                runtime,
-                crate::docker::DockerChanges::new(),
-                Notifier::load(&settings.data_dir).await,
-                std::sync::Arc::default(),
-            )
+                runtime.clone(),
+                hangar_core::Docker::with_host("tcp://127.0.0.1:1").expect("a client"),
+                changes.clone(),
+            );
+            let swarm = crate::swarm::SwarmState::new(
+                &settings,
+                runtime.clone(),
+                docker,
+                notifier.clone(),
+                std::sync::Arc::clone(&locks),
+            );
+
+            StoreState::new(&settings, runtime, changes, notifier, locks, swarm)
         }
     }
 

@@ -14,6 +14,7 @@ quoll::api! {
         crate::docker::Docker,
         crate::notifications::Notifications,
         crate::compose::Compose,
+        crate::swarm::Swarm,
         crate::jobs::Jobs,
         crate::backups::Backups,
         crate::widgets::Widgets,

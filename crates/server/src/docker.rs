@@ -1,6 +1,6 @@
 //! Docker, read through a cache that the daemon's events keep fresh: the containers of the compose projects, which
 //! the projects and each project's detail are made of, the registry digests of the images on the host, and the usage
-//! of the whole host. What the registries served at the last image check tells which apps have an update. A page
+//! of the whole host, and the swarm. What the registries served at the last image check tells which apps have an update. A page
 //! follows what changed, once the cache holds it, or once the store installed or uninstalled an app, and reads it
 //! again. The logs and the stats are streams of the daemon's, never kept.
 
@@ -18,12 +18,13 @@ use futures::StreamExt;
 use hangar_api::DockerChange;
 use hangar_core::{
     ComposeContainers, Docker, DockerOverview, ImageDigests, RegistryDigests, RunningImage,
-    Runtime, Store, StoreApp,
+    Runtime, Store, StoreApp, SwarmView,
 };
 use tokio::sync::broadcast;
 
 use crate::Settings;
 use crate::failure::Failure;
+pub(crate) use cache::LoadError;
 use cache::{Cached, Loaded, Policy};
 
 /// What the Docker routes run on: the client of the daemon, the store, which says what is installed, what the cache
@@ -38,6 +39,8 @@ pub(crate) struct DockerState {
     /// What the registries served at the last image check; none before the first.
     registry: Mutex<Arc<RegistryDigests>>,
     overview: Arc<Cached<DockerOverview>>,
+    /// The swarm as this node sees it.
+    swarm: Arc<Cached<SwarmView>>,
     changes: DockerChanges,
     /// Set while the events of the containers wait out their batch.
     containers_batch: AtomicBool,
@@ -45,6 +48,8 @@ pub(crate) struct DockerState {
     images_batch: AtomicBool,
     /// Set while the events of the overview wait out their batch.
     overview_batch: AtomicBool,
+    /// Set while the events of the swarm wait out their batch.
+    swarm_batch: AtomicBool,
     is_following: AtomicBool,
 }
 
@@ -60,6 +65,13 @@ impl DockerState {
     const OVERVIEW: Policy = Policy {
         fresh: Duration::from_secs(300),
         stale: Duration::from_secs(3600),
+    };
+
+    /// How long the swarm is kept, as the Waku version keeps it: shortly, as the daemon sends no event for a task, and
+    /// only time moves their counts. The page reads it again at the same pace.
+    const SWARM: Policy = Policy {
+        fresh: Duration::from_secs(10),
+        stale: Duration::from_secs(60),
     };
 
     /// How long the events of the containers gather before they reload them: the first opens the batch, which the
@@ -121,6 +133,21 @@ impl DockerState {
             )
         };
 
+        let swarm = {
+            let docker = docker.clone();
+
+            Cached::new(
+                "swarm",
+                Self::SWARM,
+                move || {
+                    let docker = docker.clone();
+
+                    async move { docker.swarm().await }
+                },
+                Self::notifier(&changes, DockerChange::Swarm),
+            )
+        };
+
         Arc::new(Self {
             docker,
             store: Store::new(
@@ -132,10 +159,12 @@ impl DockerState {
             images,
             registry: Mutex::new(Arc::default()),
             overview,
+            swarm,
             changes,
             containers_batch: AtomicBool::new(false),
             images_batch: AtomicBool::new(false),
             overview_batch: AtomicBool::new(false),
+            swarm_batch: AtomicBool::new(false),
             is_following: AtomicBool::new(false),
         })
     }
@@ -158,6 +187,22 @@ impl DockerState {
     /// The usage of the whole host, as kept.
     pub(crate) async fn overview(&self) -> Loaded<DockerOverview> {
         self.overview.get().await
+    }
+
+    /// The swarm as this node sees it, as kept.
+    pub(crate) async fn swarm(&self) -> Loaded<SwarmView> {
+        self.swarm.get().await
+    }
+
+    /// The client of the daemon.
+    pub(crate) fn docker(&self) -> &Docker {
+        &self.docker
+    }
+
+    /// Reads the swarm again after a change this server made, and resolves once the cache holds it: a page that reads
+    /// it then is served the change.
+    pub(crate) async fn settle_swarm(&self) {
+        self.swarm.reload().await;
     }
 
     /// What the registries served at the image checks, by the last one for each reference.
@@ -252,10 +297,11 @@ impl DockerState {
             this.containers.poll();
             this.images.poll();
             this.overview.poll();
+            this.swarm.poll();
         });
     }
 
-    /// Reloads what `change` makes stale once its batch ends, opening one unless it is open. The swarm is not kept yet.
+    /// Reloads what `change` makes stale once its batch ends, opening one unless it is open.
     fn schedule(self: &Arc<Self>, change: hangar_core::DockerChange) {
         let this = Arc::clone(self);
 
@@ -278,7 +324,12 @@ impl DockerState {
                     this.images.refresh();
                 });
             }
-            hangar_core::DockerChange::Swarm => {}
+            hangar_core::DockerChange::Swarm => {
+                Self::batch(&self.swarm_batch, Self::CONTAINERS_BATCH, move || {
+                    this.swarm_batch.store(false, Ordering::SeqCst);
+                    this.swarm.refresh();
+                });
+            }
         }
     }
 
