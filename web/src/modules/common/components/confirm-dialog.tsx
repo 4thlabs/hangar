@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +14,8 @@ import { m } from "#paraglide/messages.js";
 type ConfirmDialogProps = {
   open: boolean;
   title: string;
-  description: string;
+  /** What it does, in one sentence or several. */
+  description: ReactNode;
   /** The confirm button's label; "Confirm" by default. */
   confirmLabel?: string;
   /** Whether the action destroys something, which the confirm button shows. */

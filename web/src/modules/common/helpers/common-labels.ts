@@ -1,4 +1,5 @@
 import type { ComposeCase, ComposeOperation } from "#modules/common/helpers/compose-actions.ts";
+import type { StreamStatus } from "#modules/common/hooks/use-event-stream.ts";
 import { m } from "#paraglide/messages.js";
 
 /** The words of each value `common` shows a label of, by the type that lists them: a new value is a type error here. */
@@ -24,4 +25,11 @@ export const commonLabels = {
     upRecreate: m.common_compose_label_recreate,
     upPullRecreate: m.common_compose_label_update_recreate,
   } satisfies Record<Exclude<ComposeCase, ComposeOperation>, () => string>,
+  /** What the badge of each state of a followed log says. */
+  logStatus: {
+    connecting: m.common_logs_status_connecting,
+    connected: m.common_logs_status_connected,
+    ended: m.common_logs_status_ended,
+    error: m.common_logs_status_error,
+  } satisfies Record<StreamStatus, () => string>,
 };

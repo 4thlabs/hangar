@@ -1,6 +1,6 @@
 import { FileTextIcon } from "lucide-react";
 import { getDockerLogsUrl, type ProjectContainer } from "#libs/api";
-import { LogsPanel } from "#modules/apps/components/logs-panel.tsx";
+import { LogsPanel } from "#modules/common/components/logs-panel.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import {
   Sheet,

@@ -1,11 +1,7 @@
 import type { ContainerMetrics } from "#libs/api";
+import { bytes } from "#libs/format";
 
 // How the page writes the metrics of the containers, in English: `1.5 MiB`, `12.0%`, a dash for no reading.
-
-/** Binary units: the divisor is 1024, so these are KiB, MiB, GiB, not kB, MB, GB. */
-const byteUnits = ["B", "KiB", "MiB", "GiB", "TiB"];
-
-const amountFormat = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 
 /** A share to one decimal, always written: `12.0%`, not `12%`. */
 const percentFormat = new Intl.NumberFormat("en", {
@@ -35,13 +31,7 @@ export function formatBytes(value: number | null | undefined): string {
     return noReading;
   }
 
-  if (value === 0) {
-    return "0 B";
-  }
-
-  const unit = Math.min(Math.floor(Math.log(value) / Math.log(1024)), byteUnits.length - 1);
-
-  return `${amountFormat.format(value / 1024 ** unit)} ${byteUnits[unit]}`;
+  return bytes(value);
 }
 
 /** A share out of 100. */

@@ -247,7 +247,7 @@ loader: ({ context }) => {
       cluster/
         index.tsx                     /cluster
       $.tsx                           not-found, in the frame
-      -not-found-page.tsx  -pending-page.tsx
+      -not-found-page.tsx
   ```
 
 - One folder per section, always, even for a section with one page. No layout route inside a section (no

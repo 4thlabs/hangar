@@ -1,7 +1,7 @@
 import { EraserIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useRef, useState, type UIEvent } from "react";
-import { appsLabels } from "#modules/apps/helpers/apps-labels.ts";
-import { useLogEvents } from "#modules/apps/hooks/use-log-events.ts";
+import { commonLabels } from "#modules/common/helpers/common-labels.ts";
+import { useLogEvents } from "#modules/common/hooks/use-log-events.ts";
 import { Badge } from "#modules/common/ui/badge.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { Spinner } from "#modules/common/ui/spinner.tsx";
@@ -10,7 +10,7 @@ import { m } from "#paraglide/messages.js";
 /** How close to the bottom the reader counts as there, in pixels. */
 const bottomSlack = 32;
 
-/** The followed log of a container and its toolbar; a new mount, as when its sheet opens, starts from the tail. */
+/** The followed log of a container, or of a service of the swarm, and its toolbar; a new mount, as when its sheet opens, starts from the tail. */
 export function LogsPanel({ url }: { url: string }) {
   const { lines, status, error, clear, reconnect } = useLogEvents(url);
   const [following, setFollowing] = useState(true);
@@ -44,7 +44,7 @@ export function LogsPanel({ url }: { url: string }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={status === "error" ? "destructive" : "secondary"}>{appsLabels.logStatus[status]()}</Badge>
+        <Badge variant={status === "error" ? "destructive" : "secondary"}>{commonLabels.logStatus[status]()}</Badge>
         <Button
           type="button"
           variant="outline"
@@ -58,22 +58,22 @@ export function LogsPanel({ url }: { url: string }) {
           }}
         >
           {status === "connecting" ? <Spinner /> : <RefreshCwIcon data-icon="inline-start" />}
-          {m.apps_logs_reconnect()}
+          {m.common_logs_reconnect()}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={clear}>
           <EraserIcon data-icon="inline-start" />
-          {m.apps_logs_clear()}
+          {m.common_logs_clear()}
         </Button>
         {!following && (
           <Button type="button" variant="ghost" size="sm" onClick={() => setFollowing(true)}>
-            {m.apps_logs_resume()}
+            {m.common_logs_resume()}
           </Button>
         )}
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div ref={viewport} onScroll={handleScroll} className="min-h-0 flex-1 overflow-auto rounded-lg bg-muted p-3">
         <pre className="font-mono text-xs whitespace-pre-wrap">
-          {lines.length > 0 ? lines.join("\n") : m.apps_logs_waiting()}
+          {lines.length > 0 ? lines.join("\n") : m.common_logs_waiting()}
         </pre>
       </div>
     </>

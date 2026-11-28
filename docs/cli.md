@@ -113,9 +113,9 @@ Runs `docker stack ls`: the stacks running in the swarm, deployed by Hangar or n
 
 ## The Rust binary
 
-`hangar`, the crate `hangar-cli` of the Cargo workspace, runs the `store` commands above on the Rust
-core, with the same invocations: same targets, same order, same `docker compose` calls. The Node CLI
-stays until the switch, and is still the one for `swarm`.
+`hangar`, the crate `hangar-cli` of the Cargo workspace, runs the `store` and `swarm` commands above on the Rust
+core, with the same invocations: same targets, same order, same `docker compose` and `docker stack` calls. The Node
+CLI stays until the switch.
 
 It runs [in the container](#in-the-container), [on the host](#on-an-unraid-host) from a release, or
 from a checkout:
@@ -139,6 +139,9 @@ its variables on to `docker` and `git`. It needs only what a command uses: `HANG
 | `store <target> up -d\|down\|restart\|pull`        | the command on a stack or a category, options as above               |
 | `store <target> [command] [args...]`               | any other compose command, its arguments passed as they are          |
 | `store ls [args...]`                               | `docker compose ls`, with the arguments                              |
+| `swarm deploy\|rm [args...]`                       | the verb on every swarm app, in order or in reverse                  |
+| `swarm <target> <verb> [args...]`                  | a `docker stack` verb on an app, or a category's swarm apps          |
+| `swarm ls [args...]`                               | `docker stack ls`, with the arguments                                |
 | `user hash`                                        | the argon2id hash of a password, for a user of `hangar.yml`          |
 
 A command with an argument the table does not list, as `down --volumes` or `up -d --build`, is
@@ -156,7 +159,13 @@ the project or the file the target pins.
 cargo run -p hangar-cli -- store jellyfin logs -f
 cargo run -p hangar-cli -- store jellyfin exec jellyfin sh
 cargo run -p hangar-cli -- store Media stop
+cargo run -p hangar-cli -- swarm deploy
+cargo run -p hangar-cli -- swarm miniflux logs db -f
 ```
+
+A `swarm` verb on one app named directly is given the terminal, as `store` passes a command through; on a group,
+`deploy` runs one app at a time in the order of `hangar.yml`, `rm` in reverse, both stopping at the first failure, and
+any other verb on every app at once, each run to its end, the first failure reported at the end.
 
 `user hash`, the Rust server's alone, asks a password twice on the terminal, without echo, and prints its hash for
 the `passwordHash` of a user in `hangar.yml` (see [the store](store.md#users)); without a terminal it reads the
@@ -164,7 +173,10 @@ first line of stdin, `printf '%s\n' "$PASSWORD" | hangar user hash`. It needs no
 
 Where it differs from the Node CLI:
 
-- It has no `swarm` command yet.
+- `swarm deploy` adds the variables the app references to `.env.global` first, as an install does, which the Node
+  CLI leaves to the install: a `compose.swarm.yml` added since may reference one it did not seed.
+- `swarm <target>` with no verb, or a verb it does not know, names the verbs there are; `logs` with no service asks
+  for one.
 - It says when `docker` or `git` is not installed, where the Node CLI prints the system's error, and,
   once a command whose output it prints failed, when docker has no `compose`, as docker says it
   among that output. A command given the terminal, and `store ls`, leave it to docker.
