@@ -142,7 +142,7 @@
   "apps_services_label": "The app's services",
   "apps_services_reading": "Reading Docker…",
   "apps_services_absent": "No containers: the app is not started.",
-  "apps_services_not_installed": "The app is not installed: Docker runs none of its containers.",
+  "apps_services_not_installed": "The app is not installed.",
   "apps_services_read_failed": "Could not read the services",
   "apps_logs_open": "View the logs of {name}",
   "apps_logs_button": "Logs",

@@ -17,10 +17,12 @@ export type LiveProject = ReturnType<typeof useLiveProject>;
  */
 export function useLiveProject(project: string) {
   const query = useQuery(dockerQueries.project(project));
-  const { isReconnecting } = useDockerChanges();
   const detail = query.error ? undefined : query.data;
   const isNotInstalled = isUnknownProject(query.error);
   const { stats } = useDockerStats(detail?.summary.containerIds ?? []);
 
-  return { project, query, detail, isNotInstalled, stats, isReconnecting };
+  // Makes the read stale when the server says the containers changed.
+  useDockerChanges();
+
+  return { project, query, detail, isNotInstalled, stats };
 }

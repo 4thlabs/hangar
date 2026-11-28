@@ -17,8 +17,10 @@ import { m } from "#paraglide/messages.js";
 
 /** Which service of the panel is unfolded, held by the page, and what a click on a service's row does. */
 export type ServiceSelection = {
-  /** The service unfolded, if any: the panel scrolls to it as it unfolds */
+  /** The service unfolded, if any */
   expanded: string | null;
+  /** The service to scroll to: each new object scrolls to it again, unfolded already or not */
+  revealed: { service: string } | null;
   onSelect: (service: string) => void;
 };
 
@@ -67,6 +69,7 @@ export function ServicesPanel({ live, selection }: ServicesPanelProps) {
                 service={service}
                 stats={live.stats}
                 isExpanded={service.name === selection.expanded}
+                revealed={selection.revealed}
                 onSelect={() => selection.onSelect(service.name)}
               />
             ))}
@@ -88,20 +91,22 @@ type ServiceRowProps = {
   service: ProjectService;
   stats: ContainerStats;
   isExpanded: boolean;
+  /** The last service asked to be scrolled to, which may be this one */
+  revealed: { service: string } | null;
   onSelect: () => void;
 };
 
-/** A service: how it runs and how many of its containers run, unfolding into them, and shown as it unfolds. */
-function ServiceRow({ project, service, stats, isExpanded, onSelect }: ServiceRowProps) {
+/** A service: how it runs and how many of its containers run, unfolding into them, and scrolled to when asked. */
+function ServiceRow({ project, service, stats, isExpanded, revealed, onSelect }: ServiceRowProps) {
   const row = useRef<HTMLLIElement>(null);
   const Chevron = isExpanded ? ChevronDownIcon : ChevronRightIcon;
 
-  // Unfolded from elsewhere, as a mark of the compose file, it may sit out of sight.
+  // Asked from elsewhere, as a mark of the compose file, it may sit out of sight.
   useEffect(() => {
-    if (isExpanded) {
+    if (revealed?.service === service.name) {
       row.current?.scrollIntoView({ block: "nearest" });
     }
-  }, [isExpanded]);
+  }, [revealed, service.name]);
 
   return (
     <li ref={row}>

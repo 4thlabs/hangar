@@ -2,15 +2,15 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { cn } from "cn";
-import type { ProjectStatus } from "#libs/api";
 import { m } from "#paraglide/messages.js";
 
 /**
- * What the compose file's service lines end with, by service name: how each runs, and its text. A service the file
+ * What the compose file's service lines end with, by service name: a text, and the classes of a dot that says how
+ * the service runs. A service the file
  * declares that is not in it has no container: its line says so. The marks are `null` while Docker tells nothing, read
  * or failed: no mark at all then, rather than "not created" on every service of an app that may well run.
  */
-export type ServiceMarks = ReadonlyMap<string, { text: string; status: ProjectStatus }>;
+export type ServiceMarks = ReadonlyMap<string, { text: string; dotClassName: string }>;
 
 /** A service declared under `services:`, and where its key starts. */
 export type ComposeServiceKey = { name: string; from: number };
@@ -20,14 +20,8 @@ export type MarksSet = { marks: ServiceMarks | null; onSelect: (service: string)
 
 type MarksState = MarksSet & { decorations: DecorationSet };
 
-/** The dot of a mark, filled by how the service runs, hollow for one with no container. */
-const dotClasses = {
-  running: "bg-emerald-500",
-  partial: "bg-amber-500",
-  stopped: "bg-muted-foreground/60",
-  unhealthy: "bg-destructive",
-  missing: "border border-muted-foreground",
-} satisfies Record<ProjectStatus | "missing", string>;
+/** The dot of a service with no container: hollow. */
+const missingDotClassName = "border border-muted-foreground";
 
 /** Replaces the marks with those of a new read of Docker, or of a new frame of its stats, and what a click does. */
 export const setServiceMarks = StateEffect.define<MarksSet>();
@@ -42,19 +36,25 @@ const revealParseBudget = 100;
 class ServiceMarkWidget extends WidgetType {
   constructor(
     readonly service: string,
-    readonly status: ProjectStatus | "missing",
     readonly text: string,
+    readonly dotClassName: string,
+    readonly isMissing: boolean,
   ) {
     super();
   }
 
   // Compared by what they draw: a frame of the stats every second redraws only the marks whose text changed.
   override eq(other: ServiceMarkWidget) {
-    return other.service === this.service && other.status === this.status && other.text === this.text;
+    return (
+      other.service === this.service &&
+      other.text === this.text &&
+      other.dotClassName === this.dotClassName &&
+      other.isMissing === this.isMissing
+    );
   }
 
   override toDOM(view: EditorView) {
-    const isMissing = this.status === "missing";
+    const { isMissing } = this;
     const mark = document.createElement(isMissing ? "span" : "button");
     const dot = document.createElement("span");
     const text = document.createElement("span");
@@ -71,7 +71,7 @@ class ServiceMarkWidget extends WidgetType {
       mark.addEventListener("click", () => view.state.field(marksField).onSelect(this.service));
     }
 
-    dot.className = cn("size-2 shrink-0 rounded-full", dotClasses[this.status]);
+    dot.className = cn("size-2 shrink-0 rounded-full", this.dotClassName);
     dot.setAttribute("aria-hidden", "true");
     text.textContent = this.text;
     mark.append(dot, text);
@@ -158,8 +158,8 @@ function markDecorations(state: EditorState, marks: ServiceMarks | null): Decora
     const lineEnd = state.doc.lineAt(key.from).to;
 
     const widget = mark
-      ? new ServiceMarkWidget(key.name, mark.status, mark.text)
-      : new ServiceMarkWidget(key.name, "missing", m.store_editor_not_created());
+      ? new ServiceMarkWidget(key.name, mark.text, mark.dotClassName, false)
+      : new ServiceMarkWidget(key.name, m.store_editor_not_created(), missingDotClassName, true);
 
     builder.add(lineEnd, lineEnd, Decoration.widget({ widget, side: 1 }));
   }
