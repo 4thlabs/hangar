@@ -1,4 +1,5 @@
 import type { Job, JobResult, JobRun, JobState } from "#libs/api";
+import { dateTime, missingValue } from "#libs/format";
 import { describeErrorDetail } from "#modules/common/helpers/error-message.ts";
 import {
   settingsLabels,
@@ -52,9 +53,6 @@ const resultWords: ResultWordsByKind = {
   },
 };
 
-/** A time of a run, in English. */
-const runTimeFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" });
-
 /** A job of the kind `Kind`, which ties its kind to its params for the table of words. */
 type JobEntry<Kind extends JobKind = JobKind> = { [K in Kind]: JobOf<K> & { kind: K } }[Kind];
 
@@ -95,7 +93,7 @@ export function isRunActive(run: JobRun): boolean {
 
 /** `time`, a time of the server in RFC 3339, in English; a dash for none. */
 export function formatRunTime(time: string | null): string {
-  return time === null ? "—" : runTimeFormat.format(new Date(time));
+  return time === null ? missingValue : dateTime(time);
 }
 
 /** Why `run` failed, as the server says it; nothing for a run that did not. */

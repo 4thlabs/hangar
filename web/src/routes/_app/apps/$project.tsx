@@ -10,7 +10,7 @@ import { ServiceCard } from "#modules/apps/components/service-card.tsx";
 import { StatCard } from "#modules/apps/components/stat-card.tsx";
 import { appsLabels } from "#modules/apps/helpers/apps-labels.ts";
 import { availableMemory } from "#modules/apps/helpers/memory-limit.ts";
-import { formatBytes, formatPercent } from "#modules/apps/helpers/metric-format.ts";
+import { formatPercent, formatSize } from "#modules/apps/helpers/metric-format.ts";
 import { isUnknownProject } from "#modules/apps/helpers/project-errors.ts";
 import { statusBadgeVariant } from "#modules/apps/helpers/project-status.ts";
 import { useComposeCommand } from "#modules/apps/hooks/use-compose-command.ts";
@@ -43,7 +43,7 @@ export const Route = createFileRoute("/_app/apps/$project")({
 function AppLiveStats({ detail }: { detail: ProjectDetail }) {
   const { stats, total } = useDockerStats(detail.summary.containerIds);
   const { data: overview } = useQuery(dockerQueries.overview());
-  const bytes = (pick: Parameters<typeof total>[0]) => formatBytes(total(pick));
+  const bytes = (pick: Parameters<typeof total>[0]) => formatSize(total(pick));
   const limits = detail.summary.containerIds.flatMap(id => (stats[id] ? [stats[id].memoryLimit] : []));
   const available = availableMemory(limits, overview?.memory);
 
@@ -62,8 +62,8 @@ function AppLiveStats({ detail }: { detail: ProjectDetail }) {
           {...(available
             ? {
                 detail: available.isHost
-                  ? m.apps_stats_on_the_host({ bytes: formatBytes(available.bytes) })
-                  : m.apps_stats_available({ bytes: formatBytes(available.bytes) }),
+                  ? m.apps_stats_on_the_host({ bytes: formatSize(available.bytes) })
+                  : m.apps_stats_available({ bytes: formatSize(available.bytes) }),
               }
             : {})}
           icon={MemoryStickIcon}

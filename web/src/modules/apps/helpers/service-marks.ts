@@ -1,5 +1,5 @@
 import type { ProjectService } from "#libs/api";
-import { formatBytes, formatPercent } from "#modules/apps/helpers/metric-format.ts";
+import { formatPercent, formatSize } from "#modules/apps/helpers/metric-format.ts";
 import { statusDotClasses } from "#modules/apps/helpers/project-status.ts";
 import type { ContainerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import type { LiveProject } from "#modules/apps/hooks/use-live-project.ts";
@@ -43,7 +43,7 @@ function serviceMark(service: ProjectService, stats: ContainerStats): ServiceMar
   const cpu = knownSum(metrics.map(metric => metric.cpuPercent));
   const memory = knownSum(metrics.map(metric => metric.memoryUsage));
 
-  return { text: `${count} · ${formatPercent(cpu)} · ${formatBytes(memory)}`, dotClassName };
+  return { text: `${count} · ${formatPercent(cpu)} · ${formatSize(memory)}`, dotClassName };
 }
 
 /**

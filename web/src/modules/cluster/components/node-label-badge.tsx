@@ -1,5 +1,5 @@
 import { ServerIcon } from "lucide-react";
-import { labelText } from "#modules/cluster/helpers/cluster-labels.ts";
+import { labelText } from "#modules/cluster/helpers/node-badge.ts";
 import { Badge } from "#modules/common/ui/badge.tsx";
 import { m } from "#paraglide/messages.js";
 

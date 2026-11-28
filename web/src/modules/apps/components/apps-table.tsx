@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import type { ProjectSummary } from "#libs/api";
+import { missingValue } from "#libs/format";
 import { appsLabels } from "#modules/apps/helpers/apps-labels.ts";
 import type { AppSortColumn, AppsSort } from "#modules/apps/helpers/apps-search.ts";
 import { categoryBadgeClasses } from "#modules/apps/helpers/category-badge.ts";
 import { statusBadgeVariant } from "#modules/apps/helpers/project-status.ts";
+import { toggledSet } from "#modules/apps/helpers/toggled-set.ts";
 import { SortableHead } from "#modules/common/components/sortable-head.tsx";
-import { toggledSet } from "#modules/common/helpers/toggled-set.ts";
 import { Badge } from "#modules/common/ui/badge.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#modules/common/ui/table.tsx";
 import { m } from "#paraglide/messages.js";
@@ -77,7 +78,7 @@ export function AppsTable({ projects, sort, onSort, selection, onSelectionChange
                   {project.category.name}
                 </Badge>
               ) : (
-                <span className="text-muted-foreground">—</span>
+                <span className="text-muted-foreground">{missingValue}</span>
               )}
             </TableCell>
             <TableCell>
@@ -87,7 +88,9 @@ export function AppsTable({ projects, sort, onSort, selection, onSelectionChange
             <TableCell className="tabular-nums">
               {project.runningCount}/{project.containerIds.length}
             </TableCell>
-            <TableCell className="tabular-nums">{project.unhealthyCount > 0 ? project.unhealthyCount : "—"}</TableCell>
+            <TableCell className="tabular-nums">
+              {project.unhealthyCount > 0 ? project.unhealthyCount : missingValue}
+            </TableCell>
           </TableRow>
         ))}
       </TableBody>

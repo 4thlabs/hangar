@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ComposeAction, ComposeBatch } from "#libs/api";
 import { composeQueries } from "#modules/apps/api/compose-queries.ts";
+import { toggledSet } from "#modules/apps/helpers/toggled-set.ts";
 import { useComposeStream } from "#modules/apps/hooks/use-compose-stream.ts";
 import { needsConfirmation, type UpFlag } from "#modules/common/helpers/compose-actions.ts";
-import { toggledSet } from "#modules/common/helpers/toggled-set.ts";
 
 /** The batch the output panel shows: its command and its apps. */
 export type ShownBatch = { action: ComposeAction; apps: readonly string[] };

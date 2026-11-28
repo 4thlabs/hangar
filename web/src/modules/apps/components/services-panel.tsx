@@ -5,7 +5,7 @@ import type { ProjectService } from "#libs/api";
 import { ContainerStatus } from "#modules/apps/components/container-status.tsx";
 import { LogsSheet } from "#modules/apps/components/logs-sheet.tsx";
 import { appsLabels } from "#modules/apps/helpers/apps-labels.ts";
-import { formatBytes, formatPercent, noMetrics } from "#modules/apps/helpers/metric-format.ts";
+import { formatPercent, formatSize, noMetrics } from "#modules/apps/helpers/metric-format.ts";
 import { statusDotClasses } from "#modules/apps/helpers/project-status.ts";
 import type { ContainerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import type { LiveProject } from "#modules/apps/hooks/use-live-project.ts";
@@ -141,7 +141,7 @@ function ServiceRow({ project, service, stats, isExpanded, revealed, onSelect }:
                 </div>
                 <div className="flex items-center gap-2 text-muted-foreground tabular-nums">
                   <span>{formatPercent(metrics.cpuPercent)}</span>
-                  <span>{formatBytes(metrics.memoryUsage)}</span>
+                  <span>{formatSize(metrics.memoryUsage)}</span>
                   <span className="ml-auto">
                     <LogsSheet project={project} container={container} />
                   </span>

@@ -306,8 +306,8 @@ describe("/", () => {
               health: "healthy" as const,
               lastRunAt: null,
               successes: 1,
-              bytesAdded: 0,
-              protectedBytes: 0,
+              bytesAdded: 1536,
+              protectedBytes: 734_003_200,
               nextBackupAt: null,
             },
           ],
@@ -385,7 +385,12 @@ describe("/", () => {
     renderAt("/");
 
     expect(await within(await card("Arcane")).findByText("image_update")).toBeDefined();
-    expect(within(await card("Backrest")).getByText("nas")).toBeDefined();
+    const backrest = await card("Backrest");
+
+    expect(within(backrest).getByText("nas")).toBeDefined();
+    // Binary units, as /apps and /cluster write them: the card's total and the repository's own.
+    expect(within(backrest).getAllByText("700 MiB protected")).toHaveLength(2);
+    expect(within(backrest).getByText("1.5 KiB added")).toBeDefined();
     expect(within(await card("Beszel")).getByText("the-nas")).toBeDefined();
     expect(within(await card("Forgejo")).getAllByText("ana/hangar")).toHaveLength(2);
     expect(within(await card("Releases")).getByText("glanceapp/glance")).toBeDefined();
@@ -422,7 +427,7 @@ describe("/", () => {
     const docker = await card("Local");
 
     expect(await within(docker).findByText("Docker 29.0.1")).toBeDefined();
-    expect(within(docker).getByText("3 unused · 4.2 GB")).toBeDefined();
+    expect(within(docker).getByText("3 unused · 4.2 GiB")).toBeDefined();
   });
 
   it("lists the installed apps the image check found an update for, each linked to its page", async () => {

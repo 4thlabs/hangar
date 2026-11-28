@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowUpFromLineIcon } from "lucide-react";
 import { useState } from "react";
 import type { SelfUpdateView } from "#libs/api";
+import { missingValue } from "#libs/format";
 import { ConfirmDialog } from "#modules/common/components/confirm-dialog.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
@@ -71,7 +72,7 @@ function HangarUpdateContent({ view, error }: HangarUpdateContentProps) {
             <FieldLabel htmlFor="hangar-image">{m.settings_hangar_image()}</FieldLabel>
             <Input
               id="hangar-image"
-              value={view.state === "ready" ? view.image : "—"}
+              value={view.state === "ready" ? view.image : missingValue}
               readOnly
               aria-describedby="hangar-image-status"
             />

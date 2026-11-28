@@ -1,6 +1,6 @@
 import type { ContainerCounts, ImageCounts, VolumeCounts } from "#libs/api";
+import { bytes } from "#libs/format";
 import { WidgetMetric, WidgetMetricGrid } from "#modules/widgets/components/widget.tsx";
-import { formatBytes } from "#modules/widgets/helpers/widget-format.ts";
 import { m } from "#paraglide/messages.js";
 
 type HostMetricsProps = {
@@ -22,7 +22,7 @@ export function HostMetrics({ containers, images, volumes }: HostMetricsProps) {
       <WidgetMetric
         label={m.widgets_host_images()}
         value={images.total}
-        detail={m.widgets_host_images_detail({ unused: images.unused, size: formatBytes(images.size) })}
+        detail={m.widgets_host_images_detail({ unused: images.unused, size: bytes(images.size) })}
       />
       <WidgetMetric
         label={m.widgets_host_volumes()}
