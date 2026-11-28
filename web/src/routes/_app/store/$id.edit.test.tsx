@@ -1,13 +1,14 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import type { AppFile, AppFileList, FileSource } from "#libs/api";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AppFile, AppFileList, DockerChange, FileSource, ProjectDetail, StatsFrame } from "#libs/api";
 import {
+  getDockerProjectMockHandler,
   getEditorCreateMockHandler,
   getEditorFilesMockHandler,
   getEditorReadMockHandler,
   getEditorWriteMockHandler,
 } from "#libs/api/mock";
-import { coded, network, problem } from "#mock/network.ts";
+import { coded, countCalls, feed, network, problem } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 const alpha: AppFileList = {
@@ -21,14 +22,79 @@ const files: Record<string, string> = {
   "config/settings.yml": "level: debug\n",
 };
 
+/** Alpha as Docker runs it: its service `web`, one container of two running. */
+const running: ProjectDetail = {
+  summary: {
+    name: "alpha",
+    icon: null,
+    category: null,
+    status: "partial",
+    serviceCount: 1,
+    runningCount: 1,
+    unhealthyCount: 0,
+    containerIds: ["a".repeat(64), "b".repeat(64)],
+    updateAvailable: false,
+  },
+  services: [
+    {
+      name: "web",
+      status: "partial",
+      runningCount: 1,
+      unhealthyCount: 0,
+      containers: [container("a", 1, "running"), container("b", 2, "exited")],
+    },
+  ],
+};
+
+/** Alpha installed but never started: Docker has no container of it. */
+const neverStarted: ProjectDetail = {
+  summary: { ...running.summary, status: "stopped", serviceCount: 0, runningCount: 0, containerIds: [] },
+  services: [],
+};
+
+/** The container `replica` of alpha's `web`, its id `letter` 64 times, in `state`. */
+function container(
+  letter: string,
+  replica: number,
+  state: "running" | "exited",
+): ProjectDetail["services"][number]["containers"][number] {
+  return {
+    id: letter.repeat(64),
+    name: `alpha-web-${replica}`,
+    service: "web",
+    replica,
+    image: "nginx:alpine",
+    state,
+    health: null,
+    restartCount: 0,
+    ports: [],
+  };
+}
+
 /** The `path` a call to a file of the editor names in its query. */
 function pathOf(request: Request): string {
   return new URL(request.url).searchParams.get("path") ?? "";
 }
 
-/** What alpha's editor reads: its file list, `list`, and each of `sources`, by path. */
-function editor({ list = alpha, sources = files }: { list?: AppFileList; sources?: Record<string, string> } = {}) {
+type EditorOptions = {
+  list?: AppFileList;
+  sources?: Record<string, string>;
+  /** What Docker answers of alpha, or the problem it throws. */
+  docker?: () => ProjectDetail;
+};
+
+/**
+ * What alpha's editor reads: its file list, `list`, each of `sources`, by path, alpha as `docker` answers it, the
+ * Docker changes and the usage of the containers, two feeds the test sends on.
+ */
+function editor({ list = alpha, sources = files, docker = () => running }: EditorOptions = {}) {
+  const changes = feed<DockerChange>("/api/docker/changes");
+  const stats = feed<StatsFrame>("/api/docker/stats");
+
   network.use(
+    getDockerProjectMockHandler(docker),
+    changes.handler,
+    stats.handler,
     getEditorFilesMockHandler(list),
     getEditorReadMockHandler(({ request }): AppFile => {
       const path = pathOf(request);
@@ -41,13 +107,30 @@ function editor({ list = alpha, sources = files }: { list?: AppFileList; sources
       return { path, source };
     }),
   );
+
+  return { changes, stats };
 }
+
+/** The server's answer for alpha when it is not installed: a 404 of the code `docker.unknown_project`. */
+const notInstalled = () =>
+  coded(404, { code: "docker.unknown_project", params: { project: "alpha" }, message: "no app alpha is installed" });
+
+/** The text of the line of the open file that starts with `start`, its mark included, without its indent. */
+function lineOf(start: string): string {
+  const lines = Array.from(document.querySelectorAll(".cm-line"), line => line.textContent?.trim() ?? "");
+
+  return lines.find(line => line.startsWith(start)) ?? "";
+}
+
+/** The panel of the app's services. */
+const servicesPanel = async () => within(await screen.findByRole("region", { name: "The app's services" }));
 
 /** The text of the open file. */
 const editorText = () => document.querySelector(".cm-content")?.textContent ?? "";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 describe("/store/$id/edit", () => {
@@ -236,11 +319,216 @@ describe("/store/$id/edit", () => {
       throw problem(404, "the store has no app delta");
     };
 
+    editor({
+      docker: () => {
+        throw coded(404, {
+          code: "docker.unknown_project",
+          params: { project: "delta" },
+          message: "no app delta is installed",
+        });
+      },
+    });
+
     network.use(getEditorFilesMockHandler(noDelta), getEditorReadMockHandler(noDelta));
 
     renderAt("/store/delta/edit");
 
     expect(await screen.findByText("The store has no app delta.")).toBeDefined();
     expect(screen.queryByText("This app cannot be edited here")).toBeNull();
+  });
+
+  it("lists the services Docker runs, each unfolding into its containers and their logs", async () => {
+    editor();
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+    const web = await panel.findByRole("button", { name: /web/ });
+
+    expect(web.getAttribute("title")).toBe("Partial");
+    expect(within(web).getByText("1/2")).toBeDefined();
+    expect(panel.queryByText("alpha-web-1")).toBeNull();
+
+    fireEvent.click(web);
+
+    expect(web.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.getByText("alpha-web-1")).toBeDefined();
+    expect(panel.getByText("Running")).toBeDefined();
+    expect(panel.getByText("Exited")).toBeDefined();
+    expect(panel.getByRole("button", { name: "View the logs of alpha-web-2" })).toBeDefined();
+  });
+
+  it("says an app installed but never started has no containers", async () => {
+    editor({ docker: () => neverStarted });
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+
+    expect(await panel.findByText("No containers: the app is not started.")).toBeDefined();
+  });
+
+  it("says an app that is not installed runs nothing, by the code of Docker's 404, and marks no service", async () => {
+    editor({
+      docker: () => {
+        throw notInstalled();
+      },
+    });
+
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+
+    expect(await panel.findByText("The app is not installed: Docker runs none of its containers.")).toBeDefined();
+    expect(panel.queryByRole("button", { name: "Retry" })).toBeNull();
+    await waitFor(() => expect(lineOf("alpha:")).toContain("not created"));
+  });
+
+  it("tells a 404 of no such code by why it failed, with a Retry, not as an app not installed", async () => {
+    editor({
+      docker: () => {
+        throw problem(404, "no route");
+      },
+    });
+
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+
+    expect(await panel.findByText("Could not read the services")).toBeDefined();
+    expect(panel.getByText("No route.")).toBeDefined();
+    expect(panel.getByRole("button", { name: "Retry" })).toBeDefined();
+    expect(panel.queryByText("The app is not installed: Docker runs none of its containers.")).toBeNull();
+  });
+
+  it("ends each service's line of compose.yml with its mark, live, and says one has no container", async () => {
+    const { stats } = editor({
+      sources: { ...files, "compose.yml": "services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n" },
+    });
+
+    renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(lineOf("web:")).toBe("web:1/2"));
+    expect(lineOf("db:")).toBe("db:not created");
+    expect(lineOf("image: nginx")).toBe("image: nginx");
+
+    await waitFor(() => expect(stats.urls).toHaveLength(1));
+    act(() =>
+      stats.send({
+        containers: {
+          ["a".repeat(64)]: {
+            cpuPercent: 12,
+            memoryUsage: 1.5 * 1024 * 1024,
+            memoryLimit: null,
+            memoryPercent: null,
+            networkRx: null,
+            networkTx: null,
+            blockRead: null,
+            blockWrite: null,
+          },
+        },
+      }),
+    );
+
+    await waitFor(() => expect(lineOf("web:")).toBe("web:1/2 · 12.0% · 1.5 MiB"));
+  });
+
+  it("marks nothing while Docker does not answer, rather than every service as not created", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    editor({
+      docker: () => {
+        throw coded(503, { code: "docker.unavailable", message: "the Docker daemon could not be read" });
+      },
+    });
+
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+
+    await vi.advanceTimersByTimeAsync(8_000);
+    await panel.findByText("Could not read the services");
+
+    expect(lineOf("alpha:")).toBe("alpha: {}");
+  });
+
+  it("says why Docker could not be read, then reads it again on Retry", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let isDown = true;
+
+    editor({
+      docker: () => {
+        if (isDown) {
+          throw coded(503, { code: "docker.unavailable", message: "the Docker daemon could not be read" });
+        }
+
+        return running;
+      },
+    });
+
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+
+    // The query's three retries, a second, two and four apart.
+    await vi.advanceTimersByTimeAsync(8_000);
+
+    expect(await panel.findByText("Could not read the services")).toBeDefined();
+    expect(panel.getByText(/The Docker daemon could not be read/)).toBeDefined();
+
+    isDown = false;
+    fireEvent.click(panel.getByRole("button", { name: "Retry" }));
+
+    expect(await panel.findByText("web")).toBeDefined();
+    expect(panel.queryByText("Could not read the services")).toBeNull();
+  });
+
+  it("shows only why a read again failed, not the services it read before", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let isDown = false;
+
+    const { changes } = editor({
+      docker: () => {
+        if (isDown) {
+          throw coded(503, { code: "docker.unavailable", message: "the Docker daemon could not be read" });
+        }
+
+        return running;
+      },
+    });
+
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+
+    await panel.findByText("web");
+    await waitFor(() => expect(changes.urls).toHaveLength(1));
+
+    isDown = true;
+    act(() => changes.send("containers"));
+    await vi.advanceTimersByTimeAsync(8_000);
+
+    expect(await panel.findByText("Could not read the services")).toBeDefined();
+    expect(panel.queryByText("web")).toBeNull();
+  });
+
+  it("reads the services again when the server says the containers changed", async () => {
+    let detail = neverStarted;
+    const calls = countCalls();
+    const { changes } = editor({ docker: () => detail });
+
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+
+    await panel.findByText("No containers: the app is not started.");
+    await waitFor(() => expect(changes.urls).toHaveLength(1));
+    // The read again of the feed's opening, settled: what changed before it opened is not in it.
+    await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBeGreaterThan(0));
+
+    const before = calls("GET /api/docker/apps/alpha");
+
+    detail = running;
+    act(() => changes.send("containers"));
+
+    expect(await panel.findByText("web")).toBeDefined();
+    expect(calls("GET /api/docker/apps/alpha")).toBe(before + 1);
   });
 });

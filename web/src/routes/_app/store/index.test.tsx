@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, describe, expect, it } from "vitest";
 import type { NewApp, StoreApp, StoreApps } from "#libs/api";
 import {
+  getDockerProjectMockHandler,
   getEditorCreateAppMockHandler,
   getEditorFilesMockHandler,
   getEditorReadMockHandler,
@@ -10,7 +11,7 @@ import {
   getStoreNewAppMockHandler,
   getStoreUninstallMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, network, problem } from "#mock/network.ts";
+import { coded, countCalls, feed, network, problem } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 /** An app of the store. */
@@ -22,6 +23,25 @@ const listing: StoreApps = {
   apps: [app("jellyfin", "Jellyfin", true), app("miniflux", "Miniflux", false), app("frigate", "Frigate", false)],
   counts: { installed: 1, available: 2 },
 };
+
+/**
+ * What the editor of the new app `my-app` reads once it opens: its files, its compose file, and Docker, which has
+ * nothing of it, as it is not installed, and its changes.
+ */
+function openedEditor() {
+  return [
+    getEditorFilesMockHandler({ app: app("my-app", "My app", false), files: [] }),
+    getEditorReadMockHandler({ path: "compose.yml", source: "name: My app\nservices: {}\n" }),
+    getDockerProjectMockHandler(() => {
+      throw coded(404, {
+        code: "docker.unknown_project",
+        params: { project: "my-app" },
+        message: "no app my-app is installed",
+      });
+    }),
+    feed("/api/docker/changes").handler,
+  ];
+}
 
 afterEach(() => {
   cleanup();
@@ -160,8 +180,7 @@ describe("/store/new", () => {
         return app("my-app", "My app", false);
       }),
       // The editor it opens.
-      getEditorFilesMockHandler({ app: app("my-app", "My app", false), files: [] }),
-      getEditorReadMockHandler({ path: "compose.yml", source: "name: My app\nservices: {}\n" }),
+      ...openedEditor(),
     );
 
     const router = renderAt("/store/new");
@@ -232,8 +251,7 @@ describe("/store/new", () => {
 
         return app("my-app", "My app", false);
       }),
-      getEditorFilesMockHandler({ app: app("my-app", "My app", false), files: [] }),
-      getEditorReadMockHandler({ path: "compose.yml", source: "name: My app\nservices: {}\n" }),
+      ...openedEditor(),
     );
 
     const router = renderAt("/store/new");

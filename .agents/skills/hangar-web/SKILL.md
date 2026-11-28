@@ -185,7 +185,7 @@ const view = appsView(data ?? [], search, selection);
 // ... {view.selected.length === 0 ? m.apps_list_no_selection() : m.apps_list_selected({ count: view.selected.length })}
 ```
 
-A page component **may** read the route (`useSearch`, `useParams`), call its module's hooks and queries, hold the UI
+A page component **may** read the route (`useSearch`, `useParams`), call the modules' hooks and queries, hold the UI
 state it owns, call one view-model function and lay out regions. It **may not** reduce, filter or sort inline, build
 or invalidate a key, open a stream, or write a word chosen by a code or an enum.
 
@@ -593,7 +593,7 @@ export const appsLabels = {
 - **Ids**: `<module>_<group>_<message>`, `snake_case`, three parts, the module whose pages show it first:
   `apps_logs_button`, `common_shell_home_link`. A part may take several words (`apps_totals_running_containers`);
   no group nests in another; a message with no group gets one (`common_actions_retry`). The shell's are `common_`, a
-  page's its section's module's.
+  page's its section's module's, a component's its module's on any page whose route composes it.
 - **Calls**: `m.<id>()` where the words are shown. No alias of a group (`const words = …`), no call at a module's top
   level: a table holds `m`'s functions. No `m[key]()`: `tsc` refuses it (TS7053), and every message would ship.
 - **Params**: one object. No message is built from another's words: a compose outcome is a flat message of its own,

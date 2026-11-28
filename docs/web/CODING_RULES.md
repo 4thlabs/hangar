@@ -132,7 +132,8 @@ offline, in CI and locally.
   may take several words (`apps_totals_running_containers`, `widgets_docker_general_stats_title`). No group nests in
   another: a message of `list` and `totals` is in `totals`. A message with no group of its own gets one
   (`common_actions_retry`, `apps_feed_reconnecting`). The module's prefix keeps #204's ownership: the shell's words
-  are `common_`, a page's those of its section's module.
+  are `common_`, a page's those of its section's module, and a component's those of its module, on any page whose route
+  composes it (#188).
 - **Calls.** `import { m } from "#paraglide/messages.js"`, then `m.apps_list_title()`, where the words are shown. No
   alias of a group (`const words = …`), and no call at a module's top level, whose `const` would keep the words of the
   locale it was loaded in: a table holds `m`'s functions, called where they are read. No `m[key]()`: `tsc` refuses a
