@@ -24,8 +24,8 @@ stays a compose container, not a Swarm service.
 
 On a host that is in no swarm, the page offers two forms:
 
-- **Créer le cluster** runs `docker swarm init`: this host becomes the first manager.
-- **Rejoindre un cluster** runs `docker swarm join` with a manager's address (`192.168.1.10:2377`) and
+- **Create the cluster** runs `docker swarm init`: this host becomes the first manager.
+- **Join a cluster** runs `docker swarm join` with a manager's address (`192.168.1.10:2377`) and
   a join token.
 
 Both take an optional **advertised address**, the IP or interface (`eth0`) the other nodes reach this
@@ -40,33 +40,33 @@ Other states read as such: a node joining shows a waiting message, and a manager
 **Tokens** shows the two join commands, one for a worker and one for a manager, with a copy button.
 Run one on the machine to add. The commands carry the tokens, and anyone who has one can add a node to
 the cluster: the page reads them only when you ask, and forgets them when the dialog closes.
-**Régénérer** rotates a token. The old one stops working, and nodes already in the cluster are not
+**Regenerate** rotates a token. The old one stops working, and nodes already in the cluster are not
 affected.
 
 ### Nodes
 
 One card per node: its role (leader, manager, manager outside Raft, or worker), its status, its
-availability, its CPUs, memory, Docker version, how many tasks run on it, and its labels. The node Hangar runs on is marked **★ ce nœud**. The title
+availability, its CPUs, memory, Docker version, how many tasks run on it, and its labels. The node Hangar runs on is marked **★ this node**. The title
 line sums up the cluster and how many manager failures it tolerates: with 3 managers it survives 1, with
 5 it survives 2, and with 1 or 2 none.
 
 The card offers the actions that apply to the node, each behind a confirmation that states what the
 fault tolerance becomes:
 
-| Action          | Runs                                       | Offered when                                                                    |
-| --------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
-| **Promouvoir**  | `docker node promote`                      | The node is a worker                                                            |
-| **Rétrograder** | `docker node demote`                       | The node is a manager, and another manager remains                              |
-| **Drainer**     | `docker node update --availability drain`  | The node takes tasks: they move to the other nodes, and none is scheduled there |
-| **Réactiver**   | `docker node update --availability active` | The node is drained or paused                                                   |
-| **Retirer**     | `docker node rm`                           | The node is not ready, and not a manager in the Raft group                      |
+| Action         | Runs                                       | Offered when                                                                    |
+| -------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
+| **Promote**    | `docker node promote`                      | The node is a worker                                                            |
+| **Demote**     | `docker node demote`                       | The node is a manager, and another manager remains                              |
+| **Drain**      | `docker node update --availability drain`  | The node takes tasks: they move to the other nodes, and none is scheduled there |
+| **Reactivate** | `docker node update --availability active` | The node is drained or paused                                                   |
+| **Remove**     | `docker node rm`                           | The node is not ready, and not a manager in the Raft group                      |
 
 A few things Swarm itself decides:
 
 - A manager cannot be removed: demote it first.
 - A promotion only records the wish: a node promoted while out of reach never joins the managers'
   Raft group, and the daemon refuses to demote it. `docker node ls` leaves its manager status blank;
-  Hangar marks it **Manager hors Raft**, offers **Retirer** instead once it is not ready, and leaves it
+  Hangar marks it **Manager outside Raft**, offers **Remove** instead once it is not ready, and leaves it
   out of the manager count and the fault tolerance.
 - A node reads as down about 15 seconds after it stops answering. Only once it is no longer ready can
   it be removed; it must rejoin with a token if it comes back. Still ready, drain it so no task lands
@@ -102,29 +102,25 @@ deploy:
 The table lists every stack of the swarm, deployed by Hangar or not: its health, its running and
 desired replicas, and the nodes its tasks run on, with how many on each. A stack whose tasks run
 nowhere stays listed, so you can see why. Every installed app that has a `compose.swarm.yml` is listed
-too, as **Non déployée** (◌) until it runs in the swarm, as `/apps` lists an app never started.
+too, as **Not deployed** (◌) until it runs in the swarm, as `/apps` lists an app never started.
 
 As on `/apps`, the navbar search finds a stack by name, the column headers sort, and three menus
-filter: **Origine** (the stacks of your store apps, or the others), **Nœud** and **Santé**. The filters
+filter: **Origin** (the stacks of your store apps, or the others), **Node** and **Health**. The filters
 live in the URL, so a filtered view can be bookmarked.
 
 Clicking a stack opens its tasks, node by node, with the past attempts and the error Docker gives for
 each failed one. One **Logs** button per service follows its output, every task on every node, from the
 last 200 lines: each line names its task and node, as `docker service logs` does (`miniflux_web.2@pi-01 |`).
 The daemon must still hold the logs, as with the default `json-file` driver, `local` or `journald`. A stack named after an installed store app that has a `compose.swarm.yml` carries a
-**Hangar** badge, and its sheet adds **Déployer** while it runs nowhere, then **Mettre à jour**
+**Hangar** badge, and its sheet adds **Deploy** while it runs nowhere, then **Update**
 (`docker stack deploy` again, which resolves the images anew and rolls the services that changed) and
-**Supprimer** (`docker stack rm`). A deploy shows Docker's output live in the sheet; closing the sheet
+**Delete** (`docker stack rm`). A deploy shows Docker's output live in the sheet; closing the sheet
 does not stop it, and a notification says how it ended. Removing the stack keeps the app installed and
-its volumes on disk: it goes back to **Non déployée**.
+its volumes on disk: it goes back to **Not deployed**.
 
 The page reloads every 10 seconds: Docker emits no event when a task starts or stops.
 
-### On the Rust server
-
-The Rust server's page, at `/cluster` too, does the same in English: **Create the cluster**, **Join**, **Tokens**,
-**Promote**, **Demote**, **Drain**, **Reactivate**, **Remove**, **Labels**, **Deploy**, **Update** and **Delete**.
-What it adds:
+### What a change holds
 
 - A deploy or a removal holds its stack: a second one, an install or an uninstall of the app, or a sync of the store,
   is refused until its end. A compose command on the app runs beside it.
@@ -234,7 +230,7 @@ networks:
 
 The stack keeps everything from `compose.yml` and adds the `deploy:` blocks. Its `default` network
 becomes an overlay on its own, so both `miniflux` replicas reach `db` from any node. Check the merged
-result with `node bin/cli.js swarm miniflux config` (see [the CLI](cli.md#swarm-target-verb-args)).
+result with `hangar swarm miniflux config` (see [the CLI](cli.md#swarm-target-verb-args)).
 
 ### What Swarm accepts
 
@@ -349,9 +345,9 @@ the name `env` prints.
 Three ways, all naming the stack after the app id:
 
 - **From the Cluster page.** Install the app from the store as any other (its card shows a **Swarm**
-  badge): it then shows in the stack table as **Non déployée**. Its sheet's **Déployer** runs
+  badge): it then shows in the stack table as **Not deployed**. Its sheet's **Deploy** runs
   `docker stack deploy` and streams its output. Its compose project, if any, is left as it is.
-- **From the CLI**, against a manager: `node bin/cli.js swarm miniflux deploy`, or `swarm deploy` for every
+- **From the CLI**, against a manager: `hangar swarm miniflux deploy`, or `swarm deploy` for every
   app that has a `compose.swarm.yml`, in category order. See [the CLI](cli.md#swarm-target-verb-args).
 - **By hand**, with `docker stack deploy` and the commands above.
 
@@ -646,7 +642,7 @@ WSL's virtual switch with no drop, yet never shows on `eth0`, is the unregistere
 ## Not covered yet
 
 - The image update check and the nightly auto-update cover compose apps only. Update a stack with
-  **Mettre à jour**, or `swarm <app> deploy`.
+  **Update**, or `swarm <app> deploy`.
 - Services are not managed one by one: no scaling or rollback from the UI. Change `replicas` in
   `compose.swarm.yml` and deploy again.
 - Backing up the cluster's keys and the Raft state is planned; see the

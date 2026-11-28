@@ -18,6 +18,7 @@
 
   <p>
     <a href="docs/getting-started.md">Getting started</a> ·
+    <a href="docs/upgrading.md">Upgrading from 1.x</a> ·
     <a href="docs/store.md">The store</a> ·
     <a href="docs/widgets.md">Widgets</a> ·
     <a href="docs/cli.md">CLI</a> ·
@@ -38,10 +39,8 @@ Compose files in a git repository you own — and adds what is tedious to do by 
 - **Apps at a glance.** Status, containers, live logs and stats for every installed stack, with
   up (with pull and force-recreate as options), restart and down one click away and their output
   streamed as they run.
-- **A terminal in each container.** A shell in any running container, beside its logs, without an
-  SSH session and a `docker exec -it`.
-- **A terminal on the server.** The terminal in the header opens a shell on the host over SSH, asking for
-  the password in the terminal, or signing in with a key you import.
+- **Terminals**, back with #182: a shell in any running container, beside its logs, and one on the host over SSH,
+  from the header.
 - **Image updates.** Every four hours Hangar asks the registries whether a newer image exists
   for what you run, and every night it can pull and recreate the outdated apps for you.
 - **One global environment.** Hangar scans the installed stacks for the `${VARIABLES}` they
@@ -58,9 +57,6 @@ Compose files in a git repository you own — and adds what is tedious to do by 
 - **Edit in place.** The `compose.yml` of each app and the store's `hangar.yml` can be edited
   from the browser, validated before they are written.
 
-> [!NOTE]
-> The web interface is in French.
-
 ## Quick start
 
 Hangar runs as a single container that talks to the host's Docker daemon.
@@ -75,40 +71,63 @@ services:
       - DOMAIN=${DOMAIN?required}
       - HANGAR_DATA_DIR=${PWD}/.data
       - HANGAR_STORE_URL=${HANGAR_STORE_URL?required}
-      - BETTER_AUTH_URL=${BETTER_AUTH_URL?required}
-      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET?required}
+      - HANGAR_URL=${HANGAR_URL?required}
+      - HANGAR_SECRET=${HANGAR_SECRET?required}
     volumes:
       - ${PWD}/.data:/app/data
       - ${PWD}/.data:${PWD}/.data
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - 3010:3010
+    stop_grace_period: 2m
 ```
 
-Create a `.env` next to it:
+List who signs in in your store's `config/hangar.yml`:
+
+```yaml
+users:
+  - name: Ana
+    email: ana@example.com
+```
+
+Print the hash of each user's password:
+
+```bash
+docker run --rm -it --entrypoint hangar ghcr.io/4thlabs/hangar:latest user hash
+```
+
+Create a `.env` next to `compose.yml`, each hash single-quoted, as `<NAME>_PASSWORD_HASH`, the user's name in upper
+case:
 
 ```dotenv
 DOMAIN=example.com
 HANGAR_STORE_URL=https://github.com/you/your-hangar-store.git
-BETTER_AUTH_URL=https://hangar.example.com
-BETTER_AUTH_SECRET=   # openssl rand -base64 32
+HANGAR_URL=https://hangar.example.com
+HANGAR_SECRET=   # openssl rand -base64 32
+ANA_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
 ```
 
-Then start it:
+Pass each hash to the container with a line of its own under `environment:`,
+`- <NAME>_PASSWORD_HASH=${<NAME>_PASSWORD_HASH}`, as
+[Getting started](docs/getting-started.md#a-users-password-hash) explains.
+
+Then start it, and clone the store:
 
 ```bash
 docker compose up -d
+docker exec hangar hangar store install
 ```
 
-Open `http://<host>:3010`, create your account, then go to **Paramètres → Store** to clone your
-store. The full walkthrough, including the layout of the data directory and the reverse proxy,
-is in [Getting started](docs/getting-started.md).
+Open `http://<host>:3010` and sign in. The full walkthrough, including the layout of the data directory and the
+reverse proxy, is in [Getting started](docs/getting-started.md). Coming from 1.x? Read
+[Upgrading from 1.x](docs/upgrading.md) first.
 
 ## Documentation
 
 | Guide                                      | What it covers                                                        |
 | ------------------------------------------ | --------------------------------------------------------------------- |
 | [Getting started](docs/getting-started.md) | Running the container, environment variables, first launch, updates   |
+| [Upgrading from 1.x](docs/upgrading.md)    | What 2.0 keeps, what starts empty, the users, the variables           |
 | [The store](docs/store.md)                 | Repository layout, `compose.yml` conventions, `hangar.yml` reference  |
 | [Widgets](docs/widgets.md)                 | Every dashboard widget, its options and the API key it reads          |
 | [Docker Swarm](docs/swarm.md)              | The Cluster page, nodes, `compose.swarm.yml` and deploying to a swarm |
