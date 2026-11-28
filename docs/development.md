@@ -147,10 +147,11 @@ editor, `/store/<app>/edit`, on its `compose.yml`: its files in a tree, 5 folder
 hidden file, symlink, binary, or file over 1 MiB, the most a save writes too; a draft per file opened, and why a save was refused under the editor.
 Leaving the editor while a file is unsaved asks first, naming the files: Stay keeps the drafts, Discard and leave goes.
 It is TanStack Router's `useBlocker`, set only while a file is unsaved, and its `beforeunload` handler makes the browser
-ask before a reload or a closed tab. Signing out goes to `/login` first, so the editor asks too, and Stay keeps the user
-signed in. The logout runs once the page is there; if it fails, a toast says why and the page goes back to where the
-user was, unless it has left `/login` since. A navigation anywhere else gives the sign-out up. The logout and the
-sign-in share a mutation scope, so a sign-in sent while a logout runs waits for its answer, which clears the cookie.
+ask before a reload or a closed tab. Signing out asks first, through `mayLeave` (`modules/common/helpers/may-leave.ts`),
+which runs the router's blockers as a navigation to `/login` would: on Stay nothing is sent and the user stays signed in.
+Then the logout runs where the page is, and only once it answered does the page go to `/login`, without asking again,
+and the client is emptied. A logout that fails shows a toast that says why, and the page stays as it is, its drafts
+kept. An expired session, a 401, goes to `/login` through the router, so the editor asks then too.
 Under the tree, the app's services as Docker runs them, from `GET /api/docker/apps/<app>` and read again on
 `/api/docker/changes`: each one unfolds into its containers, their state, CPU, memory and logs. An app with no
 container says it is not started; one that is not installed, the 404 `docker.unknown_project`, says so; any other failure

@@ -220,6 +220,7 @@
   "common_shell_close_search": "Close search",
   "common_shell_user_menu": "User menu of {name}",
   "common_shell_sign_out": "Sign out",
+  "common_shell_signing_out": "Signing out…",
   "common_shell_sign_out_failed": "Could not sign you out. Try again.",
   "common_shell_user_settings": "User settings",
   "common_pages_label": "Pages",
