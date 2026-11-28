@@ -1,7 +1,9 @@
+import { EditorView } from "@codemirror/view";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppFile, AppFileList, DockerChange, FileSource, ProjectDetail, StatsFrame } from "#libs/api";
 import {
+  getAuthLogoutMockHandler,
   getDockerProjectMockHandler,
   getEditorCreateMockHandler,
   getEditorFilesMockHandler,
@@ -9,7 +11,7 @@ import {
   getEditorWriteMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, feed, network, problem } from "#mock/network.ts";
-import { renderAt } from "#mock/page.tsx";
+import { renderAt, renderInBrowserAt } from "#mock/page.tsx";
 
 const alpha: AppFileList = {
   app: { id: "alpha", name: "Alpha", icon: null, installed: true, swarmReady: false, url: null },
@@ -133,6 +135,27 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+/** Types `text` at the start of the open file, as the user would. */
+function typeInEditor(text: string) {
+  const element = document.querySelector<HTMLElement>(".cm-editor");
+  const view = element && EditorView.findFromDOM(element);
+
+  expect(view).toBeTruthy();
+  act(() => view?.dispatch({ changes: { from: 0, insert: text } }));
+}
+
+/** Whether the page asks before a reload or a closed tab: whether it cancels a `beforeunload`. */
+function asksBeforeUnload(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+
+  window.dispatchEvent(event);
+
+  return event.defaultPrevented;
+}
+
+/** The dialog that asks before leaving the editor. */
+const leaveDialog = () => screen.findByRole("alertdialog");
 
 /** The line of the open file the cursor is on, without its indent. */
 const cursorLine = () => document.querySelector(".cm-activeLine")?.textContent?.trim() ?? "";
@@ -618,5 +641,189 @@ describe("/store/$id/edit", () => {
 
     expect(web.getAttribute("aria-expanded")).toBe("false");
     expect(panel.queryByText("alpha-web-1")).toBeNull();
+  });
+});
+
+describe("/store/$id/edit, left with unsaved files", () => {
+  it("asks before another app's editor, naming the file, and keeps its draft on Stay", async () => {
+    editor();
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+
+    // Another file and back: a move inside the editor asks nothing.
+    fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    fireEvent.click(screen.getByRole("button", { name: /^compose\.yml/ }));
+    await waitFor(() => expect(editorText()).toContain("# draft"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    act(() => void router.navigate({ to: "/store/$id/edit", params: { id: "beta" } }));
+
+    const dialog = await leaveDialog();
+
+    expect(within(dialog).getByText("Leave with 1 unsaved file?")).toBeDefined();
+    expect(within(dialog).getByText("Your changes to compose.yml are not saved. Leaving drops them.")).toBeDefined();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(router.state.location.pathname).toBe("/store/alpha/edit");
+    expect(editorText()).toContain("# draft");
+  });
+
+  it("leaves on Discard and leave, naming every unsaved file", async () => {
+    editor();
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    typeInEditor("# draft\n");
+
+    act(() => void router.navigate({ to: "/store/$id/edit", params: { id: "beta" } }));
+
+    const dialog = await leaveDialog();
+
+    expect(within(dialog).getByText("Leave with 2 unsaved files?")).toBeDefined();
+    expect(
+      within(dialog).getByText(
+        "Your changes to compose.yml and config/settings.yml are not saved. Leaving drops them.",
+      ),
+    ).toBeDefined();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard and leave" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/store/beta/edit"));
+    // Beta's editor starts over, on its compose file as read, with nothing unsaved.
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    expect(editorText()).not.toContain("# draft");
+    expect(screen.queryByLabelText("unsaved changes")).toBeNull();
+  });
+
+  it("asks nothing to leave with every file saved, or once its draft is saved", async () => {
+    editor();
+    network.use(getEditorWriteMockHandler({ composeChanged: false }));
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    await act(() => router.navigate({ to: "/store/$id/edit", params: { id: "beta" } }));
+    expect(router.state.location.pathname).toBe("/store/beta/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    act(() => void router.navigate({ href: "/nowhere" }));
+    fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Stay" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("compose.yml was saved.")).toBeDefined();
+
+    await act(() => router.navigate({ href: "/nowhere" }));
+
+    expect(router.state.location.pathname).toBe("/nowhere");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks before a reload or a closed tab only while a file is unsaved", async () => {
+    editor();
+    network.use(getEditorWriteMockHandler({ composeChanged: false }));
+    renderInBrowserAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    expect(asksBeforeUnload()).toBe(false);
+
+    typeInEditor("# draft\n");
+
+    await waitFor(() => expect(asksBeforeUnload()).toBe(true));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("compose.yml was saved.")).toBeDefined();
+
+    await waitFor(() => expect(asksBeforeUnload()).toBe(false));
+  });
+
+  it("asks before a session found expired leaves for the sign-in, and keeps the draft on Stay", async () => {
+    editor();
+    network.use(
+      getEditorWriteMockHandler(() => {
+        throw problem(401, "sign in again");
+      }),
+    );
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(router.state.location.pathname).toBe("/store/alpha/edit");
+    expect(editorText()).toContain("# draft");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Discard and leave" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  });
+
+  it("asks before signing out, signs out only once it leaves, and keeps the user signed in on Stay", async () => {
+    const calls = countCalls();
+
+    editor();
+    network.use(getAuthLogoutMockHandler());
+
+    const router = renderAt("/store/alpha/edit");
+
+    const signOut = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "User menu of Ana Lima" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    };
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    await signOut();
+
+    fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(router.state.location.pathname).toBe("/store/alpha/edit");
+    expect(editorText()).toContain("# draft");
+    expect(calls("POST /api/auth/logout")).toBe(0);
+
+    await signOut();
+    fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Discard and leave" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    await waitFor(() => expect(calls("POST /api/auth/logout")).toBe(1));
+  });
+
+  it("opens the editor again from the files on disk when the sign-out it was left for fails", async () => {
+    editor();
+    network.use(
+      getAuthLogoutMockHandler(() => {
+        throw problem(503, "the server is shutting down");
+      }),
+    );
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    fireEvent.click(screen.getByRole("button", { name: "User menu of Ana Lima" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Discard and leave" }));
+
+    expect(await screen.findByText("Could not sign you out. Try again.")).toBeDefined();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/store/alpha/edit"));
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    expect(editorText()).not.toContain("# draft");
   });
 });

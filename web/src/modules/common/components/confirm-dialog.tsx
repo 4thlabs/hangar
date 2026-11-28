@@ -18,6 +18,8 @@ type ConfirmDialogProps = {
   description: ReactNode;
   /** The confirm button's label; "Confirm" by default. */
   confirmLabel?: string;
+  /** The cancel button's label; "Cancel" by default. */
+  cancelLabel?: string;
   /** Whether the action destroys something, which the confirm button shows. */
   destructive?: boolean;
   onConfirm: () => void;
@@ -30,6 +32,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = m.common_actions_confirm(),
+  cancelLabel = m.common_actions_cancel(),
   destructive = false,
   onConfirm,
   onCancel,
@@ -42,7 +45,7 @@ export function ConfirmDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>{m.common_actions_cancel()}</AlertDialogCancel>
+          <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction variant={destructive ? "destructive" : "default"} onClick={onConfirm}>
             {confirmLabel}
           </AlertDialogAction>

@@ -220,7 +220,6 @@
   "common_shell_close_search": "Close search",
   "common_shell_user_menu": "User menu of {name}",
   "common_shell_sign_out": "Sign out",
-  "common_shell_signing_out": "Signing out…",
   "common_shell_sign_out_failed": "Could not sign you out. Try again.",
   "common_shell_user_settings": "User settings",
   "common_pages_label": "Pages",
@@ -875,6 +874,19 @@
   "store_editor_file_saved_description": "{path} was saved.",
   "store_editor_file_created": "File created",
   "store_editor_file_created_description": "{path} was created.",
+  "store_editor_leave_title": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Leave with {count} unsaved file?",
+        "countPlural=other": "Leave with {count} unsaved files?"
+      }
+    }
+  ],
+  "store_editor_leave_description": "Your changes to {paths} are not saved. Leaving drops them.",
+  "store_editor_leave_stay": "Stay",
+  "store_editor_leave_discard": "Discard and leave",
   "widgets_dashboard_document_title": "Dashboard | Hangar",
   "widgets_dashboard_read_failed": "Could not read the dashboard",
   "widgets_clock_title": "Clock",
