@@ -2,9 +2,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArchiveIcon, DownloadIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import type { BackupStatus } from "#libs/api";
+import { dateTime } from "#libs/format";
 import { backupArchiveUrl, backupsMutations, backupsQueries } from "#modules/apps/api/backups-queries.ts";
-import { backupPlanParts, formatArchiveTime, hasBackups } from "#modules/apps/helpers/backup-status.ts";
-import { formatBytes } from "#modules/apps/helpers/metric-format.ts";
+import { backupPlanParts, hasBackups } from "#modules/apps/helpers/backup-status.ts";
+import { formatSize } from "#modules/apps/helpers/metric-format.ts";
 import { ConfirmDialog } from "#modules/common/components/confirm-dialog.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { toastFailure, toastSuccess } from "#modules/common/components/toast.ts";
@@ -94,8 +95,8 @@ function AppBackups({ project, status, error }: AppBackupsProps) {
             <TableBody>
               {status.archives.map(({ name, size, createdAt }) => (
                 <TableRow key={name}>
-                  <TableCell className="pl-6">{formatArchiveTime(createdAt)}</TableCell>
-                  <TableCell className="tabular-nums">{formatBytes(size)}</TableCell>
+                  <TableCell className="pl-6">{dateTime(createdAt)}</TableCell>
+                  <TableCell className="tabular-nums">{formatSize(size)}</TableCell>
                   <TableCell className="pr-6">
                     <div className="flex justify-end gap-2">
                       <Button

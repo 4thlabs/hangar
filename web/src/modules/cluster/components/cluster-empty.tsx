@@ -1,5 +1,5 @@
 import { LockIcon, NetworkIcon, ServerIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
-import type { EmptySwarm } from "#modules/cluster/helpers/cluster-labels.ts";
+import type { EmptySwarm } from "#modules/cluster/helpers/cluster-view.ts";
 import {
   Empty,
   EmptyContent,

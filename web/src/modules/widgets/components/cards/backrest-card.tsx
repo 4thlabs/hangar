@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import type { BackrestHealth, BackrestRepository, ServicesBackrestParams } from "#libs/api";
-import { compactRelativeTime } from "#libs/format";
+import { bytes, compactRelativeTime } from "#libs/format";
 import { useNow } from "#modules/common/hooks/use-now.ts";
 import { servicesQueries } from "#modules/widgets/api/services-queries.ts";
 import { ServiceWidget } from "#modules/widgets/components/service-widget.tsx";
@@ -15,7 +15,6 @@ import {
 } from "#modules/widgets/components/widget.tsx";
 import { defineWidget, type WidgetProps } from "#modules/widgets/define-widget.ts";
 import { WidgetIcon, widgetLook } from "#modules/widgets/helpers/widget-appearance.ts";
-import { formatBytes } from "#modules/widgets/helpers/widget-format.ts";
 import { m } from "#paraglide/messages.js";
 
 /** What the card reads of Backrest: its repositories. */
@@ -68,7 +67,7 @@ export function BackrestCard({ repositories, link }: BackrestCardProps) {
         description={
           <WidgetMetadata>
             <span>{m.widgets_counts_repos({ count: repositories.length })}</span>
-            <span>{m.widgets_backrest_protected({ size: formatBytes(protectedBytes) })}</span>
+            <span>{m.widgets_backrest_protected({ size: bytes(protectedBytes) })}</span>
           </WidgetMetadata>
         }
       />
@@ -99,8 +98,8 @@ export function BackrestCard({ repositories, link }: BackrestCardProps) {
                     {repository.status ?? m.widgets_backrest_no_backup()}
                   </span>
                   <span>{m.widgets_backrest_successes({ count: repository.successes })}</span>
-                  <span>{m.widgets_backrest_added({ size: formatBytes(repository.bytesAdded) })}</span>
-                  <span>{m.widgets_backrest_protected({ size: formatBytes(repository.protectedBytes) })}</span>
+                  <span>{m.widgets_backrest_added({ size: bytes(repository.bytesAdded) })}</span>
+                  <span>{m.widgets_backrest_protected({ size: bytes(repository.protectedBytes) })}</span>
                   {repository.nextBackupAt && (
                     <span>
                       {m.widgets_backrest_next({ when: compactRelativeTime(Date.parse(repository.nextBackupAt), now) })}

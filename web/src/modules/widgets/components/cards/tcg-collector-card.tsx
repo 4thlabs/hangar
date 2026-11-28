@@ -1,4 +1,5 @@
 import type { ServicesTcgCollectorParams, TcgDailyPrices } from "#libs/api";
+import { missingValue } from "#libs/format";
 import { Badge } from "#modules/common/ui/badge.tsx";
 import { servicesQueries } from "#modules/widgets/api/services-queries.ts";
 import { ServiceWidget } from "#modules/widgets/components/service-widget.tsx";
@@ -61,7 +62,7 @@ const dayFormat = new Intl.DateTimeFormat("en", {
 
 /** A price in euros: an unknown one is a dash, never a zero. */
 function formatEuros(price: number | null) {
-  return price === null ? "—" : eurosFormat.format(price);
+  return price === null ? missingValue : eurosFormat.format(price);
 }
 
 /** A `YYYY-MM-DD` day, as `Oct 11, 2026`. */

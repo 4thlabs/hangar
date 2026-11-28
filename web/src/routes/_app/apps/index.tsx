@@ -17,7 +17,7 @@ import {
   validateAppsSearch,
   type AppSortColumn,
 } from "#modules/apps/helpers/apps-search.ts";
-import { formatBytes, formatPercent } from "#modules/apps/helpers/metric-format.ts";
+import { formatPercent, formatSize } from "#modules/apps/helpers/metric-format.ts";
 import { filterProjects } from "#modules/apps/helpers/project-filter.ts";
 import { useComposeCommand } from "#modules/apps/hooks/use-compose-command.ts";
 import { useDockerStats } from "#modules/apps/hooks/use-docker-stats.ts";
@@ -52,7 +52,7 @@ function LiveTotals({ containerIds }: { containerIds: readonly string[] }) {
       />
       <StatCard
         title={m.apps_totals_memory()}
-        value={formatBytes(total(metrics => metrics.memoryUsage))}
+        value={formatSize(total(metrics => metrics.memoryUsage))}
         detail={m.apps_totals_all_apps()}
         icon={MemoryStickIcon}
       />

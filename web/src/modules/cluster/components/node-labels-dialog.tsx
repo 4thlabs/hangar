@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import type { SwarmNode } from "#libs/api";
 import { clusterMutations } from "#modules/cluster/api/cluster-queries.ts";
 import { NodeLabelBadge } from "#modules/cluster/components/node-label-badge.tsx";
-import { sortedLabels } from "#modules/cluster/helpers/cluster-labels.ts";
+import { sortedLabels } from "#modules/cluster/helpers/node-badge.ts";
 import {
   changesNothing,
   exampleConstraintOf,

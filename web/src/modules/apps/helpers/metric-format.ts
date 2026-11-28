@@ -1,5 +1,5 @@
 import type { ContainerMetrics } from "#libs/api";
-import { bytes } from "#libs/format";
+import { bytes, missingValue } from "#libs/format";
 
 // How the page writes the metrics of the containers, in English: `1.5 MiB`, `12.0%`, a dash for no reading.
 
@@ -9,9 +9,6 @@ const percentFormat = new Intl.NumberFormat("en", {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 });
-
-/** What a figure the daemon did not give reads as. */
-export const noReading = "—";
 
 /** The metrics of a container before its first frame, or once it stopped. */
 export const noMetrics: ContainerMetrics = {
@@ -25,19 +22,19 @@ export const noMetrics: ContainerMetrics = {
   blockWrite: null,
 };
 
-/** A size in bytes, in the largest unit it is at least one of. */
-export function formatBytes(value: number | null | undefined): string {
+/** A size in bytes, in the largest unit it is at least one of; a dash for a figure the daemon did not give. */
+export function formatSize(value: number | null | undefined): string {
   if (value === null || value === undefined) {
-    return noReading;
+    return missingValue;
   }
 
   return bytes(value);
 }
 
-/** A share out of 100. */
+/** A share out of 100; a dash for a figure the daemon did not give. */
 export function formatPercent(value: number | null | undefined): string {
   if (value === null || value === undefined) {
-    return noReading;
+    return missingValue;
   }
 
   return percentFormat.format(value / 100);

@@ -1,7 +1,9 @@
 import type { SwarmStack } from "#libs/api";
-import { clusterLabels, healthClasses, healthSymbols } from "#modules/cluster/helpers/cluster-labels.ts";
+import { missingValue } from "#libs/format";
+import { clusterLabels } from "#modules/cluster/helpers/cluster-labels.ts";
 import type { StackSortColumn, StacksSort } from "#modules/cluster/helpers/cluster-search.ts";
 import { isDeployed } from "#modules/cluster/helpers/cluster-stacks.ts";
+import { healthClasses, healthSymbols } from "#modules/cluster/helpers/cluster-view.ts";
 import { SortableHead } from "#modules/common/components/sortable-head.tsx";
 import { Badge } from "#modules/common/ui/badge.tsx";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "#modules/common/ui/table.tsx";
@@ -55,7 +57,7 @@ export function StackTable({ stacks, sort, onSort, onOpen }: StackTableProps) {
               </span>
             </TableCell>
             <TableCell className="tabular-nums">
-              {isDeployed(stack) ? `${stack.running}/${stack.desired}` : "—"}
+              {isDeployed(stack) ? `${stack.running}/${stack.desired}` : missingValue}
             </TableCell>
             <TableCell>
               <Placement stack={stack} />
@@ -70,7 +72,7 @@ export function StackTable({ stacks, sort, onSort, onOpen }: StackTableProps) {
 /** The nodes a stack's tasks run on, or why there are none. */
 function Placement({ stack }: { stack: SwarmStack }) {
   if (!isDeployed(stack)) {
-    return <span className="text-muted-foreground">—</span>;
+    return <span className="text-muted-foreground">{missingValue}</span>;
   }
 
   if (stack.placement.length === 0) {

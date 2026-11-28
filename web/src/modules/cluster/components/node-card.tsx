@@ -3,15 +3,15 @@ import { bytes } from "#libs/format";
 import { NodeActions } from "#modules/cluster/components/node-actions.tsx";
 import { NodeLabelBadge } from "#modules/cluster/components/node-label-badge.tsx";
 import { NodeLabelsDialog } from "#modules/cluster/components/node-labels-dialog.tsx";
+import { clusterLabels } from "#modules/cluster/helpers/cluster-labels.ts";
 import {
   availabilityVariant,
-  clusterLabels,
   isOutsideRaft,
   roleLabel,
   roleVariant,
   sortedLabels,
   statusVariant,
-} from "#modules/cluster/helpers/cluster-labels.ts";
+} from "#modules/cluster/helpers/node-badge.ts";
 import { Badge } from "#modules/common/ui/badge.tsx";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
 import { m } from "#paraglide/messages.js";

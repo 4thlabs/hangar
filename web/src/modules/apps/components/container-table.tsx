@@ -1,7 +1,8 @@
 import type { ProjectContainer } from "#libs/api";
+import { missingValue } from "#libs/format";
 import { ContainerStatus } from "#modules/apps/components/container-status.tsx";
 import { LogsSheet } from "#modules/apps/components/logs-sheet.tsx";
-import { formatBytes, formatPercent, noMetrics, noReading } from "#modules/apps/helpers/metric-format.ts";
+import { formatPercent, formatSize, noMetrics } from "#modules/apps/helpers/metric-format.ts";
 import type { ContainerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import { Progress } from "#modules/common/ui/progress.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#modules/common/ui/table.tsx";
@@ -62,25 +63,25 @@ function ContainerRow({ project, container, stats }: ContainerRowProps) {
       <TableCell className="tabular-nums">{formatPercent(metrics.cpuPercent)}</TableCell>
       <TableCell className="min-w-44">
         {metrics.memoryUsage === null ? (
-          noReading
+          missingValue
         ) : (
           <Progress
             value={Math.min(metrics.memoryPercent ?? 0, 100)}
             aria-label={m.apps_containers_memory_used_by({ name: container.name })}
           >
             <span className="ml-auto text-sm text-muted-foreground tabular-nums">
-              {formatBytes(metrics.memoryUsage)} / {formatBytes(metrics.memoryLimit)}
+              {formatSize(metrics.memoryUsage)} / {formatSize(metrics.memoryLimit)}
             </span>
           </Progress>
         )}
       </TableCell>
       <TableCell className="tabular-nums">
-        ↓ {formatBytes(metrics.networkRx)} · ↑ {formatBytes(metrics.networkTx)}
+        ↓ {formatSize(metrics.networkRx)} · ↑ {formatSize(metrics.networkTx)}
       </TableCell>
       <TableCell className="tabular-nums">
-        ↓ {formatBytes(metrics.blockRead)} · ↑ {formatBytes(metrics.blockWrite)}
+        ↓ {formatSize(metrics.blockRead)} · ↑ {formatSize(metrics.blockWrite)}
       </TableCell>
-      <TableCell className="text-center tabular-nums">{container.restartCount ?? noReading}</TableCell>
+      <TableCell className="text-center tabular-nums">{container.restartCount ?? missingValue}</TableCell>
       <TableCell>
         <LogsSheet project={project} container={container} />
       </TableCell>
@@ -91,7 +92,7 @@ function ContainerRow({ project, container, stats }: ContainerRowProps) {
 /** How the ports a container publishes read: `0.0.0.0:8080 → 80/tcp`, one per port, or a dash for none. */
 function publishedPorts(container: ProjectContainer): string {
   if (container.ports.length === 0) {
-    return noReading;
+    return missingValue;
   }
 
   return container.ports
