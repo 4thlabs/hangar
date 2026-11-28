@@ -719,6 +719,7 @@
   "settings_user_page_description": "Personalize your experience in Hangar.",
   "settings_appearance_title": "APPEARANCE",
   "settings_appearance_description": "Personalize the site's colors and how they follow your system.",
+  "settings_appearance_failed": "Could not show the appearance settings",
   "settings_appearance_palette": "Palette",
   "settings_appearance_palette_description": "Choose the visual identity used across the site.",
   "settings_appearance_mode": "Mode",
