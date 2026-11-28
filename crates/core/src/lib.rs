@@ -40,8 +40,8 @@ pub use secrets::Secrets;
 pub use stack::{StackCommand, StackError, Stacks};
 pub use store::{
     AppFiles, Backup, Category, Column, Config, ConfigError, CronError, CronSchedule, DataDir,
-    Dotenv, FollowedCard, GlobalEnv, SavedFile, ServiceOptions, Store, StoreApp, StoreError, User,
-    Widget, WidgetKind, YamlError,
+    Dotenv, FollowedCard, GlobalEnv, PasswordHashError, PasswordHashes, SavedFile, ServiceOptions,
+    Store, StoreApp, StoreError, User, Widget, WidgetKind, YamlError,
 };
 pub use tokio_util::sync::CancellationToken;
 pub use version::VERSION;

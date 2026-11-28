@@ -58,20 +58,21 @@ A health check polls `/login` every 30 seconds.
 
 ## Environment variables
 
-| Variable             | Required | Description                                                                                       |
-| -------------------- | :------: | ------------------------------------------------------------------------------------------------- |
-| `HANGAR_STORE_URL`   |    ✓     | Git URL of your store. Cloned into `app-store/` on first install, then fast-forwarded.            |
-| `DOMAIN`             |    ✓     | Base domain of your apps. A widget links to `https://<container>.<DOMAIN>` unless told otherwise. |
-| `HANGAR_DATA_DIR`    |    ✓     | The data directory. The image defaults to `/app/data`; set it to the host path, as above.         |
-| `HANGAR_DB_HOST`     |    ✓     | Path of the SQLite database. The image defaults to `/app/data/app-data/hangar/hangar.db`.         |
-| `BETTER_AUTH_URL`    |          | The public URL Hangar is reached at, used by the sign-in flow.                                    |
-| `BETTER_AUTH_SECRET` |          | At least 32 characters; signs the sessions. Generate one with `openssl rand -base64 32`.          |
-| `GITHUB_TOKEN`       |          | Raises the GitHub API rate limit for the [GitHub releases widget](widgets.md#github-releases).    |
-| `FINNHUB_API_KEY`    |          | The Finnhub API key the [stock prices widget](widgets.md#stock-prices) needs.                     |
-| `HANGAR_SSH_HOST`    |          | The host the [header's terminal](#terminal-on-the-host) signs in to over SSH.                     |
-| `HANGAR_SSH_USER`    |          | The account it signs in as. The terminal needs both this and `HANGAR_SSH_HOST`.                   |
-| `HANGAR_SSH_PORT`    |          | The SSH port, `22` by default.                                                                    |
-| `PUID` / `PGID`      |          | User and group id (default `1000`), inherited by the stacks' compose environment.                 |
+| Variable               | Required | Description                                                                                       |
+| ---------------------- | :------: | ------------------------------------------------------------------------------------------------- |
+| `HANGAR_STORE_URL`     |    ✓     | Git URL of your store. Cloned into `app-store/` on first install, then fast-forwarded.            |
+| `DOMAIN`               |    ✓     | Base domain of your apps. A widget links to `https://<container>.<DOMAIN>` unless told otherwise. |
+| `HANGAR_DATA_DIR`      |    ✓     | The data directory. The image defaults to `/app/data`; set it to the host path, as above.         |
+| `HANGAR_DB_HOST`       |    ✓     | Path of the SQLite database. The image defaults to `/app/data/app-data/hangar/hangar.db`.         |
+| `BETTER_AUTH_URL`      |          | The public URL Hangar is reached at, used by the sign-in flow.                                    |
+| `BETTER_AUTH_SECRET`   |          | At least 32 characters; signs the sessions. Generate one with `openssl rand -base64 32`.          |
+| `GITHUB_TOKEN`         |          | Raises the GitHub API rate limit for the [GitHub releases widget](widgets.md#github-releases).    |
+| `FINNHUB_API_KEY`      |          | The Finnhub API key the [stock prices widget](widgets.md#stock-prices) needs.                     |
+| `HANGAR_SSH_HOST`      |          | The host the [header's terminal](#terminal-on-the-host) signs in to over SSH.                     |
+| `HANGAR_SSH_USER`      |          | The account it signs in as. The terminal needs both this and `HANGAR_SSH_HOST`.                   |
+| `HANGAR_SSH_PORT`      |          | The SSH port, `22` by default.                                                                    |
+| `PUID` / `PGID`        |          | User and group id (default `1000`), inherited by the stacks' compose environment.                 |
+| `<NAME>_PASSWORD_HASH` |          | The Rust server's: the [password's hash](#a-users-password-hash) of a user of `hangar.yml`.       |
 
 Every variable is validated at startup: a missing or malformed one stops the server with its name
 in the error, rather than surfacing later as a broken page.
@@ -116,6 +117,34 @@ removes the link. The store clone itself is never touched by an install.
 > Until the first account exists, anyone who reaches the sign-up page can create it, and an
 > account can run `docker compose` on your host. Create yours as soon as Hangar is up, and keep
 > it on a trusted network or behind an authenticating proxy.
+
+## A user's password hash
+
+The Rust server signs in the users of `hangar.yml` (see [the store](store.md#users)). A user's password hash can
+stay out of the store, in Hangar's own `.env`, beside its `compose.yml`, not in the store's `.env.global`. Its
+variable is `<NAME>_PASSWORD_HASH`, where `<NAME>` is the user's `name` in upper case, with each character that is
+not an ASCII letter or digit written `_`: `Thomas` gives `THOMAS_PASSWORD_HASH`, `Ana Maria` gives
+`ANA_MARIA_PASSWORD_HASH`. `hangar user hash` prints the hash. Write it single-quoted: compose reads a `$` in a
+`.env` value as a variable, and an unquoted hash would reach Hangar cut to pieces.
+
+```sh
+THOMAS_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
+```
+
+Then pass it to Hangar's container, with `env_file: .env` or a line of its own under `environment:`, and recreate the
+container:
+
+```yaml
+services:
+  hangar:
+    env_file: .env
+    # or
+    environment:
+      - THOMAS_PASSWORD_HASH=${THOMAS_PASSWORD_HASH}
+```
+
+Hangar reads it when it starts. A `passwordHash` in `hangar.yml` wins over it. A hash that is wrong signs nobody in
+until it is fixed, and the server's log names its variable.
 
 ## Terminal on the host
 

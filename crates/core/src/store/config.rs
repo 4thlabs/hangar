@@ -18,7 +18,7 @@ use serde_norway::Value;
 
 pub use backup::Backup;
 pub use cron::{CronError, CronSchedule};
-pub use user::User;
+pub use user::{PasswordHashError, PasswordHashes, User};
 pub use widget::{Column, FollowedCard, ServiceOptions, Widget, WidgetKind};
 
 use super::{Yaml, YamlError};

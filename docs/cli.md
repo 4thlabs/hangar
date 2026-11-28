@@ -167,9 +167,16 @@ A `swarm` verb on one app named directly is given the terminal, as `store` passe
 `deploy` runs one app at a time in the order of `hangar.yml`, `rm` in reverse, both stopping at the first failure, and
 any other verb on every app at once, each run to its end, the first failure reported at the end.
 
-`user hash`, the Rust server's alone, asks a password twice on the terminal, without echo, and prints its hash for
-the `passwordHash` of a user in `hangar.yml` (see [the store](store.md#users)); without a terminal it reads the
-first line of stdin, `printf '%s\n' "$PASSWORD" | hangar user hash`. It needs no variable.
+`user hash`, the Rust server's alone, asks a password twice on the terminal, without echo, and prints its hash, alone,
+for a user of `hangar.yml` (see [the store](store.md#users)); without a terminal it reads the first line of stdin,
+`printf '%s\n' "$PASSWORD" | hangar user hash`. It needs no variable. The hash goes in `passwordHash`, or in
+Hangar's own `.env` as `<NAME>_PASSWORD_HASH`, the user's name in upper case with each character that is not an
+ASCII letter or digit written `_`. In `.env`, write it single-quoted, as compose reads a `$` in a value as a
+variable:
+
+```sh
+THOMAS_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
+```
 
 Where it differs from the Node CLI:
 

@@ -1,10 +1,12 @@
-//! The users of `hangar.yml`, read again at each sign-in and each request, so that a user removed is signed out.
+//! The users of `hangar.yml`, read again at each sign-in and each request, so that a user removed is signed out,
+//! with the hashes of Hangar's environment for those the file gives none.
 
 use std::sync::Arc;
 
-use hangar_core::{Runtime, Store, User};
+use hangar_core::{PasswordHashes, Runtime, Store, User};
 
-/// The users the store's `hangar.yml` lists.
+/// The users the store's `hangar.yml` lists, each one with no `passwordHash` given the hash of their
+/// `<NAME>_PASSWORD_HASH`, when Hangar's environment sets it.
 ///
 /// The file is read at each call: a user added can sign in at once, and one removed, or whose credentials changed,
 /// is refused at their next request, which a signed cookie alone cannot do. Reading a small file costs less than a
@@ -12,26 +14,27 @@ use hangar_core::{Runtime, Store, User};
 ///
 /// The users are read apart from the rest of the file, with [`User::list`]: a mistake among them leaves the store's
 /// other readers, the CLI, compose and the editor, working. The server then signs nobody in, and logs why, until the
-/// file is fixed: it never guesses which users a broken list meant.
+/// file is fixed: it never guesses which users a broken list meant. So too while a hash of the environment that a
+/// user takes is wrong, or two users take the same one: the log names the variable.
 #[derive(Debug)]
 pub(crate) struct Users {
     store: Store<Runtime>,
+    hashes: PasswordHashes,
 }
 
 impl Users {
-    /// The users of `store`'s `hangar.yml`.
-    pub(crate) fn new(store: Store<Runtime>) -> Self {
-        Self { store }
+    /// The users of `store`'s `hangar.yml`, with the hashes of `hashes`, read from the environment at the start.
+    pub(crate) fn new(store: Store<Runtime>, hashes: PasswordHashes) -> Self {
+        Self { store, hashes }
     }
 
-    /// The users listed now; none while the file cannot be read, or its users are wrong.
+    /// The users listed now; none while the file cannot be read, its users are wrong, or a hash of the environment
+    /// that one takes is.
     pub(crate) async fn current(&self) -> Arc<[User]> {
         match self.read().await {
             Ok(users) => Arc::from(users),
             Err(error) => {
-                tracing::error!(
-                    "the users of hangar.yml cannot be read, nobody can sign in: {error}"
-                );
+                tracing::error!("the users cannot be read, nobody can sign in: {error}");
 
                 Arc::from([])
             }
@@ -47,7 +50,7 @@ impl Users {
             .cloned()
     }
 
-    /// The users of the file, none when the store has no `hangar.yml` yet.
+    /// The users of the file with the hashes of the environment, none when the store has no `hangar.yml` yet.
     async fn read(&self) -> Result<Vec<User>, String> {
         let source = self
             .store
@@ -59,21 +62,28 @@ impl Users {
             return Ok(Vec::new());
         }
 
-        User::list(&source).map_err(|error| error.to_string())
+        let users = User::list(&source).map_err(|error| format!("hangar.yml: {error}"))?;
+
+        self.hashes.fill(users).map_err(|error| error.to_string())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use hangar_core::{DataDir, Runtime, Store};
+    use hangar_core::{DataDir, PasswordHash, PasswordHashes, Runtime, Store};
 
     use super::Users;
 
     /// The users of the data directory at `dir`.
     fn users(dir: &tempfile::TempDir) -> Users {
+        with_hashes(dir, PasswordHashes::default())
+    }
+
+    /// The users of the data directory at `dir`, with the hashes of `hashes`.
+    fn with_hashes(dir: &tempfile::TempDir, hashes: PasswordHashes) -> Users {
         let data_dir = DataDir::new(dir.path()).expect("a data directory");
 
-        Users::new(Store::new(String::new(), data_dir, Runtime::new()))
+        Users::new(Store::new(String::new(), data_dir, Runtime::new()), hashes)
     }
 
     /// Writes `source` to the `hangar.yml` of `dir`.
@@ -135,5 +145,49 @@ mod tests {
         );
 
         assert!(users(&dir).find("ana@example.com").await.is_some());
+    }
+
+    #[tokio::test]
+    async fn gives_a_user_without_a_hash_the_one_of_the_environment() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let hash = PasswordHash::new("correct horse").expect("hashed");
+        let users = with_hashes(
+            &dir,
+            PasswordHashes::from_variables([("ANA_PASSWORD_HASH", hash.to_string())]),
+        );
+
+        write(
+            &dir,
+            "categories: []\nusers:\n  - { name: Ana, email: ana@example.com }\n",
+        );
+
+        let ana = users.find("ana@example.com").await.expect("Ana is listed");
+
+        assert!(
+            ana.password_hash
+                .is_some_and(|hash| hash.verify("correct horse"))
+        );
+    }
+
+    #[tokio::test]
+    async fn says_which_variable_signs_nobody_in() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let users = with_hashes(
+            &dir,
+            PasswordHashes::from_variables([("BO_PASSWORD_HASH", "$v=19$m=19456")]),
+        );
+        let hash = PasswordHash::new("correct horse").expect("hashed");
+
+        write(
+            &dir,
+            &format!(
+                "categories: []\nusers:\n  - {{ name: Ana, email: ana@example.com, passwordHash: '{hash}' }}\n  - {{ name: Bo, email: bo@example.com }}\n"
+            ),
+        );
+
+        let error = users.read().await.expect_err("Bo's hash is wrong");
+
+        assert!(error.starts_with("BO_PASSWORD_HASH must be"), "{error}");
+        assert!(users.find("ana@example.com").await.is_none());
     }
 }
