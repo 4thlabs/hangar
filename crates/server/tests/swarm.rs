@@ -23,11 +23,13 @@ use hangar_api::Store as _;
 use hangar_api::Swarm as _;
 use hangar_api::{
     Api, ApiClient, ErrorCode, JoinRole, NodeAction, NodeChange, NodeLabelChanges,
-    NotificationMessage, StackDeployEvent, StackHealth, SwarmInit, SwarmJoin, SwarmView,
+    NotificationEvent, NotificationLevel, NotificationMessage, StackDeployEvent, StackHealth,
+    SwarmInit, SwarmJoin, SwarmView,
 };
 use hangar_core::{Docker, PasswordHash, Runtime};
 use hangar_server::{App, Settings};
-use http::header::{COOKIE, ORIGIN, SET_COOKIE};
+use http::header::{CACHE_CONTROL, COOKIE, ORIGIN, SET_COOKIE};
+use quoll::Call as _;
 use serde_json::{Value, json};
 
 const URL: &str = "https://hangar.example.com";
@@ -40,10 +42,14 @@ const SECRET: &str = "ghp_s3cr3t_value";
 
 /// The fake `docker`: it logs its arguments, one call per line, and the value of `REGISTRY_TOKEN` it was given; prints
 /// the secret, then the same progress line twice and another, as `docker stack deploy` does without a terminal; and fails
-/// with code 1 when its last argument is the one `HANGAR_TEST_FAIL` names.
+/// with code 1 when its last argument is the one `HANGAR_TEST_FAIL` names. It holds the one `HANGAR_TEST_HOLD` names, before
+/// it prints anything, until the file `HANGAR_TEST_RELEASE` exists: its child's wait, not the test's.
 const FAKE_DOCKER: &str = r#"#!/bin/sh
 echo "$*" >> "$HANGAR_TEST_LOG"
 for last in "$@"; do :; done
+if [ "$last" = "${HANGAR_TEST_HOLD:-none}" ]; then
+  while [ ! -e "$HANGAR_TEST_RELEASE" ]; do sleep 0.01; done
+fi
 echo "pulling with $REGISTRY_TOKEN"
 echo "overall progress: 0 out of 1 tasks"
 echo "overall progress: 0 out of 1 tasks"
@@ -191,6 +197,7 @@ struct Fixture {
     dir: tempfile::TempDir,
     data: PathBuf,
     log: PathBuf,
+    release: PathBuf,
 }
 
 impl Fixture {
@@ -250,6 +257,7 @@ impl Fixture {
 
         Self {
             log: dir.path().join("docker.log"),
+            release: dir.path().join("release"),
             dir,
             data,
         }
@@ -264,9 +272,19 @@ impl Fixture {
             .collect()
     }
 
+    /// Lets the app the fake `docker` holds go on.
+    fn release(&self) {
+        fs::write(&self.release, "").expect("written");
+    }
+
     /// Serves the server on port 0, on the daemon of `docker_host`, its `docker` the fake one, failing on `fail`; and
     /// gives the client of the contract, with Ana's session.
     async fn serve(&self, docker_host: &str, fail: &str) -> ApiClient {
+        self.serve_holding(docker_host, fail, "none").await
+    }
+
+    /// [`serve`](Self::serve), the fake `docker` holding `hold` until [`release`](Self::release).
+    async fn serve_holding(&self, docker_host: &str, fail: &str, hold: &str) -> ApiClient {
         let data = self.data.to_str().expect("UTF-8").to_owned();
         let settings = Settings::read(|name| match name {
             "HANGAR_DATA_DIR" => Some(data.clone()),
@@ -283,6 +301,8 @@ impl Fixture {
             ("PATH", format!("{}:{path}", bin.display())),
             ("HANGAR_TEST_LOG", self.log.display().to_string()),
             ("HANGAR_TEST_FAIL", fail.to_owned()),
+            ("HANGAR_TEST_HOLD", hold.to_owned()),
+            ("HANGAR_TEST_RELEASE", self.release.display().to_string()),
         ]);
         let docker = Docker::with_host(docker_host).expect("a client");
         let app = App::with_runtime(&settings, runtime, docker).await;
@@ -319,6 +339,26 @@ impl Fixture {
 /// The code of a problem the server answered.
 fn code(error: &quoll::Error) -> ErrorCode {
     ErrorCode::read(error).unwrap_or_else(|| panic!("a problem of the server's: {error:?}"))
+}
+
+/// Once the notifications that `notifications` follows file one that says `message`.
+async fn notified(
+    notifications: &mut (impl futures::Stream<Item = quoll::Result<NotificationEvent>> + Unpin),
+    message: &NotificationMessage,
+) -> hangar_api::Notification {
+    tokio::time::timeout(PATIENCE, async {
+        while let Some(event) = notifications.next().await {
+            if let NotificationEvent::Filed { notification } = event.expect("an event")
+                && notification.message == *message
+            {
+                return notification;
+            }
+        }
+
+        panic!("the notifications ended before {message:?}");
+    })
+    .await
+    .expect("the notification comes")
 }
 
 /// The events of a deploy, to its end.
@@ -692,5 +732,159 @@ async fn lists_a_stack_s_tasks_and_refuses_the_logs_of_a_service_it_does_not_hav
             stack: "whoami".to_owned(),
             service: "absent".to_owned()
         }
+    );
+}
+
+#[tokio::test]
+async fn goes_on_with_a_deploy_whose_stream_was_dropped_and_holds_its_stack_until_its_end() {
+    let fixture = Fixture::new();
+    let (_daemon, docker_host) = FakeDaemon::serve().await;
+    let api = fixture.serve_holding(&docker_host, "none", "alpha").await;
+    let mut notifications = api
+        .notifications()
+        .events(None, None)
+        .await
+        .expect("the notifications");
+    let mut events = api.swarm().deploy("alpha").await.expect("a deploy");
+
+    assert!(matches!(
+        events.next().await,
+        Some(Ok(StackDeployEvent::Started { .. }))
+    ));
+
+    let busy = api
+        .swarm()
+        .deploy("alpha")
+        .await
+        .expect_err("the first deploy holds alpha");
+    let uninstall = api
+        .store()
+        .uninstall("alpha")
+        .await
+        .expect_err("the deploy holds alpha");
+    let busy_code = ErrorCode::AppBusy {
+        app: "alpha".to_owned(),
+    };
+
+    assert_eq!(code(&busy), busy_code);
+    assert_eq!(code(&uninstall), busy_code);
+
+    // The page left: the deploy goes on, and tells its end all the same.
+    drop(events);
+    fixture.release();
+
+    let deployed = notified(
+        &mut notifications,
+        &NotificationMessage::StackDeployed {
+            stack: "alpha".to_owned(),
+        },
+    )
+    .await;
+
+    assert_eq!(deployed.level, NotificationLevel::Success);
+    assert_eq!(
+        deploy(&api, "alpha").await.last(),
+        Some(&StackDeployEvent::End { error: None }),
+        "the stack is released"
+    );
+    assert!(
+        !api.store()
+            .uninstall("alpha")
+            .await
+            .expect("the stack is released")
+            .installed
+    );
+}
+
+#[tokio::test]
+async fn uninstalls_an_app_whose_stack_could_not_be_removed_and_says_so() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+
+    daemon.on(
+        "GET /services",
+        &json!([{
+            "ID": "s2",
+            "Spec": { "Name": "alpha_web", "Labels": { "com.docker.stack.namespace": "alpha" } },
+        }]),
+    );
+
+    let api = fixture.serve(&docker_host, "alpha").await;
+
+    let uninstalled = api.store().uninstall("alpha").await.expect("uninstalled");
+    let notifications = api.notifications().list().await.expect("the notifications");
+    let calls = fixture.docker_calls();
+
+    assert!(!uninstalled.installed);
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(calls[0].ends_with(" down"), "{calls:?}");
+    assert_eq!(calls[1], "stack rm alpha");
+    assert_eq!(
+        notifications.notifications[0].level,
+        NotificationLevel::Warning
+    );
+    assert_eq!(
+        notifications.notifications[0].message,
+        NotificationMessage::StackLeftover {
+            stack: "alpha".to_owned()
+        }
+    );
+}
+
+#[tokio::test]
+async fn removes_no_stack_on_an_uninstall_on_a_worker_or_outside_a_swarm() {
+    for info in [
+        json!({ "Swarm": { "LocalNodeState": "active", "ControlAvailable": false } }),
+        json!({ "Swarm": { "LocalNodeState": "inactive" } }),
+    ] {
+        let fixture = Fixture::new();
+        let (daemon, docker_host) = FakeDaemon::serve().await;
+
+        daemon.on("GET /info", &info).on(
+            "GET /services",
+            &json!([{
+                "ID": "s2",
+                "Spec": { "Name": "alpha_web", "Labels": { "com.docker.stack.namespace": "alpha" } },
+            }]),
+        );
+
+        let api = fixture.serve(&docker_host, "none").await;
+
+        api.store().uninstall("alpha").await.expect("uninstalled");
+
+        let calls = fixture.docker_calls();
+
+        assert_eq!(calls.len(), 1, "{info}: {calls:?}");
+        assert!(calls[0].ends_with(" down"), "{calls:?}");
+    }
+}
+
+#[tokio::test]
+async fn gives_the_join_commands_never_to_be_stored() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+
+    daemon.on(
+        "GET /swarm",
+        &json!({ "Version": { "Index": 9 }, "Spec": {}, "JoinTokens": { "Worker": "SWMTKN-w", "Manager": "SWMTKN-m" } }),
+    );
+
+    let api = fixture.serve(&docker_host, "none").await;
+
+    let response = api
+        .swarm()
+        .join_commands()
+        .response()
+        .await
+        .expect("an answer");
+
+    assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+
+    let commands = response.into_value().expect("the commands");
+
+    assert!(
+        commands
+            .worker
+            .starts_with("docker swarm join --token SWMTKN-w ")
     );
 }

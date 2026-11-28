@@ -185,11 +185,13 @@ impl AppLocks {
         Ok(self.claimed(Holder::Stack, vec![app.to_owned()]))
     }
 
-    /// Marks a sync of the store running, which no batch runs beside; a backup that holds an app does not hold it up.
+    /// Marks a sync of the store running, which no batch, deploy or removal of a stack runs beside; a backup that holds
+    /// an app does not hold it up.
     ///
     /// # Errors
     ///
-    /// A 409, `store.batch_running`, naming the apps the batches hold.
+    /// A 409, `store.batch_running`, naming the apps the batches hold, or `store.stack_running`, naming those whose
+    /// stack a deploy or a removal holds.
     pub(crate) fn claim_sync(self: &Arc<Self>) -> Result<SyncClaim, ErrorCode> {
         let mut held = self.held();
 
@@ -199,6 +201,14 @@ impl AppLocks {
             tracing::warn!(apps = %apps.join(", "), "a sync of the store was refused: compose batches run");
 
             return Err(ErrorCode::BatchRunning { apps });
+        }
+
+        if !held.stacks.is_empty() {
+            let apps: Vec<String> = held.stacks.iter().cloned().collect();
+
+            tracing::warn!(apps = %apps.join(", "), "a sync of the store was refused: stacks are deployed or removed");
+
+            return Err(ErrorCode::StackRunning { apps });
         }
 
         held.is_syncing = true;
@@ -459,6 +469,17 @@ mod tests {
         );
 
         drop(uninstall);
+
+        let deploy = locks.claim_stack("alpha").expect("released");
+
+        assert_eq!(
+            locks.claim_sync().expect_err("a deploy holds alpha"),
+            ErrorCode::StackRunning {
+                apps: vec!["alpha".to_owned()]
+            }
+        );
+
+        drop(deploy);
 
         let _sync = locks.claim_sync().expect("nothing is held");
 

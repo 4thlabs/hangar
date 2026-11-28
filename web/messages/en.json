@@ -303,6 +303,7 @@
   "common_store_sync_running": "The store is being synced: try again once its sync has ended.",
   "common_store_sync_crashed": "The sync of the store stopped short.",
   "common_store_batch_running": "Compose commands run on {apps}: sync the store once they have ended.",
+  "common_store_stack_running": "The stacks of {apps} are being deployed or removed: sync the store once they are done.",
   "common_config_syntax": "hangar.yml is not valid YAML: {reason}",
   "common_config_invalid": "Invalid hangar.yml: {field}: {reason}",
   "common_config_unreadable": "hangar.yml could not be read.",

@@ -1,8 +1,8 @@
 //! Docker, read through a cache that the daemon's events keep fresh: the containers of the compose projects, which
-//! the projects and each project's detail are made of, the registry digests of the images on the host, and the usage
-//! of the whole host, and the swarm. What the registries served at the last image check tells which apps have an update. A page
-//! follows what changed, once the cache holds it, or once the store installed or uninstalled an app, and reads it
-//! again. The logs and the stats are streams of the daemon's, never kept.
+//! the projects and each project's detail are made of, the registry digests of the images on the host, the usage of
+//! the whole host, and the swarm. What the registries served at the last image check tells which apps have an update.
+//! A page follows what changed, once the cache holds it, or once the store installed or uninstalled an app, and reads
+//! it again. The logs and the stats are streams of the daemon's, never kept.
 
 mod cache;
 mod routes;

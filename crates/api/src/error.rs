@@ -346,6 +346,12 @@ pub enum ErrorCode {
         /// The apps the batches hold, by id.
         apps: Vec<String>,
     },
+    /// A sync of the store, while a deploy or a removal of a stack runs on the files it pulls and links.
+    #[serde(rename = "store.stack_running")]
+    StackRunning {
+        /// The apps whose stack is deployed or removed, by id.
+        apps: Vec<String>,
+    },
     /// An app that another command holds: a batch of compose commands that runs on it, or its install or uninstall.
     #[serde(rename = "compose.app_busy")]
     AppBusy {
@@ -757,6 +763,7 @@ impl ErrorCode {
             | Self::FileAppeared { .. }
             | Self::AppBusy { .. }
             | Self::BatchRunning { .. }
+            | Self::StackRunning { .. }
             | Self::JobEnded { .. }
             | Self::BackupQueued { .. }
             | Self::NodeAlreadyDone { .. }
@@ -901,6 +908,10 @@ impl ErrorCode {
             Self::NoApps => "a compose command needs at least one app".to_owned(),
             Self::BatchRunning { apps } => format!(
                 "compose commands run on {}: sync the store once they have ended",
+                apps.join(", ")
+            ),
+            Self::StackRunning { apps } => format!(
+                "the stacks of {} are deployed or removed: sync the store once they are done",
                 apps.join(", ")
             ),
             Self::AppBusy { app } => {

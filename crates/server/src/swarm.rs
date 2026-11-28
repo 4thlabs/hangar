@@ -16,8 +16,8 @@ use hangar_api::{
     SwarmInit, SwarmJoin,
 };
 use hangar_core::{
-    DataDir, GlobalEnv, JoinRequest, LabelChanges, NodeRefusal, Runtime, Secrets, StackCommand,
-    StackError, Stacks, Store, SwarmError,
+    DataDir, DockerError, GlobalEnv, JoinRequest, LabelChanges, NodeRefusal, Runtime, Secrets,
+    StackCommand, StackError, Stacks, Store, SwarmError,
 };
 use quoll::{Error, Events, Result};
 use regex::Regex;
@@ -403,7 +403,12 @@ impl SwarmState {
 
                 ErrorCode::DaemonRefused { message }
             }
-            SwarmError::Docker(source) => {
+            SwarmError::Docker(
+                source @ (DockerError::NotFound { .. }
+                | DockerError::UnsupportedHost { .. }
+                | DockerError::UnsupportedTls
+                | DockerError::Daemon { .. }),
+            ) => {
                 return Failure::logged(ErrorCode::DockerUnavailable, source);
             }
         };

@@ -306,9 +306,11 @@ builds text for the user alone: what it says to the page is a code and its param
   by their paths in its folder, a URL's credentials taken out, and the values of `.env.global` and of the server's
   environment too, which an interpolation error echoes. The other is the daemon's refusal of a swarm call
   (`swarm.daemon_refused`), an address it cannot choose, a quorum to keep, a rotated token: it is about the operator's
-  own cluster, and in Docker's words alone, so it goes as a param too, a join token and a URL's credentials taken out. A
-  notification is already a key and its params, rendered where it is read. Logs, and the messages the core's errors
-  carry, stay English text.
+  own cluster, and in Docker's words alone, so it goes as a param too, a join token and a URL's credentials taken out.
+  The daemon's text also goes as data, apart from an error: a node's own state as the daemon reports it, in
+  `SwarmView::Error { reason }`, as a container's status, `Up 5 minutes (unhealthy)`, goes as it is. A notification is
+  already a key and its params, rendered where it is read. Logs, and the messages the core's errors carry, stay English
+  text.
 - **Wire.** A problem carries the code as its `type`, `/problems/<code>` relative to the server
   (`/problems/store.unknown_app`), its params as extension members (`"app": "alpha"`), and the code's English message
   as its detail, all written by `From<ErrorCode> for quoll::Error`; a param is named as RFC 9457 names a member, three
