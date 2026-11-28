@@ -1,7 +1,15 @@
 import { EditorView } from "@codemirror/view";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AppFile, AppFileList, DockerChange, FileSource, ProjectDetail, StatsFrame } from "#libs/api";
+import {
+  getAuthSessionQueryKey,
+  type AppFile,
+  type AppFileList,
+  type DockerChange,
+  type FileSource,
+  type ProjectDetail,
+  type StatsFrame,
+} from "#libs/api";
 import {
   getAuthLogoutMockHandler,
   getDockerProjectMockHandler,
@@ -894,6 +902,30 @@ describe("/store/$id/edit, left with unsaved files", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     expect(signedOutAt).toEqual(["/store/alpha/edit"]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("goes to the sign-in, asking nothing again and saying nothing, when the sign-out finds the session expired", async () => {
+    editor();
+    network.use(
+      getAuthLogoutMockHandler(() => {
+        throw problem(401, "no session");
+      }),
+    );
+
+    const router = renderAt("/store/alpha/edit");
+    // A 401 taken for a session lost goes to `/login` by the router, which the editor would ask about again.
+    const lost = vi.spyOn(router.options.context.session, "signedOut");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    await signOutFromMenu();
+    fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Discard and leave" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    expect(lost).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText("Could not sign you out. Try again.")).toBeNull();
+    expect(router.options.context.queryClient.getQueryData(getAuthSessionQueryKey())).toBeUndefined();
   });
 
   it("keeps the draft, and says why, when the sign-out fails", async () => {

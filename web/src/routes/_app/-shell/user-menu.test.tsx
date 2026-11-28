@@ -1,14 +1,12 @@
+import { QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { getAuthSessionQueryKey } from "#libs/api";
 import { getAuthLogoutMockHandler, getAuthOptionsMockHandler } from "#libs/api/mock";
 import { ana, network, problem } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
+afterEach(cleanup);
 
 /** Signs out from the user menu. */
 async function signOut() {
@@ -108,24 +106,23 @@ describe("the user menu", () => {
     expect(await screen.findByRole("link", { name: "Sign in with single sign-on" })).toBeDefined();
   });
 
-  it("forgets everything the user read when the page cannot go to the sign-in once signed out", async () => {
-    const lost = new Error("the navigation was lost");
-
+  it("forgets the session and the pages' reads once signed out, their observers still there", async () => {
     network.use(getAuthLogoutMockHandler());
 
     const router = renderAt("/nowhere?from=menu");
     const { queryClient } = router.options.context;
 
     await screen.findByRole("button", { name: "User menu of Ana Lima" });
-    // A read of the signed-in user's that no page observes; the frame's own are read again as it stays.
-    queryClient.setQueryData(["read", "before"], "the user's");
-    vi.spyOn(router, "navigate").mockRejectedValue(lost);
 
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Observed by no page of the router's: the client cannot tell they belong to a page left.
+    new QueryObserver(queryClient, { queryKey: getAuthSessionQueryKey(), enabled: false }).subscribe(() => {});
+    new QueryObserver(queryClient, { queryKey: ["read", "page"], queryFn: () => "the user's" }).subscribe(() => {});
+    await waitFor(() => expect(queryClient.getQueryData(["read", "page"])).toBe("the user's"));
 
     await signOut();
 
-    await waitFor(() => expect(logged).toHaveBeenCalledWith("Could not go to /login", lost));
-    expect(queryClient.getQueryData(["read", "before"])).toBeUndefined();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    expect(queryClient.getQueryData(getAuthSessionQueryKey())).toBeUndefined();
+    expect(queryClient.getQueryData(["read", "page"])).toBeUndefined();
   });
 });

@@ -11,6 +11,11 @@ declare module "@tanstack/react-query" {
        * the outcome" is the mutation's own `onSettled`.
        */
       invalidates?: readonly QueryKey[];
+      /**
+       * Whether it signs the user out: its 401 says the session was gone already, which is what it asked, so the
+       * client does not take it for a session lost and leaves the caller to go on.
+       */
+      signsOut?: boolean;
     };
   }
 }
@@ -20,7 +25,7 @@ const retries = 3;
 
 /**
  * The page's query client, which calls `onUnauthorized` whenever the server answers a query or a mutation with a 401:
- * the session has expired, or its user is no longer in `hangar.yml`. A mutation that succeeds has the reads its
+ * the session has expired, or its user is no longer in `hangar.yml`; but a sign-out's, `meta.signsOut`. A mutation that succeeds has the reads its
  * `meta.invalidates` names read again, and stays pending until they are.
  */
 export function createQueryClient(onUnauthorized: () => void = () => {}): QueryClient {
@@ -33,7 +38,11 @@ export function createQueryClient(onUnauthorized: () => void = () => {}): QueryC
   return new QueryClient({
     queryCache: new QueryCache({ onError }),
     mutationCache: new MutationCache({
-      onError,
+      onError: (error, _variables, _onMutateResult, mutation) => {
+        if (!mutation.meta?.signsOut) {
+          onError(error);
+        }
+      },
       // Awaited by the mutation, before its own `onSuccess`: a form keyed by its read opens on what was saved.
       onSuccess: async (_data, _variables, _onMutateResult, mutation, { client }) => {
         const stale = mutation.meta?.invalidates ?? [];
