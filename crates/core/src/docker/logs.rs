@@ -128,6 +128,8 @@ impl PendingLine {
 /// Where a followed log is.
 struct Following {
     output: ByteStream,
+    /// What a failed read says it was doing.
+    action: &'static str,
     /// The frames of a container without a TTY; none for one with a TTY, whose bytes come as they are.
     demux: Option<Demux>,
     lines: LogLines,
@@ -154,7 +156,7 @@ impl Following {
                     self.ready.extend(lines.into_iter().map(Ok));
                 }
                 Piece::Failed(error) => {
-                    return self.end(Some(DockerError::daemon(FOLLOWING, error)));
+                    return self.end(Some(DockerError::daemon(self.action, error)));
                 }
             }
         }
@@ -168,9 +170,9 @@ impl Following {
         let unfinished = self.demux.as_ref().and_then(|demux| demux.finish().err());
         let error = match unfinished {
             Some(message) if message.is_from_daemon() => {
-                Some(DockerError::daemon(FOLLOWING, message))
+                Some(DockerError::daemon(self.action, message))
             }
-            cut => error.or_else(|| cut.map(|cut| DockerError::daemon(FOLLOWING, cut))),
+            cut => error.or_else(|| cut.map(|cut| DockerError::daemon(self.action, cut))),
         };
 
         self.has_ended = true;
@@ -202,15 +204,26 @@ impl Docker {
             .logs(&container.id, true, true, true, true, TAIL)
             .await
             .map_err(|error| Self::logs_error(container_id, error))?;
+
+        Ok(Self::follow_lines(output, FOLLOWING))
+    }
+
+    /// The lines of `output`, a log the daemon sends as a container's: in frames, unless its content type says its
+    /// bytes come as they are, from a TTY. A failed read says it was doing `action`.
+    pub(super) fn follow_lines(
+        output: ByteStream,
+        action: &'static str,
+    ) -> impl Stream<Item = Result<String, DockerError>> + Send + 'static {
         let following = Following {
             demux: (!output.has_type(RAW_STREAM)).then(Demux::default),
             output,
+            action,
             lines: LogLines::default(),
             ready: VecDeque::new(),
             has_ended: false,
         };
 
-        Ok(stream::unfold(following, Self::next_line))
+        stream::unfold(following, Self::next_line)
     }
 
     /// The error of a call for the log of `container_id`: not found when the container went away since the list.
@@ -237,7 +250,11 @@ impl Docker {
 
             match following.output.next().await {
                 Some(Ok(chunk)) => following.read(&chunk),
-                Some(Err(error)) => following.end(Some(DockerError::daemon(FOLLOWING, error))),
+                Some(Err(error)) => {
+                    let action = following.action;
+
+                    following.end(Some(DockerError::daemon(action, error)));
+                }
                 None => following.end(None),
             }
         }
@@ -257,6 +274,7 @@ mod tests {
     ) -> Vec<Result<String, String>> {
         let following = Following {
             output: ByteStream::try_new(stream::iter(chunks)),
+            action: FOLLOWING,
             demux,
             lines: LogLines::default(),
             ready: VecDeque::new(),

@@ -1,5 +1,6 @@
 //! Docker, through its Engine API: the containers of each compose project, their logs and stats, the images they run,
-//! what their registries serve now, the usage of the whole host, and the daemon's events.
+//! what their registries serve now, the usage of the whole host, the daemon's events, and the swarm: its nodes, the
+//! tasks of its stacks and the logs of their services.
 //!
 //! [`Docker`] is the client. Each of its reads is fresh, never cached: caching them belongs to the server, which
 //! follows [`Docker::events`] to know when a read went stale.
@@ -30,6 +31,7 @@ mod logs;
 mod overview;
 mod registry;
 mod stats;
+mod swarm;
 
 pub use compose::{
     ComposeContainers, ComposeProjectDetail, ComposeProjectSummary, ComposeService, ProjectStatus,
@@ -41,6 +43,11 @@ pub use images::{ImageDigests, RunningImage};
 pub use overview::{ContainerCounts, DockerOverview, ImageCounts, VolumeCounts};
 pub use registry::RegistryDigests;
 pub use stats::{ContainerMetrics, StatsFrame};
+pub use swarm::{
+    JoinCommands, JoinRequest, JoinRole, LabelChanges, NodeAction, NodeAvailability, NodeRefusal,
+    NodeRole, NodeState, NodeStatus, StackHealth, StackPlacement, StackTask, SwarmCluster,
+    SwarmError, SwarmLocalState, SwarmNode, SwarmStack, SwarmView,
+};
 
 use engine::EngineClient;
 use host::Host;

@@ -1,8 +1,9 @@
 //! The core of Hangar, on no web framework, so that the `hangar` binary and the server both run on it. It holds its
 //! version, the environment both read their variables from, the runtime, which runs `docker`, `docker compose` and
 //! `git`, Docker, the store, with its configuration, its users and the global environment, the hashes of their
-//! passwords, compose, which brings the installed apps up and down, one or a batch, the backups of the apps' data, and
-//! the secrets a command's output may echo, taken out before it is shown.
+//! passwords, compose, which brings the installed apps up and down, one or a batch, the stacks, which deploy and remove
+//! them in the swarm, the backups of the apps' data, and the secrets a command's output may echo, taken out before it
+//! is shown.
 
 #[cfg(unix)]
 mod backups;
@@ -12,6 +13,7 @@ mod environment;
 mod password;
 mod runtime;
 mod secrets;
+mod stack;
 mod store;
 mod version;
 
@@ -25,13 +27,16 @@ pub use docker::{
     ComposeContainer, ComposeContainers, ComposeProjectDetail, ComposeProjectSummary,
     ComposeService, ContainerCounts, ContainerDetails, ContainerMetrics, ContainerState,
     DaemonError, Docker, DockerChange, DockerError, DockerOverview, Health, ImageCounts,
-    ImageDigests, ProjectStatus, PublishedPort, RegistryDigests, RunningImage, StatsFrame,
-    VolumeCounts,
+    ImageDigests, JoinCommands, JoinRequest, JoinRole, LabelChanges, NodeAction, NodeAvailability,
+    NodeRefusal, NodeRole, NodeState, NodeStatus, ProjectStatus, PublishedPort, RegistryDigests,
+    RunningImage, StackHealth, StackPlacement, StackTask, StatsFrame, SwarmCluster, SwarmError,
+    SwarmLocalState, SwarmNode, SwarmStack, SwarmView, VolumeCounts,
 };
 pub use environment::Environment;
 pub use password::{PasswordError, PasswordHash};
 pub use runtime::{Command, CommandRunner, Output, RunError, Runtime};
 pub use secrets::Secrets;
+pub use stack::{StackCommand, StackError, Stacks};
 pub use store::{
     AppFiles, Backup, Category, Column, Config, ConfigError, CronError, CronSchedule, DataDir,
     Dotenv, FollowedCard, GlobalEnv, SavedFile, ServiceOptions, Store, StoreApp, StoreError, User,

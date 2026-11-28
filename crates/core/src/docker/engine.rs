@@ -1,10 +1,17 @@
 //! The contract of the Docker Engine API: the routes Hangar calls, and the fields of their answers it reads.
 
+mod swarm;
+
 use std::collections::HashMap;
 use std::fmt;
 
 use quoll::{ByteStream, JsonLines};
 use serde::{Deserialize, Deserializer};
+
+pub(crate) use swarm::{
+    NodeInfo, NodeSpec, ServiceInfo, ServiceLogs, SwarmInfo, SwarmInit, SwarmInspection, SwarmJoin,
+    TaskInfo,
+};
 
 quoll::api! {
     /// The Docker Engine API, version 1.44, which Docker 25 and later serve: Docker 29 serves no older one.
@@ -39,6 +46,37 @@ quoll::api! {
         GET "/system/df" => disk_usage() -> DiskUsage;
     }
 
+    /// The swarm this daemon belongs to: the cluster-wide calls answer 503 on a node that is not a manager.
+    pub(crate) group Swarm {
+        GET "/swarm" => inspect() -> SwarmInspection;
+        /// Answers the new node's id, which nothing reads.
+        POST "/swarm/init" => init(request: &SwarmInit);
+        POST "/swarm/join" => join(request: &SwarmJoin);
+        /// The whole spec goes back, at the version it was read at.
+        POST "/swarm/update?version={version}&rotateWorkerToken={rotate_worker}&rotateManagerToken={rotate_manager}"
+            => update(version: u64, rotate_worker: bool, rotate_manager: bool, spec: &serde_json::Value);
+    }
+
+    pub(crate) group Nodes {
+        GET "/nodes" => list() -> Vec<NodeInfo>;
+        /// The whole spec goes back, at the version it was read at.
+        POST "/nodes/{id}/update?version={version}" => update(id: &str, version: u64, spec: &NodeSpec);
+        /// Without `force`: the daemon refuses a node that is still ready, or a manager.
+        DELETE "/nodes/{id}" => remove(id: &str);
+    }
+
+    pub(crate) group Services {
+        /// With `status`, each service carries its counts of running and desired tasks.
+        GET "/services?status={status}" => list(status: bool) -> Vec<ServiceInfo>;
+        /// As a container's logs, framed unless the service has a TTY, as the content type says.
+        GET "/services/{id}/logs" => logs(id: &str, query options: &ServiceLogs) -> ByteStream;
+    }
+
+    pub(crate) group Tasks {
+        /// `filters` is written as for the containers.
+        GET "/tasks?filters={filters}" => list(filters: &str) -> Vec<TaskInfo>;
+    }
+
     pub(crate) group Images {
         GET "/images/json" => list() -> Vec<ImageSummary>;
         /// What the registry serves for `reference`, asked by the daemon with its credentials: a call to the registry,
@@ -49,7 +87,7 @@ quoll::api! {
 
 /// A field that Docker may send as `null` where it means empty, as the `Attributes` of an event or the `Labels` of
 /// a container: read as its default, rather than failing the whole value.
-fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+pub(crate) fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Default + Deserialize<'de>,
@@ -211,6 +249,9 @@ pub(crate) struct SystemInfo {
     /// containerd's image store.
     #[serde(deserialize_with = "null_as_default")]
     pub(crate) driver_status: Vec<Vec<String>>,
+    /// This node's place in a swarm.
+    #[serde(deserialize_with = "null_as_default")]
+    pub(crate) swarm: SwarmInfo,
 }
 
 /// What `GET /system/df` says of the disk the images and volumes take.
