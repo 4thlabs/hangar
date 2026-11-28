@@ -48,8 +48,19 @@ export function UserMenu() {
       return;
     }
 
-    await navigate({ to: loginPath, replace: true, ignoreBlocker: true });
-    queryClient.clear();
+    // Signed out now: what the user's pages read goes whether the page reaches `/login` or not.
+    try {
+      await navigate({ to: loginPath, replace: true, ignoreBlocker: true });
+    } catch (error) {
+      // Everything, as the page stayed where it was: its next read is a 401, which leads to `/login`.
+      queryClient.clear();
+
+      throw error;
+    }
+
+    // On `/login`, what it reads stays, its sign-in options maybe still on their way: only what no page observes goes.
+    queryClient.removeQueries({ type: "inactive" });
+    queryClient.getMutationCache().clear();
   }
 
   return (
@@ -97,7 +108,9 @@ export function UserMenu() {
             variant="destructive"
             disabled={logout.isPending}
             closeOnClick={false}
-            onClick={() => void handleSignOut()}
+            onClick={() =>
+              void handleSignOut().catch((error: unknown) => console.error("Could not go to /login", error))
+            }
           >
             {logout.isPending ? <Spinner /> : <LogOutIcon />}
             <span>{logout.isPending ? m.common_shell_signing_out() : m.common_shell_sign_out()}</span>
