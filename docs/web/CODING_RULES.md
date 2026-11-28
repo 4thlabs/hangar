@@ -22,8 +22,7 @@ file says what Hangar adds to it or decides. Where the two differ, this file win
   - core rules: `curly`, `eqeqeq` (`== null` allowed), `no-console` (`warn` and `error` allowed),
     `no-implicit-coercion`, `no-param-reassign` and `prefer-const`.
 
-  `npm run lint` at the root runs it on `src/` and `web/src`, warnings as errors, and `npm run lint:fix` fixes what
-  it can.
+  `npm run lint` at the root runs it on `web/src`, warnings as errors, and `npm run lint:fix` fixes what it can.
 
 - **oxlint**, `web/.oxlintrc.json`, pinned with its `oxlint-tsgolint`. Its type-aware mode runs on typescript-go, the
   compiler of TypeScript 7. It holds its `correctness` category, with the type-aware rules in it (`no-base-to-string`,

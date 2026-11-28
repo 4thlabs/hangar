@@ -29,8 +29,16 @@ const SOCKET_PATH: &str = "/var/run/docker.sock";
 /// What the relay runs: a pull first, so that a failed pull leaves Hangar running as it was, then `--no-deps`, which
 /// recreates Hangar alone, never the other services of its project. The project's arguments come as positional
 /// parameters, so that the shell parses no path and no name.
-const SCRIPT: &str =
-    r#"docker compose "$@" pull "$SERVICE" && docker compose "$@" up -d --no-deps "$SERVICE""#;
+///
+/// Compose runs under `env -i`, with `PATH` and `PWD` alone, as a user runs it by hand from the project's folder: it
+/// reads the project's `.env` as it is now, and nothing else. Compose reads the shell's variables over `.env`, so that
+/// the image's defaults, as `PUID=1000`, would win over the operator's, and a `DOCKER_HOST` of Hangar's would point the
+/// relay at a daemon it may not reach: it uses the socket it mounts. `PWD` is the project's folder, which a `${PWD}` of
+/// the file names. `$SERVICE` is expanded by the shell before `env -i` runs.
+const SCRIPT: &str = concat!(
+    r#"env -i PATH="$PATH" PWD="$PWD" docker compose "$@" pull "$SERVICE" && "#,
+    r#"env -i PATH="$PATH" PWD="$PWD" docker compose "$@" up -d --no-deps "$SERVICE""#,
+);
 
 /// What an update of Hangar pulls and recreates: the compose project and service it runs as.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,7 +152,7 @@ impl Docker {
             image: own.image.clone(),
             entrypoint: Self::relay_entrypoint(&target),
             cmd: Vec::new(),
-            env: Self::relay_env(&own, &target),
+            env: vec![format!("SERVICE={}", target.service)],
             working_dir: target.working_dir.clone(),
             // The image's checks Hangar's server, which the relay does not run: it would only fail, every 30 s.
             healthcheck: CreateHealthcheck {
@@ -251,19 +259,6 @@ impl Docker {
             working_dir,
             config_files: config_files.split(',').map(str::to_owned).collect(),
         })
-    }
-
-    /// The relay's environment: Hangar's own, as it was started, and the service the script recreates. Compose reads the
-    /// shell's variables over the project's `.env`, so that the relay's, the image's defaults alone, would interpolate
-    /// `${PUID:-1000}` as 1000 where Hangar was started with another.
-    fn relay_env(own: &ContainerInspection, target: &SelfUpdateTarget) -> Vec<String> {
-        own.config
-            .env
-            .iter()
-            .filter(|variable| !variable.starts_with("SERVICE="))
-            .cloned()
-            .chain([format!("SERVICE={}", target.service)])
-            .collect()
     }
 
     /// The relay's entrypoint: the script, then the arguments of the project, `-p`, `--project-directory` and each
