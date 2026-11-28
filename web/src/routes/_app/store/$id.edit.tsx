@@ -23,20 +23,30 @@ export const Route = createFileRoute("/_app/store/$id/edit")({
  * `/store/$id/edit`: every file of a store app, its `compose.yml` open first, and the app as Docker runs it, so that a
  * change to its `compose.yml` can be checked against what runs: its services under the file tree, and each one's mark
  * at the end of its line, both from one read and one stream of the stats. A row unfolds its service and shows it in
- * `compose.yml`; a mark unfolds its service in the panel.
+ * `compose.yml`; a mark unfolds its service in the panel and scrolls to it.
  */
 function EditAppPage() {
   const { id } = useParams({ from: "/_app/store/$id/edit" });
+
+  // Keyed: another app's editor starts over, its reads, its stats and the service unfolded included, as the route
+  // stays mounted when only `$id` changes.
+  return <EditApp key={id} id={id} />;
+}
+
+/** The editor of the app `id`, for as long as the page shows it. */
+function EditApp({ id }: { id: string }) {
   // Shown from this mount's reads alone: a sync or an install may have changed the files since a page read them. Not
   // warmed by a loader, for the same reason.
   const opened = useQuery(storeQueries.files(id));
   const compose = useQuery(storeQueries.file(id, composeFileName));
   const isRead = opened.isFetchedAfterMount && compose.isFetchedAfterMount;
   const live = useLiveProject(id);
-  // The service unfolded in the panel, and the last one asked to be shown in `compose.yml`: shared by the panel's rows
-  // and the file's marks.
+  // The service unfolded in the panel, and the last ones asked to be shown in `compose.yml` and in the panel: shared
+  // by the panel's rows and the file's marks. A request is a new object each time, so that the same service asked
+  // twice is shown twice.
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState<{ service: string } | null>(null);
+  const [revealedInFile, setRevealedInFile] = useState<{ service: string } | null>(null);
+  const [revealedInPanel, setRevealedInPanel] = useState<{ service: string } | null>(null);
 
   /** A row unfolds its service and shows it in `compose.yml`, or folds it back. */
   const selectRow = (service: string) => {
@@ -47,7 +57,13 @@ function EditAppPage() {
     }
 
     setExpanded(service);
-    setRevealed({ service });
+    setRevealedInFile({ service });
+  };
+
+  /** A mark unfolds its service in the panel, and scrolls to its row, unfolded already or not. */
+  const selectMark = (service: string) => {
+    setExpanded(service);
+    setRevealedInPanel({ service });
   };
 
   return (
@@ -76,9 +92,9 @@ function EditAppPage() {
           id={id}
           files={opened.data.files}
           initialFile={compose.data}
-          aside={<ServicesPanel live={live} selection={{ expanded, onSelect: selectRow }} />}
+          aside={<ServicesPanel live={live} selection={{ expanded, revealed: revealedInPanel, onSelect: selectRow }} />}
           serviceMarks={serviceMarks(live)}
-          serviceLinks={{ revealed, onMarkSelect: setExpanded }}
+          serviceLinks={{ revealed: revealedInFile, onMarkSelect: selectMark }}
         />
       )}
     </main>

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppFile, AppFileList, DockerChange, FileSource, ProjectDetail, StatsFrame } from "#libs/api";
 import {
   getDockerProjectMockHandler,
@@ -128,17 +128,10 @@ const servicesPanel = async () => within(await screen.findByRole("region", { nam
 /** The text of the open file. */
 const editorText = () => document.querySelector(".cm-content")?.textContent ?? "";
 
-/** jsdom's elements have no `scrollIntoView`: each call is recorded here, on the element it was called on. */
-const scrollIntoView = vi.fn<(options?: ScrollIntoViewOptions) => void>();
-
-beforeEach(() => {
-  scrollIntoView.mockClear();
-  Element.prototype.scrollIntoView = scrollIntoView;
-});
-
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 /** The line of the open file the cursor is on, without its indent. */
@@ -377,7 +370,7 @@ describe("/store/$id/edit", () => {
     expect(await panel.findByText("No containers: the app is not started.")).toBeDefined();
   });
 
-  it("says an app that is not installed runs nothing, by the code of Docker's 404, and marks no service", async () => {
+  it("says the app is not installed, by the code of Docker's 404, and marks each service as not created", async () => {
     editor({
       docker: () => {
         throw notInstalled();
@@ -388,7 +381,7 @@ describe("/store/$id/edit", () => {
 
     const panel = await servicesPanel();
 
-    expect(await panel.findByText("The app is not installed: Docker runs none of its containers.")).toBeDefined();
+    expect(await panel.findByText("The app is not installed.")).toBeDefined();
     expect(panel.queryByRole("button", { name: "Retry" })).toBeNull();
     await waitFor(() => expect(lineOf("alpha:")).toContain("not created"));
   });
@@ -407,7 +400,7 @@ describe("/store/$id/edit", () => {
     expect(await panel.findByText("Could not read the services")).toBeDefined();
     expect(panel.getByText("No route.")).toBeDefined();
     expect(panel.getByRole("button", { name: "Retry" })).toBeDefined();
-    expect(panel.queryByText("The app is not installed: Docker runs none of its containers.")).toBeNull();
+    expect(panel.queryByText("The app is not installed.")).toBeNull();
   });
 
   it("ends each service's line of compose.yml with its mark, live, and says one has no container", async () => {
@@ -543,7 +536,9 @@ describe("/store/$id/edit", () => {
     expect(calls("GET /api/docker/apps/alpha")).toBe(before + 1);
   });
 
-  it("unfolds a service in the panel from its mark, and scrolls to its row", async () => {
+  it("unfolds a service in the panel from its mark, and scrolls to its row each time, unfolded already or not", async () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+
     editor({
       sources: { ...files, "compose.yml": "services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n" },
     });
@@ -558,11 +553,43 @@ describe("/store/$id/edit", () => {
     // A service with no container has nothing to unfold: its mark is no button.
     expect(screen.queryByTitle("Show the db service")).toBeNull();
 
+    /** How many times the page scrolled to web's row. */
+    const webScrolls = () =>
+      scrollIntoView.mock.contexts.filter(row => row instanceof Element && row.contains(web)).length;
+
     fireEvent.click(mark);
 
     expect(web.getAttribute("aria-expanded")).toBe("true");
     expect(panel.getByText("alpha-web-1")).toBeDefined();
-    expect(scrollIntoView.mock.contexts.some(row => row instanceof Element && row.contains(web))).toBe(true);
+    expect(webScrolls()).toBe(1);
+
+    // Scrolled away meanwhile, the row is shown again by a second click on its mark.
+    fireEvent.click(screen.getByTitle("Show the web service"));
+
+    expect(web.getAttribute("aria-expanded")).toBe("true");
+    expect(webScrolls()).toBe(2);
+  });
+
+  it("starts another app's editor over, with no service unfolded or shown from the last one", async () => {
+    editor({
+      sources: {
+        ...files,
+        "compose.yml": "name: alpha\nservices:\n  db:\n    image: postgres\n  web:\n    image: nginx\n",
+      },
+    });
+
+    const router = renderAt("/store/alpha/edit");
+
+    fireEvent.click(await (await servicesPanel()).findByRole("button", { name: /web/ }));
+    await waitFor(() => expect(cursorLine()).toMatch(/^web:/));
+
+    await act(() => router.navigate({ to: "/store/$id/edit", params: { id: "beta" } }));
+
+    const web = await (await servicesPanel()).findByRole("button", { name: /web/ });
+
+    await waitFor(() => expect(editorText()).toContain("name: alpha"));
+    expect(web.getAttribute("aria-expanded")).toBe("false");
+    expect(cursorLine()).toBe("name: alpha");
   });
 
   it("opens compose.yml at a service from its row, from another file, and folds it back", async () => {

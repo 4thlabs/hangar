@@ -1,10 +1,11 @@
-import type { ProjectService, ProjectStatus } from "#libs/api";
+import type { ProjectService } from "#libs/api";
 import { formatBytes, formatPercent } from "#modules/apps/helpers/metric-format.ts";
+import { statusDotClasses } from "#modules/apps/helpers/project-status.ts";
 import type { ContainerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import type { LiveProject } from "#modules/apps/hooks/use-live-project.ts";
 
-/** What a service's line of a compose file ends with: how it runs, and its text. */
-export type ServiceMark = { text: string; status: ProjectStatus };
+/** What a service's line of a compose file ends with: its text, and the classes of its dot, by how it runs. */
+export type ServiceMark = { text: string; dotClassName: string };
 
 /**
  * The mark of each service Docker has containers of, by name: how many of them run, then their CPU and memory once a
@@ -32,16 +33,17 @@ export function serviceMarks({
 /** The mark of `service`: its count alone before the first frame, and for a stopped service. */
 function serviceMark(service: ProjectService, stats: ContainerStats): ServiceMark {
   const count = `${service.runningCount}/${service.containers.length}`;
+  const dotClassName = statusDotClasses[service.status];
   const metrics = service.containers.flatMap(container => stats[container.id] ?? []);
 
   if (metrics.length === 0) {
-    return { text: count, status: service.status };
+    return { text: count, dotClassName };
   }
 
   const cpu = knownSum(metrics.map(metric => metric.cpuPercent));
   const memory = knownSum(metrics.map(metric => metric.memoryUsage));
 
-  return { text: `${count} · ${formatPercent(cpu)} · ${formatBytes(memory)}`, status: service.status };
+  return { text: `${count} · ${formatPercent(cpu)} · ${formatBytes(memory)}`, dotClassName };
 }
 
 /**

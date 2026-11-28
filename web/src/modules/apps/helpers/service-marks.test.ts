@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ContainerMetrics, ProjectContainer, ProjectDetail } from "#libs/api";
 import { noMetrics } from "./metric-format.ts";
+import { statusDotClasses } from "./project-status.ts";
 import { serviceMarks } from "./service-marks.ts";
 
 /** The container `replica` of `service`, its id `letter` 64 times, in `state`. */
@@ -57,13 +58,13 @@ const metrics = (cpuPercent: number | null, memoryUsage: number): ContainerMetri
 });
 
 describe("serviceMarks", () => {
-  it("marks each service by its status and how many of its containers run, before any frame", () => {
+  it("marks each service by the dot of its status and how many of its containers run, before any frame", () => {
     const marks = serviceMarks({ detail, isNotInstalled: false, stats: {} });
 
     expect(marks).toEqual(
       new Map([
-        ["web", { text: "1/2", status: "partial" }],
-        ["db", { text: "0/1", status: "stopped" }],
+        ["web", { text: "1/2", dotClassName: statusDotClasses.partial }],
+        ["db", { text: "0/1", dotClassName: statusDotClasses.stopped }],
       ]),
     );
   });
@@ -72,8 +73,8 @@ describe("serviceMarks", () => {
     const stats = { ["a".repeat(64)]: metrics(12, 1024 * 1024), ["b".repeat(64)]: metrics(null, 512 * 1024) };
     const marks = serviceMarks({ detail, isNotInstalled: false, stats });
 
-    expect(marks?.get("web")).toEqual({ text: "1/2 · 12.0% · 1.5 MiB", status: "partial" });
-    expect(marks?.get("db")).toEqual({ text: "0/1", status: "stopped" });
+    expect(marks?.get("web")).toEqual({ text: "1/2 · 12.0% · 1.5 MiB", dotClassName: statusDotClasses.partial });
+    expect(marks?.get("db")).toEqual({ text: "0/1", dotClassName: statusDotClasses.stopped });
   });
 
   it("writes a CPU no frame measured yet as a dash, not as zero", () => {
