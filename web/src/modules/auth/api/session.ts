@@ -1,6 +1,12 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { hashKey, type QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
-import { getAuthSessionQueryKey, getAuthSessionQueryOptions, isUnauthorized, type SessionUser } from "#libs/api";
+import {
+  getAuthOptionsQueryKey,
+  getAuthSessionQueryKey,
+  getAuthSessionQueryOptions,
+  isUnauthorized,
+  type SessionUser,
+} from "#libs/api";
 
 /** The path of the sign-in page. */
 export const loginPath = "/login";
@@ -54,6 +60,19 @@ export class Session {
       queryKey: getAuthSessionQueryKey(),
       predicate: query => query.state.data === undefined,
     });
+  }
+
+  /**
+   * Forgets everything the signed-in user read and changed, the session first, by a rule rather than by who observes
+   * it: every read but how the server signs in, which the sign-in page shows and is no user's, and every mutation. A
+   * page that reads again meanwhile gets a 401, which leads to `/login`.
+   */
+  forgetUser(): void {
+    const signInOptions = hashKey(getAuthOptionsQueryKey());
+
+    this.#queryClient.removeQueries({ queryKey: getAuthSessionQueryKey() });
+    this.#queryClient.removeQueries({ predicate: query => query.queryHash !== signInOptions });
+    this.#queryClient.getMutationCache().clear();
   }
 
   /** Forgets the session the server refused, and goes to `/login` unless the page is there already. */

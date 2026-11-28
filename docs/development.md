@@ -149,10 +149,11 @@ Leaving the editor while a file is unsaved asks first, naming the files: Stay ke
 It is TanStack Router's `useBlocker`, set only while a file is unsaved, and its `beforeunload` handler makes the browser
 ask before a reload or a closed tab. Signing out asks first, through `mayLeave` (`modules/common/helpers/may-leave.ts`),
 which runs the router's blockers as a navigation to `/login` would: on Stay nothing is sent and the user stays signed in.
-Then the logout runs where the page is, and only once it answered does the page go to `/login`, without asking again.
-There the client drops every read no page observes, and its mutations, but keeps what the sign-in page reads; a page
-that could not go there drops everything. A logout that fails shows a toast that says why, and the page stays as it is,
-its drafts kept. The guard holds one navigation at a time: a new one answers the one held as Stay, and a save that ends
+Then the logout runs where the page is. Once it answered, `Session.forgetUser()` drops what the user read by one rule,
+not by who observes it: the session first, every read but the sign-in's options, and every mutation. Only then does the
+page go to `/login`, without asking again. A logout answered 401 found the session expired, which is signed out too: its
+`meta.signsOut` keeps the client from taking that 401 for a session lost. A logout that fails otherwise shows a toast
+that says why, and the page stays as it is, its drafts kept. The guard holds one navigation at a time: a new one answers the one held as Stay, and a save that ends
 while it asks, leaving nothing unsaved, lets the navigation go. An expired session, a 401, goes to `/login` through the router, so the editor asks then too.
 Under the tree, the app's services as Docker runs them, from `GET /api/docker/apps/<app>` and read again on
 `/api/docker/changes`: each one unfolds into its containers, their state, CPU, memory and logs. An app with no

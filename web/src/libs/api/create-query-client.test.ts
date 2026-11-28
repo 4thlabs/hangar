@@ -1,5 +1,6 @@
 import { MutationObserver, QueryObserver, type QueryKey } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "./api-fetch.ts";
 import { createQueryClient } from "./create-query-client.ts";
 
 /** A client holding a read of each key, all fresh, each observed so that a stale one is read again. */
@@ -84,5 +85,20 @@ describe("createQueryClient", () => {
     ).rejects.toThrow("refused");
 
     expect(readsOf(config)).toBe(1);
+  });
+
+  it("takes a mutation's 401 for a session lost, but not a sign-out's", async () => {
+    const lost = vi.fn();
+    const client = createQueryClient(lost);
+    const unauthorized = async () => Promise.reject(new ApiError(401));
+
+    await expect(new MutationObserver(client, { mutationFn: unauthorized }).mutate()).rejects.toThrow();
+    expect(lost).toHaveBeenCalledTimes(1);
+
+    await expect(
+      new MutationObserver(client, { mutationFn: unauthorized, meta: { signsOut: true } }).mutate(),
+    ).rejects.toThrow();
+
+    expect(lost).toHaveBeenCalledTimes(1);
   });
 });

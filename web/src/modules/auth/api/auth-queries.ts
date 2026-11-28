@@ -24,6 +24,10 @@ export const authMutations = {
           client.setQueryData(getAuthSessionQueryKey(), user),
       },
     }),
-  /** Signs out. The menu then empties the client, once the call is done: nothing read is kept for the next user. */
-  logout: () => getAuthLogoutMutationOptions(),
+  /**
+   * Signs out. Its 401, a session expired already, is signed out too: the client leaves it to the caller rather than
+   * take it for a session lost. Once it answered, the menu has `Session.forgetUser()` drop what the user read, then goes
+   * to `/login`.
+   */
+  logout: () => getAuthLogoutMutationOptions({ mutation: { meta: { signsOut: true } } }),
 };

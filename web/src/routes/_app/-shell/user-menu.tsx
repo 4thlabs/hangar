@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useRouteContext, useRouter } from "@tanstack/react-router";
 import { ChevronDownIcon, LogOutIcon, SettingsIcon } from "lucide-react";
+import { isUnauthorized } from "#libs/api";
 import { authMutations, authQueries } from "#modules/auth/api/auth-queries.ts";
 import { loginPath } from "#modules/auth/api/session.ts";
 import { toastFailure } from "#modules/common/components/toast.ts";
@@ -24,7 +25,7 @@ export function UserMenu() {
   const { data: user } = useQuery(authQueries.session());
   const navigate = useNavigate();
   const router = useRouter();
-  const queryClient = useQueryClient();
+  const { session } = useRouteContext({ from: "__root__" });
   const logout = useMutation(authMutations.logout());
 
   if (!user) {
@@ -34,6 +35,7 @@ export function UserMenu() {
   /**
    * Asks first, as a page that holds unsaved work does, then signs out, then leaves for `/login` without asking again.
    * On Stay nothing is sent, and the user stays signed in; a sign-out that fails says why and leaves the page as it is.
+   * A 401, a session expired already, is signed out too.
    */
   async function handleSignOut() {
     if (!(await mayLeave(router.history, router.buildLocation({ to: loginPath }).publicHref))) {
@@ -43,24 +45,15 @@ export function UserMenu() {
     try {
       await logout.mutateAsync();
     } catch (error) {
-      toastFailure(m.common_shell_sign_out_failed(), error);
+      if (!isUnauthorized(error)) {
+        toastFailure(m.common_shell_sign_out_failed(), error);
 
-      return;
+        return;
+      }
     }
 
-    // Signed out now: what the user's pages read goes whether the page reaches `/login` or not.
-    try {
-      await navigate({ to: loginPath, replace: true, ignoreBlocker: true });
-    } catch (error) {
-      // Everything, as the page stayed where it was: its next read is a 401, which leads to `/login`.
-      queryClient.clear();
-
-      throw error;
-    }
-
-    // On `/login`, what it reads stays, its sign-in options maybe still on their way: only what no page observes goes.
-    queryClient.removeQueries({ type: "inactive" });
-    queryClient.getMutationCache().clear();
+    session.forgetUser();
+    await navigate({ to: loginPath, replace: true, ignoreBlocker: true });
   }
 
   return (
@@ -108,9 +101,7 @@ export function UserMenu() {
             variant="destructive"
             disabled={logout.isPending}
             closeOnClick={false}
-            onClick={() =>
-              void handleSignOut().catch((error: unknown) => console.error("Could not go to /login", error))
-            }
+            onClick={() => void handleSignOut().catch((error: unknown) => console.error("Could not sign out", error))}
           >
             {logout.isPending ? <Spinner /> : <LogOutIcon />}
             <span>{logout.isPending ? m.common_shell_signing_out() : m.common_shell_sign_out()}</span>
