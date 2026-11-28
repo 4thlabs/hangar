@@ -14,7 +14,7 @@ function withLines(lines: readonly string[], events: readonly LogEvent[]): reado
 }
 
 /**
- * The log `url` streams, its last 200 lines then each new one, until the container stops. Read again from its tail by
+ * The log `url` streams, its last 200 lines then each new one, until the container stops or the service is gone. Read again from its tail by
  * `reconnect`, without the lines of the last read; stopped when the component goes.
  */
 export function useLogEvents(url: string) {

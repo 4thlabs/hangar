@@ -15,9 +15,12 @@ const firstLoad = ["index.html", "src/routes/_app/route.tsx?tsr-split=component"
  * The most `firstLoad` may weigh, minified, in kB as Vite prints them: their chunks, the chunks these import, and their
  * CSS, a little above their size, 790.20 kB at #220. A change that brings a page's code into the entry or the frame
  * fails the build, which says by how much. Raised from 790 by #220: the options and fetchers orval writes for the routes
- * of the services stay in `generated.ts`, the module the shell imports, whichever page uses them.
+ * of the services stay in `generated.ts`, the module the shell imports, whichever page uses them. Raised from 795 by
+ * #179, at 801.27 kB: the swarm's eleven routes in `generated.ts`, the classes of `/cluster` in the one stylesheet
+ * Tailwind writes for every page, and the words of the log panel, `common`'s since the swarm's service logs use it too,
+ * in the chunk of the shell's words.
  */
-const firstLoadBudgetKb = 795;
+const firstLoadBudgetKb = 805;
 
 /** The chunk `fileName` and every chunk it imports statically, which the browser loads with it, added to `loaded`. */
 function loadedWith(bundle: Rolldown.OutputBundle, fileName: string, loaded: Set<string>): Set<string> {

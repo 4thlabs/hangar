@@ -8,6 +8,7 @@ import {
   getAuthSessionMockHandler,
   getComposeBatchesMockHandler,
   getDockerProjectsMockHandler,
+  getSwarmViewMockHandler,
   getWidgetsPlacementsMockHandler,
 } from "#libs/api/mock";
 import { ana, coded, network, problem, unauthorized } from "#mock/network.ts";
@@ -63,10 +64,15 @@ describe("the shell", () => {
     expect(screen.getByRole("button", { name: "User menu of Ana Lima" })).toBeDefined();
   });
 
-  it("shows a section not moved to this server yet as a pending page, its section lit", async () => {
+  it("lights the section of the page shown", async () => {
+    network.use(
+      getSwarmViewMockHandler({ state: "inactive" }),
+      sse("*/api/docker/changes", () => {}),
+    );
+
     renderAt("/cluster");
 
-    expect(await screen.findByRole("heading", { name: "Not here yet" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "Cluster" })).toBeDefined();
 
     const current = screen.getAllByRole("link", { current: "page" });
 

@@ -95,7 +95,7 @@ routes/
     cluster/
       index.tsx                     /cluster
     $.tsx                           not-found, in the frame
-    -not-found-page.tsx  -pending-page.tsx
+    -not-found-page.tsx
 ```
 
 A folder per section, always, even for a section with one page, and no layout route inside a section: its pages are

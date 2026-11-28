@@ -50,11 +50,4 @@ export const appsLabels = {
     failed: m.apps_run_status_failed,
     not_run: m.apps_run_status_not_run,
   } satisfies Record<AppRunStatus, () => string>,
-  /** What the badge of each state of a followed log says. */
-  logStatus: {
-    connecting: m.apps_status_connecting,
-    connected: m.apps_status_connected,
-    ended: m.apps_status_ended,
-    error: m.apps_status_error,
-  } satisfies Record<StreamStatus, () => string>,
 };

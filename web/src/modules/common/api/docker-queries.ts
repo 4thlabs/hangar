@@ -28,6 +28,7 @@ export const staleAfterDockerChange: Readonly<Record<DockerChange, readonly Quer
   // The projects, each project's detail under them, and the compose batches, as one starts or ends.
   containers: [getDockerProjectsQueryKey(), getComposeBatchesQueryKey()],
   overview: [getDockerOverviewQueryKey()],
-  // The swarm, and the tasks of its stacks under it.
+  // The swarm, and the tasks of its stacks under it. The join commands are not under it: they carry the tokens, and
+  // sit under a key of their own (cluster-queries.ts), which no change of the swarm reads again.
   swarm: [getSwarmViewQueryKey()],
 };

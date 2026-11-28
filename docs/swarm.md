@@ -120,6 +120,21 @@ its volumes on disk: it goes back to **Non déployée**.
 
 The page reloads every 10 seconds: Docker emits no event when a task starts or stops.
 
+### On the Rust server
+
+The Rust server's page, at `/cluster` too, does the same in English: **Create the cluster**, **Join**, **Tokens**,
+**Promote**, **Demote**, **Drain**, **Reactivate**, **Remove**, **Labels**, **Deploy**, **Update** and **Delete**.
+What it adds:
+
+- A deploy or a removal holds its stack: a second one, an install or an uninstall of the app, or a sync of the store,
+  waits for its end, and is refused until then. A compose command on the app runs beside it.
+- Uninstalling an app removes its stack too, once compose has taken it down, when the server runs on a manager and
+  the swarm runs a stack of it. If Docker refuses, the app is uninstalled all the same, and a notification says the
+  stack is left to remove from a manager.
+- When Docker refuses a change, the page says why in Docker's own words, a join token taken out.
+- The join commands are never stored by the browser or a proxy, and the page reads them again each time the dialog
+  opens.
+
 ## Deploy an app to the swarm
 
 ### The overlay network
