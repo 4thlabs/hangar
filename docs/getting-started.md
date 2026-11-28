@@ -21,20 +21,24 @@ services:
   hangar:
     image: ghcr.io/4thlabs/hangar:latest
     container_name: hangar
+    # The users' password hashes, and any other variable of Hangar's own.
+    env_file: .env
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
       - DOMAIN=${DOMAIN?required}
       - HANGAR_DATA_DIR=${PWD}/.data
       - HANGAR_STORE_URL=${HANGAR_STORE_URL?required}
-      - BETTER_AUTH_URL=${BETTER_AUTH_URL?required}
-      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET?required}
+      - HANGAR_URL=${HANGAR_URL?required}
+      - HANGAR_SECRET=${HANGAR_SECRET?required}
     volumes:
       - ${PWD}/.data:/app/data
       - ${PWD}/.data:${PWD}/.data
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - 3010:3010
+    # Longer than the stop of your largest app: see below.
+    stop_grace_period: 2m
 ```
 
 Add the networks your widgets need to reach their services on, and the labels of your reverse
@@ -53,8 +57,18 @@ Then:
 docker compose up -d
 ```
 
-On start, the entrypoint applies the database migrations, then starts the server on port `3010`.
-A health check polls `/login` every 30 seconds.
+On start, the entrypoint starts the server on port `3010`. A health check polls `/api/health` every 30 seconds.
+
+> [!NOTE]
+> `stop_grace_period` gives Hangar the time to finish what it must not leave halfway when it stops. A backup that runs
+> stops its app's services, and Hangar starts them again before it exits, even when it is stopped meanwhile. Docker's
+> default, 10 seconds, may kill Hangar before, and leave the app down. Give it more than a `docker compose stop` and
+> a `start` of your largest app take.
+
+> [!NOTE]
+> With `env_file: .env`, every variable of Hangar's `.env` reaches its environment, and the `docker compose` and `git`
+> commands it runs inherit them. A command's output that echoes one of their values, as an interpolation error does,
+> shows `***` in its place on the page.
 
 ## Environment variables
 

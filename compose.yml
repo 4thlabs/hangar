@@ -2,14 +2,17 @@ services:
   hangar:
     image: ghcr.io/4thlabs/hangar:latest
     container_name: hangar
+    # The users' `<NAME>_PASSWORD_HASH`, single-quoted, and any other variable of Hangar's own. The stacks Hangar runs
+    # inherit its environment, these among them; a value a command echoes is masked in what the page shows.
+    env_file: .env
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
       - DOMAIN=${DOMAIN?required}
       - HANGAR_DATA_DIR=${PWD}/.data
       - HANGAR_STORE_URL=${HANGAR_STORE_URL?required}
-      - BETTER_AUTH_URL=${BETTER_AUTH_URL?required}
-      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET?required}
+      - HANGAR_URL=${HANGAR_URL?required}
+      - HANGAR_SECRET=${HANGAR_SECRET?required}
       # Host terminal; without a value, a key is left out rather than passed empty, which fails validation
       - HANGAR_SSH_HOST=${HANGAR_SSH_HOST:-host.docker.internal}
       - HANGAR_SSH_USER
@@ -20,6 +23,9 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - 3010:3010
+    # Longer than a compose stop of the largest app, and its start: a backup that runs when Hangar stops starts again
+    # the services it stopped before Hangar exits. Docker's default, 10 s, kills Hangar before, and leaves the app down.
+    stop_grace_period: 2m
     # The machine Docker runs on, HANGAR_SSH_HOST's default
     extra_hosts:
       - host.docker.internal:host-gateway

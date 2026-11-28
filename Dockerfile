@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 
-# The Rust binary `hangar`, for `docker exec -it hangar hangar store up`. Alpine's Rust targets musl, which links it
-# statically: the same binary as the release's, built for the platform of the image. cargo-chef builds the dependencies
-# in a layer of their own, which the registry cache keeps until Cargo.lock or a manifest changes.
+# The Rust binaries: `hangar-server`, the server, and `hangar`, the CLI, for `docker exec -it hangar hangar store up`.
+# Alpine's Rust targets musl, which links them statically: the CLI is the same binary as the release's, built for the
+# platform of the image. cargo-chef builds the dependencies in a layer of their own, which the registry cache keeps
+# until Cargo.lock or a manifest changes.
 FROM rust:1-alpine AS chef
 
 # Package versions are coupled to the Alpine base repository.
@@ -18,82 +19,65 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 RUN cargo chef prepare --recipe-path recipe.json
 
-FROM chef AS cli
+# The server, the CLI, and the contract's OpenAPI document, which `openapi` prints and the page's TypeScript is written
+# from, as `cargo quoll gen` writes it to web/openapi.json.
+FROM chef AS server
 
 COPY --from=planner /src/recipe.json ./
-RUN cargo chef cook --release --locked -p hangar-cli --recipe-path recipe.json
+RUN cargo chef cook --release --locked -p hangar-server -p hangar-cli -p hangar-api --recipe-path recipe.json
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
-# The tag of a release, which the binary prints for `--version`: CI passes it on a `v*` tag alone.
+# The tag of a release, which the binaries print for `--version` and the health route: CI passes it on a `v*` tag alone.
 ARG HANGAR_VERSION=""
-RUN cargo build --release --locked -p hangar-cli \
-    && cp target/release/hangar /usr/local/bin/hangar
+RUN cargo build --release --locked -p hangar-server -p hangar-cli -p hangar-api --bins \
+    && cp target/release/hangar target/release/hangar-server /usr/local/bin/ \
+    && target/release/openapi > openapi.json
 
-FROM node:24-alpine AS builder
+# The page: orval's TypeScript from the document, then Vite's build, as `cargo quoll build` runs them.
+FROM node:24-alpine AS page
 
-WORKDIR /app
+WORKDIR /web
 
-COPY package.json package-lock.json ./
+COPY web/package.json web/package-lock.json ./
 RUN npm ci
 
-# Without the Rust workspace, which the `cli` stage builds: a Rust-only commit leaves the Waku build cached.
-COPY --exclude=crates --exclude=Cargo.toml --exclude=Cargo.lock . .
+COPY web ./
+COPY --from=server /src/openapi.json ./
+# `--no`: the orval of package-lock.json, which `npm ci` installed, never one npx downloads.
+RUN npx --no orval && npm run build
 
-# Waku evaluates server modules during the build, so provide isolated build-time values.
-# The auth secret is a disposable placeholder and is not copied into the runtime image.
-# hadolint ignore=DL3064
-ENV DOMAIN="example.com" \
-    HANGAR_DATA_DIR=/tmp/hangar \
-    HANGAR_DB_HOST=:memory: \
-    HANGAR_STORE_URL=https://example.com/store.git \
-    BETTER_AUTH_URL=http://localhost:3010 \
-    BETTER_AUTH_SECRET=build-only-secret-at-least-32-characters
+FROM alpine:3
 
-RUN npm run build
-
-# The bundler leaves the native deps external (see waku.config.ts) and the job modules are plain
-# TypeScript outside the bundle, so the runner needs real node_modules - production only.
-RUN npm prune --omit=dev
-
-FROM node:24-alpine AS runner
-
+# The Docker CLI and compose for the stacks, git for the store, and the time zones the jobs' crons are read in, `TZ`
+# or /etc/localtime: the server reads them from /usr/share/zoneinfo.
 # Package versions are coupled to the Alpine base repository.
 # hadolint ignore=DL3018
-RUN apk add --no-cache docker-cli docker-cli-compose git
+RUN apk add --no-cache docker-cli docker-cli-compose git tzdata
 
 WORKDIR /app
 
-# HANGAR_STORE_URL has no default on purpose: the store carries both the stacks
-# and their categories, so it is the operator's own repository. Supply it at run
-# time or the app refuses to start.
-ENV NODE_ENV=production \
-    HOST=0.0.0.0 \
-    PORT=3010 \
-    PUID=1000 \
+# HANGAR_STORE_URL, DOMAIN, HANGAR_URL and HANGAR_SECRET have no default on purpose: the store carries the stacks and
+# their categories, so it is the operator's own repository, and the rest are the operator's own too. Supply them at run
+# time or the server refuses to start. It listens on 0.0.0.0:3010 unless HOST and PORT say otherwise. HOME is in the
+# data volume, so that git's global config, which the entrypoint writes, outlives the container.
+ENV PUID=1000 \
     PGID=1000 \
     HOME=/app/data \
-    HANGAR_DATA_DIR=/app/data
+    HANGAR_DATA_DIR=/app/data \
+    HANGAR_PAGE_DIR=/app/web
 
-ENV HANGAR_DB_HOST=${HANGAR_DATA_DIR}/app-data/hangar/hangar.db
-
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
-
-# `manualJobResolution` makes the worker import `sidequest.jobs.js` at run time, which pulls the job
-# classes straight from `src/` through the `#libs/*` map in package.json. All three must ship.
-COPY package.json sidequest.jobs.js ./
-COPY src ./src
+COPY --from=server /usr/local/bin/hangar /usr/local/bin/hangar-server /usr/local/bin/
+COPY --from=page /web/dist ./web
 COPY --chmod=755 docker-entrypoint.sh /
-COPY --from=cli /usr/local/bin/hangar /usr/local/bin/hangar
 
 VOLUME ["/app/data"]
 
 EXPOSE 3010
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["wget", "--quiet", "--spider", "http://127.0.0.1:3010/login"]
+    CMD ["wget", "--quiet", "--spider", "http://127.0.0.1:3010/api/health"]
 
-# Runs as root; PUID:PGID are passed through to the stacks - see the entrypoint.
+# Runs as root; PUID:PGID are passed through to the stacks, which inherit the server's environment.
 ENTRYPOINT ["/docker-entrypoint.sh"]
