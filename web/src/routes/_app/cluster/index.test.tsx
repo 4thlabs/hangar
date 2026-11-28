@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
   DockerChange,
@@ -19,6 +20,7 @@ import {
   getSwarmInitMockHandler,
   getSwarmJoinCommandsMockHandler,
   getSwarmJoinMockHandler,
+  getSwarmRemoveMockHandler,
   getSwarmTasksMockHandler,
   getSwarmViewMockHandler,
 } from "#libs/api/mock";
@@ -298,7 +300,7 @@ describe("/cluster", () => {
       }),
     );
 
-    renderAt("/cluster");
+    const { queryClient } = renderAt("/cluster").options.context;
 
     fireEvent.click(await screen.findByRole("button", { name: "Tokens" }));
     expect(calls("GET /api/docker/swarm/join-commands")).toBe(0);
@@ -314,6 +316,8 @@ describe("/cluster", () => {
 
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Dropped from the cache as the dialog closed: the tokens are kept nowhere.
+    await waitFor(() => expect(queryClient.getQueryData(["swarm-join-commands"])).toBeUndefined());
     fireEvent.click(screen.getByRole("button", { name: "Tokens" }));
     fireEvent.click(await screen.findByRole("button", { name: "Show the commands" }));
 
@@ -407,5 +411,126 @@ describe("/cluster", () => {
     expect(await screen.findByText("task: non-zero exit (1)")).toBeDefined();
     expect(screen.getByRole("button", { name: "View the logs of whoami" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+  });
+
+  it("deletes a stack once asked to confirm, then closes its sheet", async () => {
+    const calls = countCalls();
+
+    clusterPage();
+    network.use(getSwarmTasksMockHandler([]), getSwarmRemoveMockHandler());
+    renderAt("/cluster");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open miniflux" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByText("Delete miniflux from the swarm?")).toBeDefined();
+    expect(calls("DELETE /api/docker/swarm/stacks/miniflux")).toBe(0);
+
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByText("miniflux was removed from the swarm.")).toBeDefined();
+    expect(calls("DELETE /api/docker/swarm/stacks/miniflux")).toBe(1);
+    await waitFor(() =>
+      expect(screen.queryByText("The stack's tasks on each node, with the past attempts.")).toBeNull(),
+    );
+  });
+
+  it("stops reading a deploy whose sheet is closed, the deploy going on on the server", async () => {
+    let isCancelled = false;
+
+    clusterPage();
+    network.use(
+      http.post("*/api/docker/swarm/stacks/:stack/deploy", () => {
+        const body = new ReadableStream<Uint8Array>({
+          start: controller => {
+            controller.enqueue(new TextEncoder().encode(events([{ kind: "line", line: "Creating service" }])));
+          },
+          cancel: () => {
+            isCancelled = true;
+          },
+        });
+
+        return new HttpResponse(body, { headers: { "Content-Type": "text/event-stream" } });
+      }),
+    );
+
+    renderAt("/cluster");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open glance" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy" }));
+    await screen.findByText("Creating service");
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    await waitFor(() => expect(isCancelled).toBe(true));
+  });
+
+  it("says why the server refused a deploy before its output, then reads the swarm again", async () => {
+    const calls = countCalls();
+
+    clusterPage();
+    network.use(
+      getSwarmDeployMockHandler(() => {
+        throw coded(409, {
+          code: "compose.app_busy",
+          params: { app: "glance" },
+          message: "another command holds glance",
+        });
+      }),
+    );
+
+    renderAt("/cluster");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open glance" }));
+
+    const reads = calls("GET /api/docker/swarm");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy" }));
+
+    expect(await screen.findByText("Another command runs on glance: try again once it has ended.")).toBeDefined();
+    await waitFor(() => expect(calls("GET /api/docker/swarm")).toBeGreaterThan(reads));
+  });
+
+  it("says when a deploy's output was cut short before its end, then reads the swarm again", async () => {
+    const calls = countCalls();
+
+    clusterPage();
+    network.use(getSwarmDeployMockHandler(events<StackDeployEvent>([{ kind: "line", line: "Creating service" }])));
+    renderAt("/cluster");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open glance" }));
+
+    const reads = calls("GET /api/docker/swarm");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy" }));
+
+    expect(await screen.findByText("The output was cut short: the deployment goes on on the server.")).toBeDefined();
+    await waitFor(() => expect(calls("GET /api/docker/swarm")).toBeGreaterThan(reads + 1));
+  });
+
+  it("locks both setup forms while one of them runs", async () => {
+    let release = () => {};
+
+    const released = new Promise<void>(resolve => {
+      release = resolve;
+    });
+
+    clusterPage({ state: "inactive" });
+    network.use(
+      getSwarmInitMockHandler(async () => {
+        await released;
+      }),
+    );
+
+    renderAt("/cluster");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Create the cluster" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Join" }).hasAttribute("disabled")).toBe(true));
+
+    release();
+
+    expect(await screen.findByText("The cluster is created: this node is its first manager.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Join" }).hasAttribute("disabled")).toBe(false);
   });
 });

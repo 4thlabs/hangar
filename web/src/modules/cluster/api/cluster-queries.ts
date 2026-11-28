@@ -53,5 +53,5 @@ export const clusterMutations = {
   rotateToken: () => getSwarmRotateTokenMutationOptions({ mutation: { meta: { invalidates: [joinCommandsKey] } } }),
 };
 
-/** What a stack's deploy makes stale, as it starts and as it ends. */
+/** What a stack's deploy makes stale: read again as its stream opens, as it ends, and as it fails. */
 export const staleAfterDeploy: readonly QueryKey[] = staleAfterSwarmChange;

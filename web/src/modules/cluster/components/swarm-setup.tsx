@@ -50,10 +50,11 @@ const initFields: FieldsByCode<"advertise"> = {
   "swarm.invalid_address": () => "advertise",
 };
 
-/** Makes this node the first manager of a new swarm. */
-function InitCard() {
-  const init = useMutation(clusterMutations.init());
+/** A form of the setup: its mutation, and whether either form's runs, which locks both. */
+type SetupCardProps<Mutation> = { mutation: Mutation; isBusy: boolean };
 
+/** Makes this node the first manager of a new swarm. */
+function InitCard({ mutation: init, isBusy }: SetupCardProps<ReturnType<typeof useInit>>) {
   const form = useForm({
     defaultValues: { advertise: "" },
     onSubmit: async ({ value, formApi }) => {
@@ -79,7 +80,7 @@ function InitCard() {
             void submitAfterRefusal(form);
           }}
         >
-          <FieldGroup inert={init.isPending}>
+          <FieldGroup inert={isBusy}>
             <form.Field name="advertise">
               {field => (
                 <SetupField
@@ -100,6 +101,7 @@ function InitCard() {
               type="submit"
               className="self-start"
               pending={init.isPending}
+              disabled={isBusy}
               pendingLabel={m.cluster_setup_creating()}
               icon={<NetworkIcon data-icon="inline-start" />}
             >
@@ -116,9 +118,7 @@ function InitCard() {
 type JoinField = "manager" | "token" | "advertise";
 
 /** Joins an existing swarm with a token from one of its managers. */
-function JoinCard() {
-  const join = useMutation(clusterMutations.join());
-
+function JoinCard({ mutation: join, isBusy }: SetupCardProps<ReturnType<typeof useJoin>>) {
   const form = useForm({
     defaultValues: { manager: "", token: "", advertise: "" },
     onSubmit: async ({ value, formApi }) => {
@@ -163,7 +163,7 @@ function JoinCard() {
             void submitAfterRefusal(form);
           }}
         >
-          <FieldGroup inert={join.isPending}>
+          <FieldGroup inert={isBusy}>
             <form.Field name="manager" validators={required(m.cluster_setup_manager_required())}>
               {field => (
                 <SetupField
@@ -209,6 +209,7 @@ function JoinCard() {
               type="submit"
               className="self-start"
               pending={join.isPending}
+              disabled={isBusy}
               pendingLabel={m.cluster_setup_connecting()}
               icon={<LogInIcon data-icon="inline-start" />}
             >
@@ -221,12 +222,26 @@ function JoinCard() {
   );
 }
 
-/** Creating a swarm, or joining one: what `/cluster` offers a node that is in none. */
+/** The creation of a swarm. */
+function useInit() {
+  return useMutation(clusterMutations.init());
+}
+
+/** The join of a swarm. */
+function useJoin() {
+  return useMutation(clusterMutations.join());
+}
+
+/** Creating a swarm, or joining one: what `/cluster` offers a node that is in none, one at a time. */
 export function SwarmSetup() {
+  const init = useInit();
+  const join = useJoin();
+  const isBusy = init.isPending || join.isPending;
+
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-      <InitCard />
-      <JoinCard />
+      <InitCard mutation={init} isBusy={isBusy} />
+      <JoinCard mutation={join} isBusy={isBusy} />
     </div>
   );
 }

@@ -589,7 +589,7 @@ export const appsLabels = {
 ```
 
 - **Ids**: `<module>_<group>_<message>`, `snake_case`, three parts, the module whose pages show it first:
-  `apps_logs_reconnect`, `common_shell_home_link`. A part may take several words (`apps_totals_running_containers`);
+  `apps_logs_button`, `common_shell_home_link`. A part may take several words (`apps_totals_running_containers`);
   no group nests in another; a message with no group gets one (`common_actions_retry`). The shell's are `common_`, a
   page's its section's module's.
 - **Calls**: `m.<id>()` where the words are shown. No alias of a group (`const words = …`), no call at a module's top
