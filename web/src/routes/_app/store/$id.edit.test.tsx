@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppFile, AppFileList, DockerChange, FileSource, ProjectDetail, StatsFrame } from "#libs/api";
 import {
   getDockerProjectMockHandler,
@@ -128,10 +128,21 @@ const servicesPanel = async () => within(await screen.findByRole("region", { nam
 /** The text of the open file. */
 const editorText = () => document.querySelector(".cm-content")?.textContent ?? "";
 
+/** jsdom's elements have no `scrollIntoView`: each call is recorded here, on the element it was called on. */
+const scrollIntoView = vi.fn<(options?: ScrollIntoViewOptions) => void>();
+
+beforeEach(() => {
+  scrollIntoView.mockClear();
+  Element.prototype.scrollIntoView = scrollIntoView;
+});
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
+
+/** The line of the open file the cursor is on, without its indent. */
+const cursorLine = () => document.querySelector(".cm-activeLine")?.textContent?.trim() ?? "";
 
 describe("/store/$id/edit", () => {
   it("opens the app on its compose file, and another file from the tree", async () => {
@@ -530,5 +541,55 @@ describe("/store/$id/edit", () => {
 
     expect(await panel.findByText("web")).toBeDefined();
     expect(calls("GET /api/docker/apps/alpha")).toBe(before + 1);
+  });
+
+  it("unfolds a service in the panel from its mark, and scrolls to its row", async () => {
+    editor({
+      sources: { ...files, "compose.yml": "services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n" },
+    });
+
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+    const web = await panel.findByRole("button", { name: /web/ });
+    const mark = await screen.findByTitle("Show the web service");
+
+    expect(web.getAttribute("aria-expanded")).toBe("false");
+    // A service with no container has nothing to unfold: its mark is no button.
+    expect(screen.queryByTitle("Show the db service")).toBeNull();
+
+    fireEvent.click(mark);
+
+    expect(web.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.getByText("alpha-web-1")).toBeDefined();
+    expect(scrollIntoView.mock.contexts.some(row => row instanceof Element && row.contains(web))).toBe(true);
+  });
+
+  it("opens compose.yml at a service from its row, from another file, and folds it back", async () => {
+    editor({
+      sources: {
+        ...files,
+        "compose.yml": "name: alpha\nservices:\n  db:\n    image: postgres\n  web:\n    image: nginx\n",
+      },
+    });
+
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+    const web = await panel.findByRole("button", { name: /web/ });
+
+    fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+
+    fireEvent.click(web);
+
+    await waitFor(() => expect(cursorLine()).toMatch(/^web:/));
+    expect(screen.getByText("compose.yml", { selector: "p" })).toBeDefined();
+    expect(web.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(web);
+
+    expect(web.getAttribute("aria-expanded")).toBe("false");
+    expect(panel.queryByText("alpha-web-1")).toBeNull();
   });
 });

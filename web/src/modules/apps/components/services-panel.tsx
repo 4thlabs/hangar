@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef } from "react";
 import type { ProjectService } from "#libs/api";
 import { ContainerStatus } from "#modules/apps/components/container-status.tsx";
 import { LogsSheet } from "#modules/apps/components/logs-sheet.tsx";
@@ -15,14 +15,24 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/commo
 import { Button } from "#modules/common/ui/button.tsx";
 import { m } from "#paraglide/messages.js";
 
+/** Which service of the panel is unfolded, held by the page, and what a click on a service's row does. */
+export type ServiceSelection = {
+  /** The service unfolded, if any: the panel scrolls to it as it unfolds */
+  expanded: string | null;
+  onSelect: (service: string) => void;
+};
+
+type ServicesPanelProps = { live: LiveProject; selection: ServiceSelection };
+
 /**
  * An app's services as Docker runs them, each unfolding into its containers with their usage and their logs, for a
- * page that shows them beside something else, as the editor beside the app's files.
+ * page that shows them beside something else, as the editor beside the app's files. The page holds which one is
+ * unfolded, so that another of its pieces may unfold one too.
  *
  * A failed read shows why alone, never the services read before it (`live.detail`); an app that is not installed,
  * `docker.unknown_project`, runs nothing and says so.
  */
-export function ServicesPanel({ live }: { live: LiveProject }) {
+export function ServicesPanel({ live, selection }: ServicesPanelProps) {
   const { query, detail, isNotInstalled } = live;
 
   return (
@@ -48,7 +58,20 @@ export function ServicesPanel({ live }: { live: LiveProject }) {
           </Alert>
         )}
         {detail?.services.length === 0 && <Note>{m.apps_services_absent()}</Note>}
-        {detail && detail.services.length > 0 && <ServiceList live={live} services={detail.services} />}
+        {detail && detail.services.length > 0 && (
+          <ul className="flex flex-col">
+            {detail.services.map(service => (
+              <ServiceRow
+                key={service.name}
+                project={live.project}
+                service={service}
+                stats={live.stats}
+                isExpanded={service.name === selection.expanded}
+                onSelect={() => selection.onSelect(service.name)}
+              />
+            ))}
+          </ul>
+        )}
         {!query.error && !detail && <Note>{m.apps_services_reading()}</Note>}
       </RenderRegion>
     </section>
@@ -60,46 +83,34 @@ function Note({ children }: { children: string }) {
   return <p className="px-2 pb-1 text-sm text-muted-foreground">{children}</p>;
 }
 
-/** The services, one of them unfolded at most. */
-function ServiceList({ live, services }: { live: LiveProject; services: readonly ProjectService[] }) {
-  const [expanded, setExpanded] = useState<string | null>(null);
-
-  return (
-    <ul className="flex flex-col">
-      {services.map(service => (
-        <ServiceRow
-          key={service.name}
-          project={live.project}
-          service={service}
-          stats={live.stats}
-          isExpanded={service.name === expanded}
-          onToggle={() => setExpanded(service.name === expanded ? null : service.name)}
-        />
-      ))}
-    </ul>
-  );
-}
-
 type ServiceRowProps = {
   project: string;
   service: ProjectService;
   stats: ContainerStats;
   isExpanded: boolean;
-  onToggle: () => void;
+  onSelect: () => void;
 };
 
-/** A service: how it runs and how many of its containers run, unfolding into them. */
-function ServiceRow({ project, service, stats, isExpanded, onToggle }: ServiceRowProps) {
+/** A service: how it runs and how many of its containers run, unfolding into them, and shown as it unfolds. */
+function ServiceRow({ project, service, stats, isExpanded, onSelect }: ServiceRowProps) {
+  const row = useRef<HTMLLIElement>(null);
   const Chevron = isExpanded ? ChevronDownIcon : ChevronRightIcon;
 
+  // Unfolded from elsewhere, as a mark of the compose file, it may sit out of sight.
+  useEffect(() => {
+    if (isExpanded) {
+      row.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [isExpanded]);
+
   return (
-    <li>
+    <li ref={row}>
       <button
         type="button"
         aria-expanded={isExpanded}
         title={appsLabels.status[service.status]()}
         className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left font-mono text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&_svg]:size-3.5 [&_svg]:shrink-0"
-        onClick={onToggle}
+        onClick={onSelect}
       >
         <Chevron />
         <span className={cn("size-2 shrink-0 rounded-full", statusDotClasses[service.status])} aria-hidden />
