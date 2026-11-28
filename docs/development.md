@@ -148,8 +148,9 @@ hidden file, symlink, binary, or file over 1 MiB, the most a save writes too; a 
 Leaving the editor while a file is unsaved asks first, naming the files: Stay keeps the drafts, Discard and leave goes.
 It is TanStack Router's `useBlocker`, set only while a file is unsaved, and its `beforeunload` handler makes the browser
 ask before a reload or a closed tab. Signing out goes to `/login` first, so the editor asks too, and Stay keeps the user
-signed in. The logout runs once the page is there; if it fails, the page goes back to where the user was and a toast
-says why.
+signed in. The logout runs once the page is there; if it fails, a toast says why and the page goes back to where the
+user was, unless it has left `/login` since. A navigation anywhere else gives the sign-out up. The logout and the
+sign-in share a mutation scope, so a sign-in sent while a logout runs waits for its answer, which clears the cookie.
 Under the tree, the app's services as Docker runs them, from `GET /api/docker/apps/<app>` and read again on
 `/api/docker/changes`: each one unfolds into its containers, their state, CPU, memory and logs. An app with no
 container says it is not started; one that is not installed, the 404 `docker.unknown_project`, says so; any other failure

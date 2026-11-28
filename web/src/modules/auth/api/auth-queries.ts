@@ -14,12 +14,22 @@ export const authQueries = {
   options: () => getAuthOptionsQueryOptions(),
 };
 
+/**
+ * The scope of the sign-in and the sign-out, which run one after the other: a sign-out's answer clears the session
+ * cookie, so a sign-in sent before it answered would be undone by it.
+ */
+const sessionScope = { id: "auth.session" };
+
 /** Signing in and out. */
 export const authMutations = {
-  /** Signs in by password: the answer is the signed-in user, the session the frame then requires. */
+  /**
+   * Signs in by password: the answer is the signed-in user, the session the frame then requires. Sent once a sign-out
+   * under way has answered, pending until then.
+   */
   login: () =>
     getAuthLoginMutationOptions({
       mutation: {
+        scope: sessionScope,
         onSuccess: (user, _variables, _onMutateResult, { client }) =>
           client.setQueryData(getAuthSessionQueryKey(), user),
       },
@@ -28,5 +38,5 @@ export const authMutations = {
    * Signs out. The menu calls it once the page is on its way to `/login`, the client emptied first: nothing read is kept
    * for the next user.
    */
-  logout: () => getAuthLogoutMutationOptions(),
+  logout: () => getAuthLogoutMutationOptions({ mutation: { scope: sessionScope } }),
 };

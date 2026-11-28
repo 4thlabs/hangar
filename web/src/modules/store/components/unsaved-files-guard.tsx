@@ -16,6 +16,7 @@ export function UnsavedFilesGuard({ paths }: { paths: ReadonlySet<string> }) {
     withResolver: true,
   });
 
+  // An alert dialog: a click outside it does nothing, so the navigation stays blocked, as on Stay. Escape is Stay.
   return (
     <ConfirmDialog
       open={blocker.status === "blocked"}

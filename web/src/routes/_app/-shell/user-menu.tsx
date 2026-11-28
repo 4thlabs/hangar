@@ -62,7 +62,8 @@ export function UserMenu() {
 
   /**
    * Signs out, the page on its way to `/login`: the signed-in user's reads are dropped before it shows. A sign-out that
-   * fails leaves the user signed in, so the page goes back to `left`, the page they left, and says why.
+   * fails leaves the user signed in, so it says why, and the page goes back to `left`, the page they left, unless it has
+   * left `/login` meanwhile.
    */
   async function signOut(left: string) {
     queryClient.clear();
@@ -71,7 +72,10 @@ export function UserMenu() {
       await logout.mutateAsync();
     } catch (error) {
       toastFailure(m.common_shell_sign_out_failed(), error);
-      void router.navigate({ href: left, replace: true });
+
+      if (router.state.location.pathname === loginPath) {
+        void router.navigate({ href: left, replace: true });
+      }
     }
   }
 

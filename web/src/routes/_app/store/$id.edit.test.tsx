@@ -644,6 +644,34 @@ describe("/store/$id/edit", () => {
   });
 });
 
+/** Signs out from the user menu. */
+async function signOutFromMenu() {
+  fireEvent.click(screen.getByRole("button", { name: "User menu of Ana Lima" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+}
+
+/**
+ * Alpha's editor, a draft typed, a sign-out kept on Stay, then the editor left for `/nowhere` on Discard and leave:
+ * the router, on `/nowhere`, the user menu still mounted.
+ */
+async function keptOnStayThenLeftElsewhere() {
+  const router = renderAt("/store/alpha/edit");
+
+  await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+  typeInEditor("# draft\n");
+  await signOutFromMenu();
+  fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Stay" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  act(() => void router.navigate({ href: "/nowhere" }));
+  fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Discard and leave" }));
+
+  await waitFor(() => expect(router.state.location.pathname).toBe("/nowhere"));
+  expect(await screen.findByRole("button", { name: "User menu of Ana Lima" })).toBeDefined();
+
+  return router;
+}
+
 describe("/store/$id/edit, left with unsaved files", () => {
   it("asks before another app's editor, naming the file, and keeps its draft on Stay", async () => {
     editor();
@@ -668,6 +696,21 @@ describe("/store/$id/edit, left with unsaved files", () => {
     expect(within(dialog).getByText("Your changes to compose.yml are not saved. Leaving drops them.")).toBeDefined();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(router.state.location.pathname).toBe("/store/alpha/edit");
+    expect(editorText()).toContain("# draft");
+  });
+
+  it("stays on Escape, as on Stay", async () => {
+    editor();
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    act(() => void router.navigate({ href: "/nowhere" }));
+    fireEvent.keyDown(await leaveDialog(), { key: "Escape" });
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(router.state.location.pathname).toBe("/store/alpha/edit");
@@ -782,14 +825,9 @@ describe("/store/$id/edit, left with unsaved files", () => {
 
     const router = renderAt("/store/alpha/edit");
 
-    const signOut = async () => {
-      fireEvent.click(screen.getByRole("button", { name: "User menu of Ana Lima" }));
-      fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-    };
-
     await waitFor(() => expect(editorText()).toContain("alpha: {}"));
     typeInEditor("# draft\n");
-    await signOut();
+    await signOutFromMenu();
 
     fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Stay" }));
 
@@ -798,11 +836,45 @@ describe("/store/$id/edit, left with unsaved files", () => {
     expect(editorText()).toContain("# draft");
     expect(calls("POST /api/auth/logout")).toBe(0);
 
-    await signOut();
+    await signOutFromMenu();
     fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Discard and leave" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     await waitFor(() => expect(calls("POST /api/auth/logout")).toBe(1));
+  });
+
+  it("gives a sign-out kept on Stay up when the page leaves the editor elsewhere, and signs out once when asked again", async () => {
+    const calls = countCalls();
+
+    editor();
+    network.use(getAuthLogoutMockHandler());
+
+    const router = await keptOnStayThenLeftElsewhere();
+
+    expect(calls("POST /api/auth/logout")).toBe(0);
+
+    // From there, a sign-out asks nothing, and signs out once.
+    await signOutFromMenu();
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    // Every sign-out sent has answered, a second one queued behind the first included.
+    await waitFor(() => expect(router.options.context.queryClient.isMutating()).toBe(0));
+    expect(calls("POST /api/auth/logout")).toBe(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("does not sign out on a later visit to the sign-in, once the sign-out kept on Stay was given up", async () => {
+    const calls = countCalls();
+
+    editor();
+    network.use(getAuthLogoutMockHandler());
+
+    const router = await keptOnStayThenLeftElsewhere();
+
+    await act(() => router.navigate({ to: "/login" }));
+
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeDefined();
+    expect(calls("POST /api/auth/logout")).toBe(0);
   });
 
   it("opens the editor again from the files on disk when the sign-out it was left for fails", async () => {
@@ -817,8 +889,7 @@ describe("/store/$id/edit, left with unsaved files", () => {
 
     await waitFor(() => expect(editorText()).toContain("alpha: {}"));
     typeInEditor("# draft\n");
-    fireEvent.click(screen.getByRole("button", { name: "User menu of Ana Lima" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await signOutFromMenu();
     fireEvent.click(within(await leaveDialog()).getByRole("button", { name: "Discard and leave" }));
 
     expect(await screen.findByText("Could not sign you out. Try again.")).toBeDefined();
