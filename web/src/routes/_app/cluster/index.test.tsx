@@ -577,4 +577,39 @@ describe("/cluster", () => {
 
     await waitFor(() => expect(regenerate().map(button => button.hasAttribute("disabled"))).toEqual([false, false]));
   });
+
+  it("keeps a label another operator added while the labels were edited", async () => {
+    const saved: NodeLabelChanges[] = [];
+
+    const relabelled: SwarmView = {
+      ...manager,
+      nodes: cluster.nodes.map(each =>
+        each.id === "nas" ? { ...each, labels: { disk: "ssd", zone: "attic" } } : each,
+      ),
+    };
+
+    const { changes } = clusterPage();
+
+    network.use(
+      getSwarmChangeLabelsMockHandler(async ({ request }) => {
+        saved.push(await request.json());
+      }),
+    );
+
+    renderAt("/cluster");
+
+    fireEvent.click(within(await screen.findByRole("region", { name: "nas" })).getByRole("button", { name: "Labels" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a label" }));
+    fireEvent.change(screen.getAllByLabelText("Key").at(-1)!, { target: { value: "gpu" } });
+
+    // Another operator adds `zone` meanwhile: the swarm is read again under the open dialog.
+    network.use(getSwarmViewMockHandler(relabelled));
+    changes.send("swarm");
+    await screen.findByText("zone=attic");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Labels of nas saved.")).toBeDefined();
+    expect(saved).toEqual([{ set: { gpu: "" }, remove: [] }]);
+  });
 });
