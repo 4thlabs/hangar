@@ -1,10 +1,10 @@
 # Conventions
 
-The TypeScript has two homes until the switch, #181. `src/` is the Waku version: the sections below marked "`src/`
-only" are its conventions, and #181 removes them with it. `web/`, the Rust server's page, follows
-[`docs/web/CODING_RULES.md`](docs/web/CODING_RULES.md) and [ADR 0002](docs/adr/0002-web-design.md): read them before
-writing or reviewing its code. Both follow the import mapping, "Responsive layouts", and the readability rules of the
-coding rules.
+The TypeScript has two homes until #181 removes the Waku version, which is no longer the published image. `src/` is
+the Waku version: the sections below marked "`src/` only" are its conventions, and #181 removes them with it. `web/`,
+the Rust server's page, follows [`docs/web/CODING_RULES.md`](docs/web/CODING_RULES.md) and
+[ADR 0002](docs/adr/0002-web-design.md): read them before writing or reviewing its code. Both follow the import
+mapping, "Responsive layouts", and the readability rules of the coding rules.
 
 ## Libraries under `src/libs`
 
@@ -252,9 +252,9 @@ until #181.
 
 ## Rust
 
-The server is being rewritten in Rust, in the Cargo workspace at the root, beside the Waku version, which stays the
-published image until the switch. The TypeScript conventions are above and in `docs/web/CODING_RULES.md`. The
-Rust code follows [`docs/rust/CODING_RULES.md`](docs/rust/CODING_RULES.md): read it before writing or reviewing Rust.
+The server is in Rust, in the Cargo workspace at the root: the image runs it since #181, which removes the Waku
+version. The TypeScript conventions are above and in `docs/web/CODING_RULES.md`. The Rust code follows
+[`docs/rust/CODING_RULES.md`](docs/rust/CODING_RULES.md): read it before writing or reviewing Rust.
 
 ```
 Cargo.toml        # the workspace: members = ["crates/*"], the shared settings and lints, `cargo quoll`'s config
@@ -354,10 +354,12 @@ A change to the contract rewrites its snapshot: `SNAPSHOT=overwrite cargo test -
 the diff is reviewed.
 
 `cargo run -p hangar-cli -- <args>` runs the binary, and `cargo quoll dev` the server, orval and Vite, beside the
-Waku version's `npm run dev`. The Docker image builds the binary in its `cli` stage, on Alpine, and ships it at
-`/usr/local/bin/hangar`; nothing else of the workspace goes into the image. CI's `cli` job builds it static for the
-host, x86_64 and aarch64 musl, and a `v*` tag attaches it to its release. A build given `HANGAR_VERSION`, the tag,
-prints it for `--version`, its `v` left out; any other prints the workspace's version with `-dev`.
+Waku version's `npm run dev`. The Docker image builds the server and the binary in its `server` stage, on Alpine, the
+contract's document in its `contract` stage and the page from it in its `page` stage, and ships `hangar-server`,
+`/usr/local/bin/hangar` and the page in `/app/web`. CI's `image-check` job builds the image on every run. CI's `cli`
+job builds the binary static for the host, x86_64 and aarch64 musl, and a `v*` tag attaches it to its release. A build
+given `HANGAR_VERSION`, the tag, prints it for `--version`, its `v` left out; any other prints the workspace's version
+with `-dev`.
 
 ## Skills
 

@@ -192,7 +192,8 @@ impl Docker {
         }
     }
 
-    /// Clears the relay a previous update left out of the way of its name, unless it still runs.
+    /// Clears the relay a previous update left out of the way of its name, unless it still runs, with the anonymous
+    /// volume Hangar's image declares for its data, which nothing else removes: one per update would pile up.
     async fn remove_finished_relay(&self) -> Result<(), SelfUpdateError> {
         let Some(relay) = self.relay().await? else {
             return Ok(());
@@ -204,7 +205,12 @@ impl Docker {
             ));
         }
 
-        match self.engine.containers().remove(SELF_UPDATE_RELAY).await {
+        match self
+            .engine
+            .containers()
+            .remove(SELF_UPDATE_RELAY, true)
+            .await
+        {
             Ok(()) => Ok(()),
             // Removed meanwhile: its name is free all the same.
             Err(error) if DockerError::is_gone(&error) => Ok(()),

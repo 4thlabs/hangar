@@ -27,8 +27,9 @@ quoll::api! {
         POST "/containers/create?name={name}" => create(name: &str, request: &ContainerCreate) -> ContainerCreated;
         /// Answers 304 for a container that runs already.
         POST "/containers/{id}/start" => start(id: &str);
-        /// Without `force`: the daemon refuses a container that runs.
-        DELETE "/containers/{id}" => remove(id: &str);
+        /// Without `force`: the daemon refuses a container that runs. With `volumes`, its anonymous volumes go with it,
+        /// as the one the image's `VOLUME` gives the relay of Hangar's update of itself.
+        DELETE "/containers/{id}?v={volumes}" => remove(id: &str, volumes: bool);
         /// Multiplexed frames, `application/vnd.docker.multiplexed-stream`, or the bytes as they are for a container
         /// with a TTY, `application/vnd.docker.raw-stream`.
         GET "/containers/{id}/logs?follow={follow}&stdout={stdout}&stderr={stderr}&timestamps={timestamps}&tail={tail}"

@@ -15,7 +15,7 @@ node bin/cli.js --help
 
 The Node CLI is not shipped in the container image. A Rust binary, `hangar`, takes the same `store`
 commands. It ships in the image, and each release attaches it as a static binary for the host. See
-[the Rust binary](#the-rust-binary). The Node CLI stays until the switch to the Rust server.
+[the Rust binary](#the-rust-binary). The Node CLI goes with the Waku version, which the image no longer runs.
 
 ## Commands
 
@@ -115,7 +115,7 @@ Runs `docker stack ls`: the stacks running in the swarm, deployed by Hangar or n
 
 `hangar`, the crate `hangar-cli` of the Cargo workspace, runs the `store` and `swarm` commands above on the Rust
 core, with the same invocations: same targets, same order, same `docker compose` and `docker stack` calls. The Node
-CLI stays until the switch.
+CLI goes with the Waku version, which the image no longer runs.
 
 It runs [in the container](#in-the-container), [on the host](#on-an-unraid-host) from a release, or
 from a checkout:

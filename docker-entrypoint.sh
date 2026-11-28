@@ -9,5 +9,5 @@ if ! git config --global --get-all safe.directory | grep -qxF "$store"; then
     git config --global --add safe.directory "$store"
 fi
 
-# `exec` keeps the server on PID 1, so that it receives the SIGTERM of `docker stop`.
+# `exec` puts the server in the shell's place, so that tini hands it the SIGTERM of `docker stop`.
 exec hangar-server
