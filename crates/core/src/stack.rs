@@ -29,7 +29,7 @@ mod error;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use futures::future::try_join_all;
+use futures::future::join_all;
 
 pub use command::StackCommand;
 pub use error::StackError;
@@ -122,8 +122,8 @@ impl<R: CommandRunner> Stacks<R> {
     ///
     /// # Errors
     ///
-    /// The first error of [`run`](Self::run), in the order the apps run; at once, the first in their order, once all
-    /// of them ended.
+    /// The first error of [`run`](Self::run), in the order the apps run; at once, the first in the order of `apps`,
+    /// once all of them ended.
     pub async fn run_each(
         &self,
         apps: &[impl AsRef<str>],
@@ -139,11 +139,12 @@ impl<R: CommandRunner> Stacks<R> {
                     .await
             }
             Order::Parallel => {
+                // Every run goes to its end: a dropped run stops its child, mid-output.
                 let runs = apps
                     .into_iter()
                     .map(|app| self.run(app, command, output.clone()));
 
-                try_join_all(runs).await.map(drop)
+                join_all(runs).await.into_iter().collect()
             }
         }
     }
@@ -376,6 +377,72 @@ mod tests {
                 .map(|run| run.args.join(" "))
                 .collect::<Vec<_>>(),
             ["stack rm miniflux"]
+        );
+    }
+
+    /// A runner whose run on `miniflux` ends only once the run on `glance` has failed, and records that it ended.
+    #[derive(Debug, Default)]
+    struct GatedRunner {
+        failed: tokio::sync::Notify,
+        ended: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl CommandRunner for GatedRunner {
+        async fn run(&self, command: &Command, _output: Output) -> Result<(), RunError> {
+            if command.args.iter().any(|arg| arg == "glance") {
+                self.failed.notify_one();
+
+                return Err(RunError::Failed {
+                    program: command.program.clone(),
+                    code: 1,
+                    stderr: "nothing found in stack: glance".to_owned(),
+                });
+            }
+
+            self.failed.notified().await;
+            self.ended
+                .lock()
+                .expect("no test panics with the lock")
+                .push(command.args.join(" "));
+
+            Ok(())
+        }
+
+        async fn capture(&self, _command: &Command) -> Result<String, RunError> {
+            Ok(String::new())
+        }
+    }
+
+    #[tokio::test]
+    async fn runs_a_read_on_every_app_to_its_end_and_gives_the_first_failure_in_their_order() {
+        let (_folder, data_dir) = data_dir();
+        let runner = GatedRunner::default();
+
+        fs::write(
+            data_dir
+                .store_apps()
+                .join("glance")
+                .join("compose.swarm.yml"),
+            "services: {}\n",
+        )
+        .expect("a compose.swarm.yml");
+
+        let stacks = Stacks::new(data_dir, &runner);
+        let failed = stacks
+            .run_each(
+                &["miniflux", "glance"],
+                &StackCommand::Ps(Vec::new()),
+                Output::Inherit,
+            )
+            .await;
+
+        assert!(
+            matches!(&failed, Err(StackError::Failed { app, .. }) if app == "glance"),
+            "{failed:?}"
+        );
+        assert_eq!(
+            *runner.ended.lock().expect("no test panics with the lock"),
+            ["stack ps miniflux"]
         );
     }
 

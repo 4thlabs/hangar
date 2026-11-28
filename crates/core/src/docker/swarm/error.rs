@@ -1,10 +1,10 @@
-//! The errors of the changes to the swarm.
+//! The errors of the swarm's reads and changes.
 
 use super::super::DockerError;
 use super::rules::{NodeAction, NodeRefusal};
 
-/// A change to the swarm that failed: refused by Hangar before anything was sent, refused by the daemon, or a call
-/// that did not go through.
+/// A read or a change of the swarm that failed: refused by Hangar before anything was sent, refused by the daemon, or
+/// a call that did not go through.
 #[derive(Debug, thiserror::Error)]
 pub enum SwarmError {
     /// The action does not apply to the node, as the daemon lists it now: nothing was sent.
@@ -25,6 +25,15 @@ pub enum SwarmError {
         node: String,
     },
 
+    /// The stack has no service by this name.
+    #[error("stack {stack} has no service {service}")]
+    UnknownService {
+        /// The stack.
+        stack: String,
+        /// The service's full name, as asked for.
+        service: String,
+    },
+
     /// A node label to set has a key a placement constraint cannot name: nothing was sent.
     #[error(
         "`{key}` cannot name a node label: letters, digits, `-`, `_` and `.`, from a letter or a digit, up to 128"
@@ -41,8 +50,8 @@ pub enum SwarmError {
         key: String,
     },
 
-    /// The daemon refused the change, in its own words, which say what to fix: an address it cannot choose, a token
-    /// that was rotated, a quorum to keep, a node that is not a manager.
+    /// The daemon answered an error of its own, in its own words, which say what to fix: an address it cannot choose,
+    /// a token that was rotated, a quorum to keep, a node that is not a manager.
     #[error("the daemon refused to {action}: {message}")]
     Rejected {
         /// What was being done, such as `join a swarm`.

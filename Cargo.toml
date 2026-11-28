@@ -12,6 +12,7 @@ repository = "https://github.com/4thlabs/hangar"
 publish = false
 
 [workspace.dependencies]
+axum = { version = "0.8", default-features = false }
 futures = "0.3"
 hangar-api = { path = "crates/api" }
 hangar-core = { path = "crates/core" }

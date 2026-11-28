@@ -5,12 +5,12 @@ use std::collections::{BTreeMap, HashMap};
 
 use futures::try_join;
 
+use super::super::Docker;
 use super::super::engine::{
     NodeInfo, Nodes as _, ServiceInfo, Services as _, SwarmInfo, TaskInfo, Tasks as _, Usage as _,
 };
-use super::super::{Docker, DockerError};
 use super::rules::{NodeAction, NodeRole, NodeState};
-use super::{hostname, stack_name, task_filters};
+use super::{SwarmError, hostname, rejected, stack_name, task_filters};
 
 /// What this node's daemon says of its place in a swarm, outside a working membership.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -322,15 +322,15 @@ impl Docker {
     ///
     /// # Errors
     ///
-    /// [`DockerError::Daemon`] when the daemon cannot be reached, or does not answer the lists, as a manager that lost
-    /// its quorum.
-    pub async fn swarm(&self) -> Result<SwarmView, DockerError> {
+    /// [`SwarmError::Rejected`] when the daemon answers an error of its own, as a manager that lost its quorum, with
+    /// its status and its message, and [`SwarmError::Docker`] when it cannot be reached.
+    pub async fn swarm(&self) -> Result<SwarmView, SwarmError> {
         let info = self
             .engine
             .usage()
             .info()
             .await
-            .map_err(|error| DockerError::daemon("read the swarm", error))?;
+            .map_err(|error| rejected("read the swarm", error))?;
 
         if let Some(view) = SwarmView::outside_or_worker(&info.swarm) {
             return Ok(view);
@@ -342,7 +342,7 @@ impl Docker {
             async { self.engine.services().list(true).await },
             async { self.engine.tasks().list(&running_tasks).await },
         )
-        .map_err(|error| DockerError::daemon("read the swarm's nodes and services", error))?;
+        .map_err(|error| rejected("read the swarm's nodes and services", error))?;
         let running: Vec<TaskInfo> = tasks
             .into_iter()
             .filter(|task| {

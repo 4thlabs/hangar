@@ -91,7 +91,7 @@ fn task_filters<'a>(services: impl IntoIterator<Item = &'a str>, desired: Option
     serde_json::Value::Object(filters).to_string()
 }
 
-/// The error of a call that changes the swarm: the daemon's refusal, with its status and its message, when it answered
+/// The error of a call of the swarm: the daemon's refusal, with its status and its message, when it answered
 /// one, else the failure of the call.
 fn rejected(action: &'static str, error: quoll::Error<EngineMessage>) -> SwarmError {
     match (error.status(), error.detail()) {
