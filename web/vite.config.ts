@@ -20,7 +20,7 @@ const firstLoad = ["index.html", "src/routes/_app/route.tsx?tsr-split=component"
  * Tailwind writes for every page, and the words of the log panel, `common`'s since the swarm's service logs use it too,
  * in the chunk of the shell's words. Raised from 805 by #180, at 815.92 kB, 14.65 above #179: 9.08 for
  * the search palette's button, its shortcuts and its two sources in the frame, the palette and its items loaded at its
- * first opening; 2.44 for `/user/settings`, its route and the user menu's link to it, its card's radio items kept out
+ * first opening, and preloaded when the browser is idle (#230); 2.44 for `/user/settings`, its route and the user menu's link to it, its card's radio items kept out
  * of the frame in `ui/dropdown-menu-radio.tsx`; and 3.13 for the routes of the spotlight and of the self-update in
  * `generated.ts`, the options of the settings' Hangar tab, which the route's loader warms, and the words of their codes.
  */
