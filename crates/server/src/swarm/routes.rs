@@ -4,6 +4,7 @@ use hangar_api::{
     JoinCommands, JoinRole, LogEvent, NodeChange, NodeLabelChanges, StackDeployEvent, StackTask,
     SwarmInit, SwarmJoin, SwarmServer, SwarmView,
 };
+use http::header::CACHE_CONTROL;
 use quoll::{Events, Response, Result};
 
 use crate::App;
@@ -22,8 +23,9 @@ impl SwarmServer for App {
         Ok(Response::new(self.swarm.join(request).await?))
     }
 
+    /// Never kept, by a browser's cache or a proxy's: they carry the tokens.
     async fn join_commands(&self, _: &SignedIn) -> Result<Response<JoinCommands>> {
-        Ok(Response::new(self.swarm.join_commands().await?))
+        Ok(Response::new(self.swarm.join_commands().await?).header(CACHE_CONTROL, "no-store"))
     }
 
     async fn rotate_token(&self, _: &SignedIn, role: JoinRole) -> Result<Response<()>> {

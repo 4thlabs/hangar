@@ -2286,6 +2286,35 @@
             "type": "object"
           },
           {
+            "description": "A sync of the store, while a deploy or a removal of a stack runs on the files it pulls and links.",
+            "properties": {
+              "code": {
+                "const": "store.stack_running",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "apps": {
+                    "description": "The apps whose stack is deployed or removed, by id.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "apps"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
             "description": "An app that another command holds: a batch of compose commands that runs on it, or its install or uninstall.",
             "properties": {
               "code": {
