@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useParams } from "@tanstack/react-router";
+import { ServicesPanel } from "#modules/apps/components/services-panel.tsx";
+import { serviceMarks } from "#modules/apps/helpers/service-marks.ts";
+import { useLiveProject } from "#modules/apps/hooks/use-live-project.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { storeQueries } from "#modules/store/api/store-queries.ts";
@@ -15,7 +18,11 @@ export const Route = createFileRoute("/_app/store/$id/edit")({
   component: EditAppPage,
 });
 
-/** `/store/$id/edit`: every file of a store app, its `compose.yml` open first. */
+/**
+ * `/store/$id/edit`: every file of a store app, its `compose.yml` open first, and the app as Docker runs it, so that a
+ * change to its `compose.yml` can be checked against what runs: its services under the file tree, and each one's mark
+ * at the end of its line, both from one read and one stream of the stats.
+ */
 function EditAppPage() {
   const { id } = useParams({ from: "/_app/store/$id/edit" });
   // Shown from this mount's reads alone: a sync or an install may have changed the files since a page read them. Not
@@ -23,6 +30,7 @@ function EditAppPage() {
   const opened = useQuery(storeQueries.files(id));
   const compose = useQuery(storeQueries.file(id, composeFileName));
   const isRead = opened.isFetchedAfterMount && compose.isFetchedAfterMount;
+  const live = useLiveProject(id);
 
   return (
     <main>
@@ -46,7 +54,13 @@ function EditAppPage() {
         </Alert>
       )}
       {isRead && opened.data && compose.data && (
-        <AppEditor id={id} files={opened.data.files} initialFile={compose.data} />
+        <AppEditor
+          id={id}
+          files={opened.data.files}
+          initialFile={compose.data}
+          aside={<ServicesPanel live={live} />}
+          serviceMarks={serviceMarks(live)}
+        />
       )}
     </main>
   );

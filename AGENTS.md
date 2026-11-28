@@ -286,7 +286,7 @@ its default strategy gives, writing it in the cookie `PARAGLIDE_LOCALE`. A secon
 reload of the page, as the React compiler caches what `m.x()` returned. Its words are written in English in
 `web/messages/en.json`, Paraglide's catalog (ADR 0002, decision 5, as #214 amended it on 2026-11-27), and `Intl`
 formats dates and numbers in English. A page's words carry its section's module as their prefix, the shell's
-`common_` (#204). A page moved from `src/` takes the English words of its `messages.ts`, without the French.
+`common_` (#204), and a component's its module's on any page whose route composes it (#188). A page moved from `src/` takes the English words of its `messages.ts`, without the French.
 
 The Rust server runs its jobs in its own process, in memory (`crates/server/src/jobs.rs`): a scheduler, its crons
 read by the core's `CronSchedule`, and queues of one job at a time. The Sidequest worker and its composition root,

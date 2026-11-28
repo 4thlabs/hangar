@@ -120,6 +120,10 @@ const host: DockerOverview = {
 /** The backups of an app `hangar.yml` does not back up, and that has no archive. */
 const noBackups: BackupStatus = { plan: null, archives: [], run: null };
 
+/** The server's answer for `project` when it is not installed: a 404 of the code `docker.unknown_project`. */
+const notInstalled = (project: string) =>
+  coded(404, { code: "docker.unknown_project", params: { project }, message: `no app ${project} is installed` });
+
 /**
  * What the apps' pages call: `projects` as the apps, `alpha` as the page of any of them, with no backup, Docker's host,
  * no compose batch, and the Docker changes, opened once `changesOpened` resolves, and the containers' usage: two feeds
@@ -369,7 +373,7 @@ describe("/apps/:project", () => {
     network.use(
       getDockerProjectMockHandler(() => {
         if (!isInstalled) {
-          throw problem(404, "no app alpha is installed");
+          throw notInstalled("alpha");
         }
 
         return alpha;
@@ -391,7 +395,7 @@ describe("/apps/:project", () => {
     appsPages();
     network.use(
       getDockerProjectMockHandler(() => {
-        throw problem(404, "no app beta is installed");
+        throw notInstalled("beta");
       }),
     );
 
@@ -399,6 +403,22 @@ describe("/apps/:project", () => {
 
     expect(await screen.findByText("App not found")).toBeDefined();
     expect(screen.getByRole("link", { name: "Back to apps" })).toBeDefined();
+  });
+
+  it("tells a 404 of no such code by why it failed, with a Retry, not as an app not found", async () => {
+    appsPages();
+    network.use(
+      getDockerProjectMockHandler(() => {
+        throw problem(404, "no route");
+      }),
+    );
+
+    renderAt("/apps/beta");
+
+    expect(await screen.findByText("Could not read this app")).toBeDefined();
+    expect(screen.getByText("No route.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+    expect(screen.queryByText("App not found")).toBeNull();
   });
 
   it("follows the log of a container to its end", async () => {

@@ -446,6 +446,32 @@ async fn answers_404_with_its_code_for_an_app_not_installed() {
 }
 
 #[tokio::test]
+async fn details_an_app_installed_but_never_started_as_stopped_with_no_service() -> quoll::Result<()>
+{
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+
+    daemon
+        .containers
+        .lock()
+        .expect("no test panics with the lock")
+        .retain(|container| container["Id"] != alpha_id());
+
+    let (server, _) = fixture.serve(docker(&docker_host)).await;
+    let detail = server.api().docker().project("alpha").await?;
+
+    assert_eq!(detail.summary.name, "alpha");
+    assert_eq!(detail.summary.status, ProjectStatus::Stopped);
+    assert_eq!(
+        (detail.summary.service_count, detail.summary.running_count),
+        (0, 0)
+    );
+    assert!(detail.summary.container_ids.is_empty());
+    assert!(detail.services.is_empty(), "{:?}", detail.services);
+    Ok(())
+}
+
+#[tokio::test]
 async fn reads_the_containers_once_then_again_when_an_event_says_they_changed() -> quoll::Result<()>
 {
     let fixture = Fixture::new();

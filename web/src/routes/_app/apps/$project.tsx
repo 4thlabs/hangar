@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { BoxIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon } from "lucide-react";
-import { ApiError, type ProjectDetail } from "#libs/api";
+import type { ProjectDetail } from "#libs/api";
 import { BackupsCard } from "#modules/apps/components/backups-card.tsx";
 import { ComposeDialogs } from "#modules/apps/components/compose-operations.tsx";
 import { ProjectActions } from "#modules/apps/components/project-actions.tsx";
@@ -11,6 +11,7 @@ import { StatCard } from "#modules/apps/components/stat-card.tsx";
 import { appsLabels } from "#modules/apps/helpers/apps-labels.ts";
 import { availableMemory } from "#modules/apps/helpers/memory-limit.ts";
 import { formatBytes, formatPercent } from "#modules/apps/helpers/metric-format.ts";
+import { isUnknownProject } from "#modules/apps/helpers/project-errors.ts";
 import { statusBadgeVariant } from "#modules/apps/helpers/project-status.ts";
 import { useComposeCommand } from "#modules/apps/hooks/use-compose-command.ts";
 import { useDockerStats } from "#modules/apps/hooks/use-docker-stats.ts";
@@ -143,7 +144,7 @@ function AppDetailPage() {
 function AppDetail({ project }: { project: string }) {
   const { data, error, refetch, isPending, isRefetching } = useQuery(dockerQueries.project(project));
   const compose = useComposeCommand([project]);
-  const isNotFound = error instanceof ApiError && error.status === 404;
+  const isNotFound = isUnknownProject(error);
   const { isReconnecting } = useDockerChanges();
 
   return (

@@ -13,7 +13,10 @@
   and rule 15: `QueryRegion` over the caller's `useQuery` and `RenderRegion`, with no `Suspense`, and a warmed read
   that keeps a `staleTime` at least the warm one. By #220 on the maintainer's decision of 2026-11-28,
   [decision 6](#decision-6-files) and [decision 10](#decision-10-the-migration)'s lint: a file may sit at a module's
-  root, as the widgets' registry.
+  root, as the widgets' registry. By #188 on the maintainer's decision of 2026-11-28,
+  [decisions 1](#decision-1-layers-and-what-each-may-import) and [5](#decision-5-where-the-english-words-live): a
+  page calls the modules' hooks, and a module's words show on another section's page when the route composes its
+  component.
 - **Deciders:** Thomas
 - **Study:** read-only, on `origin/main` at `d4eeec5` (#176 merged since, at `e37fd06`), and the web changes of
   `4thlabs/issue-176` and `4thlabs/issue-178`. The rewrite of two modules was made in a scratch worktree. Its patch
@@ -174,7 +177,9 @@ Amended again by #210 on 2026-11-27: the routes are in one folder per section, a
 (decision 6). Amended by #214 on 2026-11-27: the words leave `messages.ts` for Paraglide's `messages/en.json`, and a
 module's enum labels are in its `helpers/<d>-labels.ts` (decision 5); `#paraglide/` is allowed in every layer. Amended by #220
 on 2026-11-28: a file at a module's root, as the widgets' registry, is of the level of its components, which rules 3
-and 4 hold.
+and 4 hold. Amended by #188 on 2026-11-28: a page calls the modules' hooks, not its own module's alone, as the shell
+does; the app editor, `store/$id.edit.tsx`, calls `apps`' `useLiveProject` once and passes its panel and its marks to
+`store`'s `AppEditor`.
 
 ```
 src/main.tsx, page.ts, router.ts   the wiring: createPage (QueryClient, Session, Preferences, router), the router,
@@ -207,7 +212,7 @@ which the bell words) and the Docker changes feed (`use-docker-changes.ts`, whic
 bell is composed by the shell, in `routes/_app/-shell/`.
 
 **Where computations live.** In `helpers/` functions, tested without rendering. **A page component may** read the
-route (`useSearch`, `useParams`), call its module's hooks and `useQuery(xQueries.y())`, hold UI state it owns (the
+route (`useSearch`, `useParams`), call the modules' hooks and `useQuery(xQueries.y())`, hold UI state it owns (the
 selection), call one view-model function, and lay out regions. **It may not** reduce, filter or sort inline, build
 or invalidate a key, open a stream, or write a word that is chosen by a code or an enum.
 
@@ -324,6 +329,10 @@ of their pages, their logs and their four cards, 166 and 112.
 - **A page's**, those a route file writes, are in the `messages.ts` of its section's module: `/apps` and
   `/apps/:project` in `apps`, `/login` in `auth`, the dashboard in `widgets`, `/store` and its pages in `store`,
   `/settings` in `settings`.
+
+**Amended by #188, on the maintainer's decision of 2026-11-28.** A module's words show on another section's page when
+the route composes its component: they keep its prefix. The app editor, a page of `store`, shows `apps`' panel of the
+services, with its `apps_services_` words.
 
 **Amended by #214, on the maintainer's decision of 2026-11-27.** The words move to Paraglide JS now, English only,
 rather than when translation comes: #204's nested `as const` objects with TypeScript functions are not the format of
