@@ -34,7 +34,7 @@ impl Users {
         match self.read().await {
             Ok(users) => Arc::from(users),
             Err(error) => {
-                tracing::error!("the users cannot be read, nobody can sign in: {error}");
+                tracing::error!("the users cannot sign in: {error}");
 
                 Arc::from([])
             }

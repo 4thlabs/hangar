@@ -11,7 +11,8 @@ use crate::failure::Failure;
 pub(crate) struct UserCommands;
 
 impl UserCommands {
-    /// `user hash`: prints the argon2id hash of a password, for the `passwordHash` of a user in `hangar.yml`.
+    /// `user hash`: prints the argon2id hash of a password, for a user of `hangar.yml`: their `passwordHash`, or
+    /// `<NAME>_PASSWORD_HASH` in Hangar's environment.
     ///
     /// On a terminal, the password is asked twice, without echo; otherwise its first line is read from stdin, so that
     /// a script pipes it in. The hash alone goes to stdout. Hashing blocks for some 50 ms, off the runtime's thread.
