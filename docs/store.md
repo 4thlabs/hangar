@@ -283,19 +283,40 @@ users:
     oidcSubject: "248289761001" # signs in through the identity provider, by this subject alone
 ```
 
-| Field          | Type   | Default | Description                                                                              |
-| -------------- | ------ | ------- | ---------------------------------------------------------------------------------------- |
-| `name`         | string | —       | The name the page shows.                                                                 |
-| `email`        | string | —       | The email the user signs in with, whatever its case. Each email appears once.            |
-| `passwordHash` | string | none    | The argon2id hash `hangar user hash` prints. Without one, no password signs the user in. |
-| `oidcSubject`  | string | none    | The subject (`sub`) the identity provider gives the user. Each subject appears once.     |
+| Field          | Type   | Default | Description                                                                          |
+| -------------- | ------ | ------- | ------------------------------------------------------------------------------------ |
+| `name`         | string | —       | The name the page shows.                                                             |
+| `email`        | string | —       | The email the user signs in with, whatever its case. Each email appears once.        |
+| `passwordHash` | string | none    | The argon2id hash `hangar user hash` prints. It wins over `<NAME>_PASSWORD_HASH`.    |
+| `oidcSubject`  | string | none    | The subject (`sub`) the identity provider gives the user. Each subject appears once. |
 
-`hangar user hash` asks the password twice and prints its hash: copy it, quoted, into
-`passwordHash`. A password is 8 to 128 characters long, and its hash argon2id with the costs
-`hangar user hash` gives every hash (`m=19456,t=2,p=1`): a hash of other costs is refused, so that
-a sign-in takes as long for every user, and for an email that is no user's. The store is a git repository: keep it
-private, as a hash can be attacked offline, or leave `passwordHash` out and sign in through the
-identity provider alone.
+`hangar user hash` asks the password twice and prints its hash. A password is 8 to 128 characters long, and its hash
+argon2id with the costs `hangar user hash` gives every hash (`m=19456,t=2,p=1`): a hash of other costs is refused, so
+that a sign-in takes as long for every user, and for an email that is no user's.
+
+The hash goes in one of two places:
+
+- **Hangar's own environment**, as `<NAME>_PASSWORD_HASH`, which keeps it out of the store. `<NAME>` is the user's
+  `name` in upper case, with each character that is not an ASCII letter or digit written `_`: `Thomas` gives
+  `THOMAS_PASSWORD_HASH`, `Ana Maria` gives `ANA_MARIA_PASSWORD_HASH`, `Zoé` gives `ZO__PASSWORD_HASH`. Write it in
+  the `.env` beside Hangar's `compose.yml`, not in the store's `.env.global`, single-quoted, as compose reads a `$`
+  in a value as a variable, and pass it to Hangar's container (see
+  [getting started](getting-started.md#a-users-password-hash)):
+
+  ```sh
+  THOMAS_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
+  ```
+
+- **`passwordHash`**, quoted, in the file. It wins over the environment: when the file gives a hash, the
+  environment's is not read for that user. The store is a git repository, so every hash written there stays in its
+  history, where it can be attacked offline: keep the store private.
+
+With neither, no password signs the user in, and the identity provider alone may. The environment is read when
+Hangar starts; the file at each request.
+
+A hash of the environment is checked as the file's is. While one that a user takes is wrong, the server signs
+nobody in, and its log names the variable. So too when two users with no `passwordHash` have names that give the
+same variable, and the environment sets it: give one of them a `passwordHash`, or another name.
 
 The identity provider, when the server has one (see [development](development.md#the-rust-server)),
 signs in only a user this list references: the one whose `oidcSubject` is the subject it gives,
@@ -304,8 +325,8 @@ the sign-in page, which says so. A user with an `oidcSubject` signs in by it alo
 provider where anyone can claim an email cannot sign in as them.
 
 The file is read again at each request: a user added can sign in at once, and one removed, or whose
-`passwordHash` or `oidcSubject` changed, is signed out at their next request. The users are read
-apart from the rest of the file: a mistake among them never stops the CLI, compose or the editor,
+password's hash or `oidcSubject` changed, is signed out at their next request, wherever the hash comes from. The
+users are read apart from the rest of the file: a mistake among them never stops the CLI, compose or the editor,
 but while it is there the server signs nobody in, and its log says which field is at fault. The
 Rust server's **Settings → Configuration** checks them too, and refuses to save a file with a user
 wrong, naming the field: saved from the page, the file would sign out everyone, the one who would

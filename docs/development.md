@@ -88,6 +88,7 @@ at fault named.
 | `HANGAR_OIDC_ISSUER`, `HANGAR_OIDC_CLIENT_ID`           | The identity provider, set together                          |
 | `HANGAR_OIDC_CLIENT_SECRET`                             | The client's secret, unset for a public client               |
 | `HANGAR_OIDC_REDIRECT_URL`                              | The callback; `<HANGAR_URL>/api/auth/oidc/callback` unset    |
+| `<NAME>_PASSWORD_HASH`                                  | A user's password hash, unless `hangar.yml` gives one        |
 
 ### Signing in
 
@@ -97,7 +98,7 @@ a cookie the server signs with a key derived from `HANGAR_SECRET`, `openssl rand
 user's email, when they signed in, its expiry, and a value of their credentials, and nothing is kept on the server. A
 session lasts seven days, and is renewed once a day old while the page is open, as Better Auth's are in the Waku
 version, but never past thirty days from the sign-in. Signing out clears the cookie; a user removed from
-`hangar.yml`, or whose `passwordHash` or `oidcSubject` changed, is signed out at their next request; changing
+`hangar.yml`, or whose password's hash or `oidcSubject` changed, is signed out at their next request; changing
 `HANGAR_SECRET` signs everyone out.
 
 The cookies are `HttpOnly` and `SameSite=Lax`. When `HANGAR_URL` is `https`, they are `Secure` too, with the prefix

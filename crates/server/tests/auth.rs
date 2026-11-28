@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cookie::{Cookie, CookieJar, Key};
-use hangar_core::{DataDir, PasswordHash};
+use hangar_core::{DataDir, PasswordHash, PasswordHashes};
 use hangar_server::{App, Settings};
 use http::StatusCode;
 use http::header::{CONTENT_TYPE, COOKIE, ORIGIN, RETRY_AFTER, SET_COOKIE, WWW_AUTHENTICATE};
@@ -47,6 +47,23 @@ async fn serve(root: &Path) -> String {
 
 /// Serves the server of the data directory at `root`, its page at `page_url`, on port 0, and gives its URL.
 async fn serve_at(root: &Path, page_url: &str) -> String {
+    serve_with(root, page_url, PasswordHashes::default()).await
+}
+
+/// Serves the server of the data directory at `root` on port 0, its environment giving the hashes of `hashes`, and
+/// gives its URL.
+async fn serve_with_hashes(root: &Path, hashes: &[(&str, &str)]) -> String {
+    serve_with(
+        root,
+        URL,
+        PasswordHashes::from_variables(hashes.iter().copied()),
+    )
+    .await
+}
+
+/// Serves the server of the data directory at `root`, its page at `page_url` and the hashes of its environment
+/// `hashes`, on port 0, and gives its URL.
+async fn serve_with(root: &Path, page_url: &str, hashes: PasswordHashes) -> String {
     let page_url = page_url.to_owned();
     let root = root.to_str().expect("a UTF-8 path").to_owned();
     let settings = Settings::read(|name| match name {
@@ -58,6 +75,10 @@ async fn serve_at(root: &Path, page_url: &str) -> String {
         _ => None,
     })
     .expect("the settings are valid");
+    let settings = Settings {
+        password_hashes: hashes,
+        ..settings
+    };
     let router = hangar_server::server(&settings)
         .into_router(hangar_server::router(App::new(&settings, docker()).await));
 
@@ -303,6 +324,178 @@ async fn nobody_signs_in_while_a_user_of_hangar_yml_is_wrong() {
             .await
             .status(),
         StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_user_with_no_password_hash_signs_in_with_the_one_of_their_variable() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let hash = PasswordHash::new("correct horse").expect("hashed");
+
+    write_config(
+        dir.path(),
+        "categories: []\nusers:\n  - { name: Zoé Martin, email: zoe@example.com }\n",
+    );
+
+    let url = serve_with_hashes(
+        dir.path(),
+        &[("ZO__MARTIN_PASSWORD_HASH", &hash.to_string())],
+    )
+    .await;
+    let signed_in = login(&url, "zoe@example.com", "correct horse").await;
+
+    assert_eq!(signed_in.status(), StatusCode::OK);
+    assert_eq!(
+        signed_in.json::<Value>().await.expect("JSON"),
+        json!({ "name": "Zoé Martin", "email": "zoe@example.com" })
+    );
+}
+
+#[tokio::test]
+async fn the_password_hash_of_hangar_yml_wins_over_the_environment_s() {
+    let dir = data_dir();
+    let ana = PasswordHash::new("another horse").expect("hashed");
+    let bo = PasswordHash::new("bo's own horse").expect("hashed");
+    let url = serve_with_hashes(
+        dir.path(),
+        &[
+            ("ANA_PASSWORD_HASH", &ana.to_string()),
+            ("BO_PASSWORD_HASH", &bo.to_string()),
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        login(&url, "bo@example.com", "bo's own horse")
+            .await
+            .status(),
+        StatusCode::OK,
+        "Bo has no passwordHash: the environment's signs Bo in"
+    );
+    assert_eq!(
+        login(&url, "ana@example.com", "another horse")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        login(&url, "ana@example.com", "correct horse")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_user_with_neither_hash_is_refused_as_one_with_no_password() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let hash = PasswordHash::new("correct horse").expect("hashed");
+
+    write_config(
+        dir.path(),
+        "categories: []\nusers:\n  - { name: Bo, email: bo@example.com }\n  - { name: Cy, email: cy@example.com }\n",
+    );
+
+    let url = serve_with_hashes(dir.path(), &[("CY_PASSWORD_HASH", &hash.to_string())]).await;
+
+    assert_eq!(
+        login(&url, "cy@example.com", "correct horse")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+
+    let refused = login(&url, "bo@example.com", "correct horse").await;
+
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        refused.json::<Value>().await.expect("JSON")["type"],
+        "/problems/auth.invalid_credentials"
+    );
+}
+
+#[tokio::test]
+async fn nobody_signs_in_while_a_hash_of_the_environment_that_a_user_takes_is_wrong() {
+    let dir = data_dir();
+    // As compose reads `$argon2id$v=19$…` written unquoted in a `.env`.
+    let url = serve_with_hashes(dir.path(), &[("BO_PASSWORD_HASH", "=19=19456,t=2,p=1")]).await;
+
+    assert_eq!(
+        login(&url, "ana@example.com", "correct horse")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn nobody_signs_in_while_two_users_take_the_same_variable_that_the_environment_sets() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let hash = PasswordHash::new("correct horse").expect("hashed");
+
+    write_config(
+        dir.path(),
+        &format!(
+            "categories: []\nusers:\n  - {{ name: Ana Maria, email: ana@example.com }}\n  - {{ name: Ana-Maria, email: anamaria@example.com }}\n  - {{ name: Bo, email: bo@example.com, passwordHash: '{hash}' }}\n"
+        ),
+    );
+
+    let unset = serve_with_hashes(dir.path(), &[]).await;
+
+    assert_eq!(
+        login(&unset, "bo@example.com", "correct horse")
+            .await
+            .status(),
+        StatusCode::OK,
+        "the file alone is valid"
+    );
+
+    let set = serve_with_hashes(
+        dir.path(),
+        &[("ANA_MARIA_PASSWORD_HASH", &hash.to_string())],
+    )
+    .await;
+
+    for email in ["ana@example.com", "bo@example.com"] {
+        assert_eq!(
+            login(&set, email, "correct horse").await.status(),
+            StatusCode::UNAUTHORIZED,
+            "{email}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_password_hash_written_over_the_environment_s_ends_the_sessions_opened_before() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let from_environment = PasswordHash::new("correct horse").expect("hashed");
+
+    write_config(
+        dir.path(),
+        "categories: []\nusers:\n  - { name: Ana, email: ana@example.com }\n",
+    );
+
+    let url = serve_with_hashes(
+        dir.path(),
+        &[("ANA_PASSWORD_HASH", &from_environment.to_string())],
+    )
+    .await;
+    let cookie = session_of(&login(&url, "ana@example.com", "correct horse").await);
+    let from_file = PasswordHash::new("another horse").expect("hashed");
+
+    write_config(
+        dir.path(),
+        &format!(
+            "categories: []\nusers:\n  - {{ name: Ana, email: ana@example.com, passwordHash: '{from_file}' }}\n"
+        ),
+    );
+
+    let refused = session(&url, &cookie).await;
+
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        refused.json::<Value>().await.expect("JSON")["type"],
+        "/problems/auth.credentials_changed"
     );
 }
 

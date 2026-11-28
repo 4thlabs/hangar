@@ -67,7 +67,7 @@ impl Auth {
 
         Self {
             cookies: Cookies::new(settings.auth.secret.expose(), settings.auth.is_https()),
-            users: Users::new(store),
+            users: Users::new(store, settings.password_hashes.clone()),
             failures: FailedSignIns::default(),
             checks: Semaphore::new(Self::CONCURRENT_CHECKS),
             oidc: settings.auth.oidc.clone().map(Oidc::new),

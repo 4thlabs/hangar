@@ -7,7 +7,7 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
-use hangar_core::{DataDir, Environment, StoreError};
+use hangar_core::{DataDir, Environment, PasswordHashes, StoreError};
 
 pub use auth::{AuthSettings, OidcSettings};
 
@@ -70,6 +70,10 @@ pub struct Settings {
     /// [`from_environment`](Self::from_environment), not by [`read`](Self::read), which leaves it `None`, as a test
     /// may set it to a container of its fake daemon.
     pub hostname: Option<String>,
+    /// The hashes of the users' passwords, from the `<NAME>_PASSWORD_HASH` variables, for the users whose
+    /// `hangar.yml` entry gives none. Read by [`from_environment`](Self::from_environment), not by
+    /// [`read`](Self::read), which leaves none, as a test may set its own.
+    pub password_hashes: PasswordHashes,
 }
 
 impl Settings {
@@ -107,7 +111,8 @@ impl Settings {
     /// The file a page's directory must hold, which the server answers for `/`.
     const PAGE_INDEX: &str = "index.html";
 
-    /// The settings of `environment`: the process's variables, then those of the working directory's `.env`.
+    /// The settings of `environment`: the process's variables, then those of the working directory's `.env`, the
+    /// hashes of the users' passwords among them.
     ///
     /// # Errors
     ///
@@ -115,6 +120,7 @@ impl Settings {
     pub fn from_environment(environment: &Environment) -> Result<Self, SettingsError> {
         Ok(Self {
             hostname: Environment::hostname(),
+            password_hashes: PasswordHashes::from_environment(environment),
             ..Self::read(|name| environment.variable(name))?
         })
     }
@@ -167,6 +173,7 @@ impl Settings {
                 page,
                 auth,
                 hostname: None,
+                password_hashes: PasswordHashes::default(),
             }),
             (host, port, data_dir, store_url, domain, ssh_port, page, auth) => {
                 let errors = [

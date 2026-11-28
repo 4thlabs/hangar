@@ -1,5 +1,10 @@
 //! The `users:` of `hangar.yml`: who may sign in to Hangar's server, by password or through its OpenID Connect
 //! provider. There are no roles: a user may do everything, as with the Waku version's one account.
+//!
+//! A user's hash may also come from Hangar's own environment, which [`PasswordHashes`] reads, so that it stays out
+//! of the store's history.
+
+mod password_hashes;
 
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
@@ -8,6 +13,8 @@ use super::super::Yaml;
 use super::ConfigError;
 use super::rules::{List, NonEmpty, present};
 use crate::{PasswordError, PasswordHash};
+
+pub use password_hashes::{PasswordHashError, PasswordHashes};
 
 /// Someone who may sign in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +25,8 @@ pub struct User {
     /// The email the user signs in with, and the one an OpenID Connect provider must give, verified, for a user
     /// with no [`oidc_subject`](Self::oidc_subject). Compared without regard to case.
     pub email: String,
-    /// The hash of the password, from `passwordHash`; `None`, the user signs in through the provider alone.
+    /// The hash of the password, from `passwordHash`, or else from [`password_variable`](Self::password_variable)
+    /// once [`PasswordHashes::fill`] has read it; `None`, the user signs in through the provider alone.
     pub password_hash: Option<PasswordHash>,
     /// The subject, `sub`, the provider gives the user, from `oidcSubject`. Set, the provider signs the user in by it
     /// alone, whatever the email it gives.
@@ -55,6 +63,34 @@ impl User {
         Self::check_unique(&users)?;
 
         Ok(users)
+    }
+
+    /// The variable of Hangar's environment that gives the user's hash when `hangar.yml` gives none:
+    /// `<NAME>_PASSWORD_HASH`, the name in upper case, each character that is not an ASCII letter or digit written
+    /// `_`.
+    ///
+    /// ```
+    /// use hangar_core::User;
+    ///
+    /// let users = User::list("users:\n  - { name: Ana Maria, email: ana@example.com }\n")?;
+    ///
+    /// assert_eq!(users[0].password_variable(), "ANA_MARIA_PASSWORD_HASH");
+    /// # Ok::<(), hangar_core::ConfigError>(())
+    /// ```
+    pub fn password_variable(&self) -> String {
+        let name: String = self
+            .name
+            .chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() {
+                    character.to_ascii_uppercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+
+        format!("{name}{}", PasswordHashes::SUFFIX)
     }
 
     /// Whether `email` is this user's, whatever its case.
@@ -266,6 +302,20 @@ mod tests {
             .0,
             "users[1].oidcSubject"
         );
+    }
+
+    #[test]
+    fn names_the_variable_of_a_hash_after_the_user() {
+        for (name, variable) in [
+            ("Thomas", "THOMAS_PASSWORD_HASH"),
+            ("Ana Maria", "ANA_MARIA_PASSWORD_HASH"),
+            ("Zoé d'Arc-2", "ZO__D_ARC_2_PASSWORD_HASH"),
+        ] {
+            let source = format!("users:\n  - {{ name: \"{name}\", email: ana@example.com }}\n");
+            let users = User::list(&source).expect("the users are valid");
+
+            assert_eq!(users[0].password_variable(), variable, "{name}");
+        }
     }
 
     #[test]
