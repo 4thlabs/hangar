@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   getJobsListMockHandler,
@@ -21,10 +21,16 @@ function installedApps() {
 
 /**
  * Presses `key` with `modifiers` on `target`, the window unless said: Ctrl is the shortcuts' mod off Apple devices, which
- * the tests' browser is, unless a test gives it a Mac's user agent.
+ * the tests' browser is, unless a test gives it a Mac's user agent. False when a handler took the key, as a shortcut
+ * does by preventing its default.
  */
-function press(key: string, modifiers: Partial<KeyboardEventInit> = {}, target: Window | Element = window) {
-  fireEvent.keyDown(target, { key, code: `Key${key.toUpperCase()}`, ...modifiers });
+function press(key: string, modifiers: Partial<KeyboardEventInit> = {}, target: Window | Element = window): boolean {
+  return fireEvent.keyDown(target, { key, code: `Key${key.toUpperCase()}`, ...modifiers });
+}
+
+/** Once the tasks queued so far ran: a fetch started meanwhile has reached the network by then. */
+function nextTask(): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, 0));
 }
 
 /** A hangar.yml that does not parse, which the server refuses with a 400, read once: a 400 is not tried again. */
@@ -142,8 +148,10 @@ describe("the search palette", () => {
 
     press("Escape", {}, field(screen.getByRole("dialog")));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Focused again, the window would read a query that is on: it is off while the palette is closed.
-    fireEvent.focus(window);
+    // A tab shown again reads the queries that are on: TanStack Query's focus manager listens to `visibilitychange` on
+    // the window. The apps' is off while the palette is closed.
+    await act(() => window.dispatchEvent(new Event("visibilitychange")));
+    await nextTask();
     expect(reads("GET /api/spotlight/apps")).toBe(1);
 
     press("k", { ctrlKey: true });
@@ -151,11 +159,14 @@ describe("the search palette", () => {
     await waitFor(() => expect(reads("GET /api/spotlight/apps")).toBe(2));
   });
 
-  it("keeps the apps a read again could not refresh, and says it failed beside them", async () => {
+  it("keeps the apps a read again could not refresh, says it failed beside them, and not while it reads again", async () => {
     let failing = false;
+    let answered = Promise.resolve();
 
     network.use(
-      getSpotlightAppsMockHandler(() => {
+      getSpotlightAppsMockHandler(async () => {
+        await answered;
+
         if (failing) {
           throw invalidConfig();
         }
@@ -178,6 +189,30 @@ describe("the search palette", () => {
 
     expect(await within(palette).findByText("Apps: could not load.")).toBeDefined();
     expect(within(palette).getByText("Jellyfin")).toBeDefined();
+
+    press("Escape", {}, field(palette));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Opened again, while the read runs: what failed is not said again, as the read under way may succeed.
+    const reads = countCalls();
+    let answer = () => {};
+
+    failing = false;
+    answered = new Promise(resolve => {
+      answer = resolve;
+    });
+
+    press("k", { ctrlKey: true });
+
+    const reopened = await screen.findByRole("dialog");
+
+    await waitFor(() => expect(reads("GET /api/spotlight/apps")).toBe(1));
+    expect(within(reopened).getByText("Jellyfin")).toBeDefined();
+    expect(within(reopened).queryByText("Apps: could not load.")).toBeNull();
+
+    answer();
+    await nextTask();
+    expect(within(reopened).queryByText("Apps: could not load.")).toBeNull();
   });
 
   it("narrows to the source a prefix names, and leaves it on Backspace in an empty field", async () => {
@@ -251,12 +286,10 @@ describe("the search palette", () => {
     const text = document.createElement("input");
 
     document.body.append(text);
-    press("å", { altKey: true, code: "KeyA" }, text);
 
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    press("å", { altKey: true, code: "KeyA" });
-
+    // Not taken: the field types `å`. The shortcut prevents the key's default when it opens the palette.
+    expect(press("å", { altKey: true, code: "KeyA" }, text)).toBe(true);
+    expect(press("å", { altKey: true, code: "KeyA" })).toBe(false);
     expect(await within(await screen.findByRole("dialog")).findByPlaceholderText("Search in Apps…")).toBeDefined();
     text.remove();
   });

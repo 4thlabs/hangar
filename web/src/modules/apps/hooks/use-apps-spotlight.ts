@@ -6,15 +6,16 @@ import type { SpotlightSourceResults } from "#modules/common/helpers/spotlight-i
 
 /**
  * The installed apps, as the search palette's source: read while `read`, the palette open on them, and again at each
- * opening. The apps of the last read stay listed when a later one fails, which is told beside them.
+ * opening. The apps of the last read stay listed when a later one fails, which is told beside them, but not while they
+ * are read again: the query keeps its error until a read succeeds.
  */
 export function useAppsSpotlight(read: boolean): SpotlightSourceResults {
-  const { data, isError } = useQuery(spotlightQueries.apps(read));
+  const { data, isError, fetchStatus } = useQuery(spotlightQueries.apps(read));
 
   if (data) {
     return {
       source: appsSpotlightSource,
-      results: { status: "ready", items: appsSpotlightItems(data), readFailed: isError },
+      results: { status: "ready", items: appsSpotlightItems(data), readFailed: isError && fetchStatus !== "fetching" },
     };
   }
 
