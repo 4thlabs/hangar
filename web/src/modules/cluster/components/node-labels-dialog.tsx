@@ -61,7 +61,10 @@ export function NodeLabelsDialog({ node }: { node: SwarmNode }) {
 
 /** The lines of the labels, and their save. */
 function NodeLabelsForm({ node, onSaved }: { node: SwarmNode; onSaved: () => void }) {
-  const initial = labelRows(node.labels);
+  // The labels as the form opened on them: what it changes is told against them, whatever the swarm read since, so
+  // that a label another operator added or changed meanwhile stands.
+  const [baseline] = useState(node.labels);
+  const initial = labelRows(baseline);
   const nextId = useRef(initial.length);
   const save = useMutation(clusterMutations.changeLabels());
   const engineLabels = sortedLabels(node.engineLabels);
@@ -70,7 +73,7 @@ function NodeLabelsForm({ node, onSaved }: { node: SwarmNode; onSaved: () => voi
     defaultValues: { rows: initial },
     onSubmit: async ({ value, formApi }) => {
       try {
-        await save.mutateAsync({ node: node.id, data: labelChanges(node.labels, value.rows) });
+        await save.mutateAsync({ node: node.id, data: labelChanges(baseline, value.rows) });
         toastSuccess(m.cluster_labels_saved(), m.cluster_labels_saved_description({ hostname: node.hostname }));
         onSaved();
       } catch (failure) {
@@ -171,7 +174,7 @@ function NodeLabelsForm({ node, onSaved }: { node: SwarmNode; onSaved: () => voi
       <form.Subscribe selector={state => [state.values.rows, errorText([state.errorMap.onSubmit])] as const}>
         {([rows, formError]) => {
           const isValid = rows.every(row => labelProblem(row, rows) === null);
-          const canSave = isValid && !changesNothing(labelChanges(node.labels, rows));
+          const canSave = isValid && !changesNothing(labelChanges(baseline, rows));
 
           return (
             <>
