@@ -16,6 +16,7 @@ import {
   getDockerOverviewMockHandler,
   getDockerProjectsMockHandler,
   getJobsListMockHandler,
+  getSelfUpdateStatusMockHandler,
   getServicesArcaneMockHandler,
   getServicesBackrestMockHandler,
   getServicesBeszelMockHandler,
@@ -612,7 +613,11 @@ describe("/", () => {
 
     dashboard();
     // What `/settings` reads, on the way.
-    network.use(getStoreStatusMockHandler({ url: "u", installed: false, sync: null }), getJobsListMockHandler([]));
+    network.use(
+      getStoreStatusMockHandler({ url: "u", installed: false, sync: null }),
+      getJobsListMockHandler([]),
+      getSelfUpdateStatusMockHandler({ state: "unavailable", reason: "no_container" }),
+    );
 
     const router = renderAt("/");
 

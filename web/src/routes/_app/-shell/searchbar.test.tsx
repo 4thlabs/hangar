@@ -1,6 +1,11 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { getJobsListMockHandler, getStoreAppsMockHandler, getStoreStatusMockHandler } from "#libs/api/mock";
+import {
+  getJobsListMockHandler,
+  getSelfUpdateStatusMockHandler,
+  getStoreAppsMockHandler,
+  getStoreStatusMockHandler,
+} from "#libs/api/mock";
 import { network } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
@@ -74,7 +79,12 @@ describe("the navbar's search", () => {
   });
 
   it("is disabled on a page with no search", async () => {
-    network.use(getStoreStatusMockHandler({ url: "u", installed: false, sync: null }), getJobsListMockHandler([]));
+    network.use(
+      getStoreStatusMockHandler({ url: "u", installed: false, sync: null }),
+      getJobsListMockHandler([]),
+      getSelfUpdateStatusMockHandler({ state: "unavailable", reason: "no_container" }),
+    );
+
     renderAt("/settings");
 
     await waitFor(() => expect(field().disabled).toBe(true));

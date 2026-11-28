@@ -1,4 +1,5 @@
-import type { Job, JobState, SyncOperation } from "#libs/api";
+import type { Job, JobState, SelfUpdateUnavailable, SyncOperation } from "#libs/api";
+import type { ColorMode } from "#libs/preferences";
 import type { SettingsTabId } from "#modules/settings/helpers/settings-tab.ts";
 import { m } from "#paraglide/messages.js";
 
@@ -31,7 +32,20 @@ export const settingsLabels = {
     env: m.settings_tabs_env,
     config: m.settings_tabs_config,
     jobs: m.settings_tabs_jobs,
+    hangar: m.settings_tabs_hangar,
   } satisfies Record<SettingsTabId, () => string>,
+  /** Why Hangar cannot update itself where it runs, or not now. */
+  selfUpdateUnavailable: {
+    no_container: m.settings_unavailable_no_container,
+    no_compose: m.settings_unavailable_no_compose,
+    in_progress: m.settings_unavailable_in_progress,
+  } satisfies Record<SelfUpdateUnavailable, () => string>,
+  /** What each color mode is called. */
+  colorModes: {
+    light: m.settings_modes_light,
+    dark: m.settings_modes_dark,
+    system: m.settings_modes_system,
+  } satisfies Record<ColorMode, () => string>,
   /** What the store's card says of a sync, by its operation. */
   sync: {
     install: {

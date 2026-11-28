@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, LogOutIcon } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronDownIcon, LogOutIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 import { authMutations, authQueries } from "#modules/auth/api/auth-queries.ts";
 import { Button } from "#modules/common/ui/button.tsx";
@@ -17,7 +17,7 @@ import { Spinner } from "#modules/common/ui/spinner.tsx";
 import { m } from "#paraglide/messages.js";
 import { UserAvatar } from "#routes/_app/-shell/user-avatar.tsx";
 
-/** The signed-in user, and signing out. Its user settings and its language come with the issue of `/user/settings`. */
+/** The signed-in user, their settings, and signing out. The page is English only: it has no language to pick. */
 export function UserMenu() {
   const { data: user } = useQuery(authQueries.session());
   const navigate = useNavigate();
@@ -72,6 +72,17 @@ export function UserMenu() {
               </div>
             </div>
           </DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuItem
+            render={
+              <Link to="/user/settings">
+                <SettingsIcon />
+                <span>{m.common_shell_user_settings()}</span>
+              </Link>
+            }
+          />
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>

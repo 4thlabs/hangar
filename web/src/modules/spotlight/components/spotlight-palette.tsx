@@ -1,0 +1,235 @@
+import { Autocomplete } from "@base-ui/react/autocomplete";
+import { useNavigate } from "@tanstack/react-router";
+import { FileIcon, SearchIcon, SettingsIcon, UserCogIcon } from "lucide-react";
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import type {
+  SpotlightAction,
+  SpotlightIcon as SpotlightIconData,
+  SpotlightItem,
+  SpotlightSource,
+  SpotlightSourceResults,
+} from "#modules/common/helpers/spotlight-items.ts";
+import { Badge } from "#modules/common/ui/badge.tsx";
+import { Dialog, DialogContent, DialogTitle } from "#modules/common/ui/dialog.tsx";
+import { spotlightView, type SpotlightGroup } from "#modules/spotlight/helpers/spotlight-view.ts";
+import {
+  parseSpotlightInput,
+  shortcutLabel,
+  spotlightAction,
+  spotlightActionKey,
+  spotlightActionKeys,
+  spotlightPlatform,
+  type SpotlightPlatform,
+} from "#modules/spotlight/helpers/spotlight.ts";
+import { m } from "#paraglide/messages.js";
+
+/** Whether the palette is open, and the id of the source it is narrowed to, if any. */
+export type SpotlightState = { open: boolean; scope: string | null };
+
+type SpotlightPaletteProps = {
+  state: SpotlightState;
+  onStateChange: (state: SpotlightState) => void;
+  /** Every source, in the order their groups show, with what each has to show. */
+  sources: readonly SpotlightSourceResults[];
+};
+
+/** The search palette: every source, or the one its shortcut or prefix names. Its state is the caller's. */
+export function SpotlightPalette({ state, onStateChange, sources }: SpotlightPaletteProps) {
+  const [input, setInput] = useState("");
+  const [highlighted, setHighlighted] = useState<SpotlightItem | undefined>(undefined);
+  const navigate = useNavigate();
+  const platform = spotlightPlatform(navigator.userAgent);
+  const view = spotlightView(sources, state.scope, input.trim());
+  const { scope } = view;
+
+  function handleOpenChange(open: boolean) {
+    onStateChange({ open, scope: open ? state.scope : null });
+
+    if (!open) {
+      setInput("");
+    }
+  }
+
+  /** A prefix typed first narrows the search, then leaves the field: the badge shows the scope from there. */
+  function handleInputChange(value: string) {
+    const parsed = parseSpotlightInput(
+      value,
+      sources.map(({ source }) => source),
+    );
+
+    if (!scope && parsed.scope) {
+      onStateChange({ open: true, scope: parsed.scope.id });
+      setInput(parsed.query);
+
+      return;
+    }
+
+    setInput(value);
+  }
+
+  function perform(action: SpotlightAction) {
+    if (action.kind === "navigate") {
+      void navigate({ href: action.href });
+    } else {
+      window.open(action.url, "_blank", "noopener");
+    }
+
+    handleOpenChange(false);
+  }
+
+  /**
+   * Base UI leaves Enter alone as soon as a modifier is held, so every modified Enter is read here: ⌘ (Ctrl off Apple
+   * devices), with or without Shift, picks another action, and any other modifier does what Enter does.
+   */
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    const isModifiedEnter = event.key === "Enter" && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+
+    if (isModifiedEnter && highlighted) {
+      event.preventDefault();
+      perform(spotlightAction(highlighted, spotlightActionKey(event, platform)));
+
+      return;
+    }
+
+    if (event.key === "Backspace" && input === "" && scope) {
+      onStateChange({ open: true, scope: null });
+    }
+  }
+
+  function handleItemClick(item: SpotlightItem, event: MouseEvent) {
+    perform(spotlightAction(item, spotlightActionKey(event, platform)));
+  }
+
+  return (
+    <Dialog open={state.open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        showCloseButton={false}
+        className="top-[15svh] flex max-h-[70svh] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+      >
+        <DialogTitle className="sr-only">{m.spotlight_palette_search()}</DialogTitle>
+        <Autocomplete.Root
+          open
+          inline
+          mode="none"
+          autoHighlight="always"
+          keepHighlight
+          items={view.groups}
+          filteredItems={view.groups}
+          itemToStringValue={(item: SpotlightItem) => item.label}
+          value={input}
+          onValueChange={handleInputChange}
+          onItemHighlighted={setHighlighted}
+        >
+          <Autocomplete.InputGroup className="flex items-center gap-2 border-b px-3">
+            <SearchIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            {scope && <Badge variant="secondary">{scope.label()}</Badge>}
+            <Autocomplete.Input
+              className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              aria-label={m.spotlight_palette_search()}
+              placeholder={
+                scope
+                  ? m.spotlight_palette_scoped_placeholder({ source: scope.label() })
+                  : m.spotlight_palette_placeholder()
+              }
+              onKeyDown={handleKeyDown}
+            />
+          </Autocomplete.InputGroup>
+
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+            <Autocomplete.Empty>
+              <p className="px-3 py-6 text-center text-muted-foreground">
+                {view.isLoading ? m.spotlight_palette_loading() : m.spotlight_palette_empty()}
+              </p>
+            </Autocomplete.Empty>
+            <Autocomplete.List>
+              {(group: SpotlightGroup) => (
+                <Autocomplete.Group key={group.source.id} items={group.items} className="not-last:mb-2">
+                  <Autocomplete.GroupLabel className="px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                    {group.source.label()}
+                  </Autocomplete.GroupLabel>
+                  <Autocomplete.Collection>
+                    {(item: SpotlightItem) => (
+                      <Autocomplete.Item
+                        key={item.id}
+                        value={item}
+                        onClick={event => handleItemClick(item, event)}
+                        className="flex cursor-default items-center gap-3 rounded-md px-3 py-2 outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                      >
+                        <SpotlightIcon icon={item.icon} />
+                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{item.actions.enter.label}</span>
+                      </Autocomplete.Item>
+                    )}
+                  </Autocomplete.Collection>
+                </Autocomplete.Group>
+              )}
+            </Autocomplete.List>
+            {view.failed.map(source => (
+              <p key={source.id} role="alert" className="px-3 py-2 text-destructive">
+                {m.spotlight_palette_source_failed({ source: source.label() })}
+              </p>
+            ))}
+          </div>
+        </Autocomplete.Root>
+        <SpotlightFooter
+          highlighted={highlighted}
+          scope={scope}
+          sources={sources.map(({ source }) => source)}
+          platform={platform}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** What an item shows before its label. */
+function SpotlightIcon({ icon }: { icon: SpotlightIconData | undefined }) {
+  switch (icon?.kind) {
+    case undefined:
+      return <span className="size-5 shrink-0" />;
+    case "image":
+      return <img src={icon.url} alt="" className="size-5 shrink-0 object-contain" />;
+    case "page":
+      return <FileIcon className="size-5 shrink-0 text-muted-foreground" />;
+    case "settings":
+      return <SettingsIcon className="size-5 shrink-0 text-muted-foreground" />;
+    case "user":
+      return <UserCogIcon className="size-5 shrink-0 text-muted-foreground" />;
+  }
+}
+
+type SpotlightFooterProps = {
+  highlighted: SpotlightItem | undefined;
+  scope: SpotlightSource | null;
+  sources: readonly SpotlightSource[];
+  platform: SpotlightPlatform;
+};
+
+/** What each key does on the highlighted item, and, before a scope is picked, how to pick one. */
+function SpotlightFooter({ highlighted, scope, sources, platform }: SpotlightFooterProps) {
+  // Only the keys the item gives an action of its own: the others repeat Enter's.
+  const hints = spotlightActionKeys.flatMap(({ name, shortcut }) => {
+    const action = highlighted?.actions[name];
+
+    return action ? [{ name, shortcut, action }] : [];
+  });
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+      {hints.map(({ name, shortcut, action }) => (
+        <span key={name}>
+          <kbd>{shortcutLabel(shortcut, platform)}</kbd> {action.label}
+        </span>
+      ))}
+      {!scope && (
+        <span className="ml-auto flex gap-3">
+          {sources.map(source => (
+            <span key={source.id}>
+              <kbd>{source.prefix}</kbd> {source.label()} · <kbd>{shortcutLabel(source.shortcut, platform)}</kbd>
+            </span>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}

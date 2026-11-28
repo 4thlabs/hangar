@@ -379,6 +379,31 @@ AVIF, and one of no type as a JPEG: anything else, a page of a proxy or an SVG, 
 on Hangar's origin, is a 404 like a missing image. The answer carries `X-Content-Type-Options: nosniff`, and the browser
 keeps it a day, `Cache-Control: private, max-age=86400`.
 
+### The search palette
+
+The navbar's palette opens on Ctrl+K, ⌘K on Apple devices, or from its button, on every source; Alt+A or Alt+P, ⌥A or
+⌥P, opens it on the apps or on the pages alone, as typing `@` or `/` first does. The apps come from `GET
+/api/spotlight/apps`, the installed apps by name, read from the store alone, so that the palette lists them with Docker
+down, each with `https://<container>.<DOMAIN>` when its main service sets `traefik.enable=true`. The page reads them
+only while the palette is open, and again each time it opens. Enter opens an app the reverse proxy serves in a new tab,
+and goes to the page of any other; Ctrl+Enter goes to its page, and Ctrl+Shift+Enter to its editor. The pages, the
+navbar's, each settings tab and the user's settings, are the page's own. Each module gives its source as a pure
+function of what it reads, in its `helpers/`, and the shell composes them.
+
+### Hangar's update of itself
+
+**Settings → Hangar** reads `GET /api/self-update`: the image Hangar was started from, from its container's compose
+labels, its container named by the server's hostname, which Docker sets to its short id. It says instead why Hangar
+cannot update itself: no container of that name, a container compose did not create, or an update that runs.
+**Update Hangar** asks first, then `POST /api/self-update` starts the relay, `hangar-self-update`, as the Waku version
+does. The relay runs from the image Hangar runs, by its id, and pulls Hangar's service, then recreates it alone with
+`up -d --no-deps`. It mounts the daemon's socket, from where Hangar's own comes, and the project's folders at their
+paths on the host. The relay a previous update left is removed first, and a start while one runs is refused with a 409,
+`self_update.in_progress`; the server takes the starts one at a time. The relay stays once done, for `docker logs`.
+
+**User settings**, from the user's menu, picks the palette and the color mode, which the browser keeps in two cookies
+and applies at once. The page is English only: there is no language to pick.
+
 ## Database
 
 Hangar keeps its own state in SQLite, through Drizzle: the Better Auth tables

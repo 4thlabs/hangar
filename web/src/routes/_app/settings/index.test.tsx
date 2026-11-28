@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EnvChanges, JobRun, StoreStatus, StoreSync } from "#libs/api";
+import type { EnvChanges, JobRun, SelfUpdateView, StoreStatus, StoreSync } from "#libs/api";
 import {
   getConfigReadMockHandler,
   getConfigSaveMockHandler,
@@ -9,6 +9,8 @@ import {
   getJobsCancelMockHandler,
   getJobsListMockHandler,
   getJobsRunMockHandler,
+  getSelfUpdateStartMockHandler,
+  getSelfUpdateStatusMockHandler,
   getStoreAppsMockHandler,
   getStoreStatusMockHandler,
   getStoreSyncMockHandler,
@@ -27,9 +29,16 @@ const running: StoreSync = {
 /** A store cloned from its URL, no sync running. */
 const cloned: StoreStatus = { url: "https://example.com/store.git", installed: true, sync: null };
 
-/** What `/settings` reads whatever its tab: the store's status, `cloned`, and no job run. A test's own handlers win. */
+/**
+ * What `/settings` reads whatever its tab: the store's status, `cloned`, no job run, and Hangar's image. A test's own
+ * handlers win.
+ */
 function settingsPage() {
-  network.use(getStoreStatusMockHandler(cloned), getJobsListMockHandler([]));
+  network.use(
+    getStoreStatusMockHandler(cloned),
+    getJobsListMockHandler([]),
+    getSelfUpdateStatusMockHandler({ state: "ready", image: "ghcr.io/4thlabs/hangar:latest" }),
+  );
 }
 
 afterEach(() => {
@@ -705,5 +714,62 @@ describe("/settings#jobs", () => {
     expect(await screen.findByText("This run of a job has ended already.")).toBeDefined();
     expect(await screen.findByText("Completed")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Cancel the update of the apps" })).toBeNull();
+  });
+});
+
+describe("/settings#hangar", () => {
+  it("shows the image an update pulls, and starts the update once confirmed", async () => {
+    const starts = countCalls();
+    let status: SelfUpdateView = { state: "ready", image: "ghcr.io/4thlabs/hangar:latest" };
+
+    settingsPage();
+    network.use(
+      getSelfUpdateStatusMockHandler(() => status),
+      getSelfUpdateStartMockHandler(() => {
+        status = { state: "unavailable", reason: "in_progress" };
+
+        return { image: "ghcr.io/4thlabs/hangar:latest" };
+      }),
+    );
+
+    renderAt("/settings#hangar");
+
+    expect(await screen.findByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Update Hangar" }));
+    expect(starts("POST /api/self-update")).toBe(0);
+
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Update" }));
+
+    expect(await screen.findByText("Update started")).toBeDefined();
+    expect(await screen.findByText("An update of Hangar is already running.")).toBeDefined();
+    expect(starts("POST /api/self-update")).toBe(1);
+    expect(screen.getByRole("button", { name: "Update Hangar" })).toHaveProperty("disabled", true);
+  });
+
+  it("says why Hangar cannot update itself, and offers no update", async () => {
+    settingsPage();
+    network.use(getSelfUpdateStatusMockHandler({ state: "unavailable", reason: "no_compose" }));
+    renderAt("/settings#hangar");
+
+    expect(await screen.findByText("Hangar was not started with Docker Compose.")).toBeDefined();
+    expect(screen.getByLabelText<HTMLInputElement>("Image").value).toBe("—");
+    expect(screen.getByRole("button", { name: "Update Hangar" })).toHaveProperty("disabled", true);
+  });
+
+  it("says why a start was refused", async () => {
+    settingsPage();
+    network.use(
+      getSelfUpdateStartMockHandler(() => {
+        throw coded(409, { code: "self_update.in_progress", message: "an update of Hangar is already running" });
+      }),
+    );
+
+    renderAt("/settings#hangar");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update Hangar" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Update" }));
+
+    expect(await screen.findByText("Launch failed")).toBeDefined();
+    expect(screen.getAllByText("An update of Hangar is already running.").length).toBeGreaterThan(0);
   });
 });

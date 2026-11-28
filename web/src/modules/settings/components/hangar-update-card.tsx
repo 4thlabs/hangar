@@ -1,0 +1,109 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowUpFromLineIcon } from "lucide-react";
+import { useState } from "react";
+import type { SelfUpdateView } from "#libs/api";
+import { ConfirmDialog } from "#modules/common/components/confirm-dialog.tsx";
+import { PendingButton } from "#modules/common/components/pending-button.tsx";
+import { QueryRegion } from "#modules/common/components/region.tsx";
+import { toastFailure, toastSuccess } from "#modules/common/components/toast.ts";
+import { describeError } from "#modules/common/helpers/error-message.ts";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "#modules/common/ui/field.tsx";
+import { Input } from "#modules/common/ui/input.tsx";
+import { Skeleton } from "#modules/common/ui/skeleton.tsx";
+import { settingsMutations, settingsQueries } from "#modules/settings/api/settings-queries.ts";
+import { settingsLabels } from "#modules/settings/helpers/settings-labels.ts";
+import { m } from "#paraglide/messages.js";
+
+/**
+ * Hangar's update of itself: the image it pulls, read from its container's compose labels, and the start of the relay
+ * container that pulls it and recreates Hangar, after a confirmation.
+ */
+export function HangarUpdateCard() {
+  const status = useQuery(settingsQueries.selfUpdate());
+
+  return (
+    <Card className="w-full max-w-2xl">
+      <CardHeader>
+        <CardTitle>{m.settings_hangar_title()}</CardTitle>
+        <CardDescription>{m.settings_hangar_description()}</CardDescription>
+      </CardHeader>
+      <QueryRegion
+        query={status}
+        failure={m.settings_hangar_read_failed()}
+        fallback={
+          <CardContent>
+            <Skeleton className="h-16 w-full" />
+          </CardContent>
+        }
+      >
+        {view => <HangarUpdateContent view={view} error={status.error} />}
+      </QueryRegion>
+    </Card>
+  );
+}
+
+type HangarUpdateContentProps = {
+  view: SelfUpdateView;
+  /** Why the last read failed, when the view shown is that of an earlier one. */
+  error: Error | null;
+};
+
+/** The image, or why there is none, and the button that starts the update once confirmed. */
+function HangarUpdateContent({ view, error }: HangarUpdateContentProps) {
+  const [confirming, setConfirming] = useState(false);
+  const start = useMutation(settingsMutations.startSelfUpdate());
+
+  function update() {
+    setConfirming(false);
+    start.mutate(undefined, {
+      // Nothing more comes back: if the registry has a newer image, the server stops in a moment.
+      onSuccess: () => toastSuccess(m.settings_hangar_started(), m.settings_hangar_started_message()),
+      onError: failure => toastFailure(m.settings_hangar_start_failed(), failure),
+    });
+  }
+
+  return (
+    <>
+      <CardContent>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="hangar-image">{m.settings_hangar_image()}</FieldLabel>
+            <Input
+              id="hangar-image"
+              value={view.state === "ready" ? view.image : "—"}
+              readOnly
+              aria-describedby="hangar-image-status"
+            />
+            <FieldDescription id="hangar-image-status">
+              {error && describeError(error)}
+              {view.state === "ready"
+                ? m.settings_hangar_tag_hint()
+                : settingsLabels.selfUpdateUnavailable[view.reason]()}
+            </FieldDescription>
+          </Field>
+        </FieldGroup>
+      </CardContent>
+      <CardFooter>
+        <PendingButton
+          type="button"
+          pending={start.isPending}
+          pendingLabel={m.settings_hangar_starting()}
+          icon={<ArrowUpFromLineIcon data-icon="inline-start" />}
+          disabled={view.state !== "ready"}
+          onClick={() => setConfirming(true)}
+        >
+          {m.settings_hangar_update()}
+        </PendingButton>
+      </CardFooter>
+      <ConfirmDialog
+        open={confirming}
+        title={m.settings_hangar_confirm_title()}
+        description={m.settings_hangar_confirm_description()}
+        confirmLabel={m.settings_hangar_confirm()}
+        onConfirm={update}
+        onCancel={() => setConfirming(false)}
+      />
+    </>
+  );
+}

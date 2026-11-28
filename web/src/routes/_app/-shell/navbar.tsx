@@ -9,6 +9,7 @@ import { NotificationsMenu } from "#modules/notifications/components/notificatio
 import { m } from "#paraglide/messages.js";
 import { isNavigationActive, navigationCategories } from "#routes/_app/-shell/navigations.ts";
 import { NavbarSearch } from "#routes/_app/-shell/searchbar.tsx";
+import { NavbarSpotlight } from "#routes/_app/-shell/spotlight.tsx";
 import { useCurrentPath } from "#routes/_app/-shell/use-current-path.ts";
 import { UserMenu } from "#routes/_app/-shell/user-menu.tsx";
 
@@ -88,8 +89,8 @@ function SettingsButton() {
 }
 
 /**
- * The bar at the top of every page, with the search field of the pages that have one, and the notifications' bell. Its
- * spotlight and terminal come with the issues of their areas, in the places the Waku version gives them.
+ * The bar at the top of every page, with the search palette, the search field of the pages that have one, and the
+ * notifications' bell. Its terminal comes with the issue of its area, in the place the Waku version gives it.
  */
 export function AppNavbar() {
   // Below `md`, the field drops under the bar once the magnifier opens it; from `md` it sits in the bar.
@@ -124,6 +125,9 @@ export function AppNavbar() {
           >
             <SearchIcon />
           </Button>
+          {/* On the left at every width: on a phone the right-hand cluster has no room left, the centred brand would
+              cover it. */}
+          <NavbarSpotlight />
           <Brand />
           <DesktopNavigation />
         </div>
