@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
@@ -440,6 +440,7 @@ describe("/cluster", () => {
 
     clusterPage();
     network.use(
+      // By hand: orval's handler sends a finished body, and `feed()` answers a GET; this stream stays open.
       http.post("*/api/docker/swarm/stacks/:stack/deploy", () => {
         const body = new ReadableStream<Uint8Array>({
           start: controller => {
@@ -532,5 +533,48 @@ describe("/cluster", () => {
 
     expect(await screen.findByText("The cluster is created: this node is its first manager.")).toBeDefined();
     expect(screen.getByRole("button", { name: "Join" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("waits for the join commands read again before a token can be regenerated", async () => {
+    let release = () => {};
+
+    const released = new Promise<void>(resolve => {
+      release = resolve;
+    });
+
+    let reads = 0;
+
+    clusterPage();
+    network.use(
+      getSwarmJoinCommandsMockHandler(async () => {
+        reads += 1;
+
+        if (reads > 1) {
+          await released;
+        }
+
+        return {
+          worker: "docker swarm join --token SWMTKN-1-w nas:2377",
+          manager: "docker swarm join --token SWMTKN-1-m nas:2377",
+        };
+      }),
+    );
+
+    const { queryClient } = renderAt("/cluster").options.context;
+    const regenerate = () => screen.getAllByRole("button", { name: "Regenerate" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Tokens" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show the commands" }));
+    await screen.findByText("docker swarm join --token SWMTKN-1-w nas:2377");
+
+    expect(regenerate().map(button => button.hasAttribute("disabled"))).toEqual([false, false]);
+
+    act(() => void queryClient.invalidateQueries({ queryKey: ["swarm-join-commands"] }));
+
+    await waitFor(() => expect(regenerate().map(button => button.hasAttribute("disabled"))).toEqual([true, true]));
+
+    release();
+
+    await waitFor(() => expect(regenerate().map(button => button.hasAttribute("disabled"))).toEqual([false, false]));
   });
 });

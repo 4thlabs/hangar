@@ -19,6 +19,8 @@ export type StreamOptions<T, S> = {
   onOpen?: () => void;
   /** The stream's end came. */
   onEnd?: () => void;
+  /** The stream failed: its answer was refused or lost, or it closed before an end it requires. */
+  onFail?: () => void;
 };
 
 /** The most items that wait for a frame before they are folded all the same: a hidden tab runs no frame. */
@@ -130,11 +132,19 @@ export function useEventStream<T, S>(initial: S | (() => S), options: StreamOpti
             if (error !== undefined) {
               setStatus("error");
               setFailure(error);
+              latest.current.onFail?.();
 
               return;
             }
 
-            setStatus(latest.current.requiresEnd ? "error" : "ended");
+            if (latest.current.requiresEnd) {
+              setStatus("error");
+              latest.current.onFail?.();
+
+              return;
+            }
+
+            setStatus("ended");
           },
         },
         request,

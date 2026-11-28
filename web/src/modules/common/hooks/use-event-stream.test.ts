@@ -125,6 +125,35 @@ describe("useEventStream", () => {
     expect(result.current.state).toEqual(["pulled"]);
   });
 
+  it("tells of a failure, a refusal or a close before an end it requires, and of no end that came", async () => {
+    const refusal = coded(409, { code: "compose.app_busy", params: { app: "alpha" }, message: "alpha is busy" });
+    const cut = stream();
+    const ended = stream();
+    const onFail = vi.fn();
+
+    answer("/output", refusal, cut.response, ended.response);
+
+    const { result } = renderHook(() =>
+      useEventStream<Item, readonly string[]>([], { ...lines, requiresEnd: true, onFail }),
+    );
+
+    act(() => result.current.read("/output", []));
+    await waitFor(() => expect(onFail).toHaveBeenCalledTimes(1));
+
+    act(() => result.current.read("/output", []));
+    act(() => cut.close());
+    await waitFor(() => expect(onFail).toHaveBeenCalledTimes(2));
+
+    act(() => result.current.read("/output", []));
+    act(() => {
+      ended.send({ kind: "end" });
+      ended.close();
+    });
+
+    await waitFor(() => expect(result.current.status).toBe("ended"));
+    expect(onFail).toHaveBeenCalledTimes(2);
+  });
+
   it("ends a stream closed before an end it does not require", async () => {
     const written = stream();
 

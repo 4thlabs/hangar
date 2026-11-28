@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { getSwarmDeployUrl, type StackDeployEvent } from "#libs/api";
 import { staleAfterDeploy } from "#modules/cluster/api/cluster-queries.ts";
 import { applyDeployEvents, emptyDeployOutput, type DeployOutput } from "#modules/cluster/helpers/deploy-output.ts";
@@ -24,17 +24,12 @@ export function useStackDeploy() {
     requiresEnd: true,
     onOpen: readSwarmAgain,
     onEnd: readSwarmAgain,
+    // A deploy refused, or whose output was cut short, may have changed the swarm all the same: it goes on there.
+    onFail: readSwarmAgain,
   });
 
   const { status, failure } = stream;
   const isFailed = status === "error";
-
-  // A deploy refused, or whose output was cut short, changed the swarm as far as the page can tell: it goes on there.
-  useEffect(() => {
-    if (stack !== null && isFailed) {
-      staleAfterDeploy.forEach(queryKey => void queryClient.invalidateQueries({ queryKey }));
-    }
-  }, [queryClient, stack, isFailed]);
 
   return {
     /** The stack whose deploy is shown, `null` for none. */
