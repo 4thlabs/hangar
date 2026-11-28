@@ -10,7 +10,7 @@ dist
 *.pem
 plans/
 
-# SQLite
+# The database of Hangar 1.x, which a data directory of a checkout run before 2.0 may hold
 *.db
 
 # Rust

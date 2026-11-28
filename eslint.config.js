@@ -265,11 +265,8 @@ const looseModulesFile = {
 };
 
 export default [
-  // `web/src` is the Rust server's page, which follows the same rules, and its own in the last block.
   {
     ignores: [
-      "src/modules/common/ui/**",
-      "src/app/pages.gen.ts",
       "web/src/modules/common/ui/**",
       "web/src/libs/api/generated.ts",
       "web/src/libs/api/generated.msw.ts",
@@ -278,15 +275,15 @@ export default [
     ],
   },
   {
-    files: ["src/**/*.ts", "web/src/**/*.ts"],
+    files: ["web/src/**/*.ts"],
     languageOptions: parserFor(["typescript"]),
   },
   {
-    files: ["src/**/*.tsx", "web/src/**/*.tsx"],
+    files: ["web/src/**/*.tsx"],
     languageOptions: parserFor(["typescript", "jsx"]),
   },
   {
-    files: ["src/**/*.{ts,tsx}", "web/src/**/*.{ts,tsx}"],
+    files: ["web/src/**/*.{ts,tsx}"],
     linterOptions: { reportUnusedDisableDirectives: "off" },
     plugins: { "@stylistic": stylistic },
     rules: {

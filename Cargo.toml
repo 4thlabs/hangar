@@ -47,7 +47,7 @@ output = "web/openapi.json"
 # Run in `web/`. `--no`: the orval of the page's package-lock.json, which `npm ci` installs, never one npx downloads.
 after = [["npx", "--no", "orval"]]
 
-# Run by `cargo quoll dev`, ready once its url accepts a connection, on a port of its own beside the Waku version's
+# Run by `cargo quoll dev`, ready once its url accepts a connection, on a port of its own beside a Hangar container's
 # 3010. The page's vite.config.ts proxies `/api` to this url, and `env` tells the server to listen there: the three
 # change together.
 [[workspace.metadata.quoll.server]]

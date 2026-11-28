@@ -3,19 +3,9 @@
 Everything the Apps page does to a stack is `docker compose` underneath, and the CLI gives you the
 same commands from a terminal: same store, same `.env.global`, same start order.
 
-It runs from a checkout of this repository, with Node 24, against the variables of a `.env` at its
-root (see [`.env.example`](../.env.example)):
-
-```bash
-git clone https://github.com/4thlabs/hangar.git && cd hangar
-npm ci
-cp .env.example .env   # point HANGAR_DATA_DIR and HANGAR_STORE_URL at your setup
-node bin/cli.js --help
-```
-
-The Node CLI is not shipped in the container image. A Rust binary, `hangar`, takes the same `store`
-commands. It ships in the image, and each release attaches it as a static binary for the host. See
-[the Rust binary](#the-rust-binary). The Node CLI goes with the Waku version, which the image no longer runs.
+The CLI is `hangar`, the crate `hangar-cli` of the Cargo workspace, on the same core as the server. It runs
+[in the container](#in-the-container), [on the host](#on-an-unraid-host) from a release, or
+[from a checkout](#from-a-checkout).
 
 ## Commands
 
@@ -26,7 +16,7 @@ Then links every app `hangar.yml` lists, plus the shared files, and adds the var
 reference to `.env.global`.
 
 ```bash
-node bin/cli.js store install
+hangar store install
 ```
 
 ### `store up [args...]`
@@ -35,7 +25,7 @@ Brings every listed stack up, detached, in the order `hangar.yml` lists them. Ex
 passed to `docker compose up`.
 
 ```bash
-node bin/cli.js store up --pull always
+hangar store up --pull always
 ```
 
 ### `store down [args...]`
@@ -55,9 +45,9 @@ Runs any `docker compose` command against a target, which is one of:
 - **`pull`**, covering every listed stack (as do `up` and `down` above).
 
 ```bash
-node bin/cli.js store jellyfin logs -f
-node bin/cli.js store Media restart
-node bin/cli.js store pull
+hangar store jellyfin logs -f
+hangar store Media restart
+hangar store pull
 ```
 
 On several stacks, `up` and `start` follow the category order, `down` and `stop` reverse it and
@@ -89,11 +79,11 @@ The target is one of:
   covers the apps of every category.
 
 ```bash
-node bin/cli.js swarm deploy            # every app with a compose.swarm.yml, in category order
-node bin/cli.js swarm miniflux deploy   # one app; extra args go to docker stack deploy
-node bin/cli.js swarm Media rm          # a category, in reverse order
-node bin/cli.js swarm miniflux ps
-node bin/cli.js swarm miniflux logs db -f --tail 50   # the miniflux_db service, every task
+hangar swarm deploy            # every app with a compose.swarm.yml, in category order
+hangar swarm miniflux deploy   # one app; extra args go to docker stack deploy
+hangar swarm Media rm          # a category, in reverse order
+hangar swarm miniflux ps
+hangar swarm miniflux logs db -f --tail 50   # the miniflux_db service, every task
 ```
 
 `swarm` and `store` are independent: an app can run with compose and in the swarm at the same time,
@@ -111,21 +101,9 @@ docker stack deploy -c compose.yml -c compose.swarm.yml miniflux
 
 Runs `docker stack ls`: the stacks running in the swarm, deployed by Hangar or not.
 
-## The Rust binary
+## How it runs
 
-`hangar`, the crate `hangar-cli` of the Cargo workspace, runs the `store` and `swarm` commands above on the Rust
-core, with the same invocations: same targets, same order, same `docker compose` and `docker stack` calls. The Node
-CLI goes with the Waku version, which the image no longer runs.
-
-It runs [in the container](#in-the-container), [on the host](#on-an-unraid-host) from a release, or
-from a checkout:
-
-```bash
-cargo build --release -p hangar-cli     # target/release/hangar
-cargo run -p hangar-cli -- store up     # or straight from the checkout
-```
-
-Like the Node CLI, it reads the `.env` of the working directory as dotenv does (values as they are
+It reads the `.env` of the working directory as dotenv does (values as they are
 written, `$` included, a line it cannot read skipped), the environment taking precedence, and passes
 its variables on to `docker` and `git`. It needs only what a command uses: `HANGAR_DATA_DIR`, and
 `HANGAR_STORE_URL` for `store install`.
@@ -146,28 +124,28 @@ its variables on to `docker` and `git`. It needs only what a command uses: `HANG
 
 A command with an argument the table does not list, as `down --volumes` or `up -d --build`, is
 passed through as well, and so is an `up` on a target without `-d`, `--detach`, `--wait` or
-`--no-start`, which attaches to its stack as with the Node CLI: it runs on a single stack alone. `store up` adds `-d`.
+`--no-start`, which attaches to its stack: it runs on a single stack alone. `store up` adds `-d`.
 A target with no command runs `docker compose` alone, which prints its help.
 
-Passed through, a command runs in the order of its name, as with the Node CLI: `up`, `start` and
+Passed through, a command runs in the order of its name: `up`, `start` and
 `restart` in the category order, `down` and `stop` in reverse, stopping at the first failure, any
 other on every stack at once, reporting the first failure at the end. Its first word is the
 command: an option before it, as `store jellyfin -p traefik down`, is refused, as it would change
 the project or the file the target pins.
 
 ```bash
-cargo run -p hangar-cli -- store jellyfin logs -f
-cargo run -p hangar-cli -- store jellyfin exec jellyfin sh
-cargo run -p hangar-cli -- store Media stop
-cargo run -p hangar-cli -- swarm deploy
-cargo run -p hangar-cli -- swarm miniflux logs db -f
+hangar store jellyfin logs -f
+hangar store jellyfin exec jellyfin sh
+hangar store Media stop
+hangar swarm deploy
+hangar swarm miniflux logs db -f
 ```
 
 A `swarm` verb on one app named directly is given the terminal, as `store` passes a command through; on a group,
 `deploy` runs one app at a time in the order of `hangar.yml`, `rm` in reverse, both stopping at the first failure, and
 any other verb on every app at once, each run to its end, the first failure reported at the end.
 
-`user hash`, the Rust server's alone, asks a password twice on the terminal, without echo, and prints its hash, alone,
+`user hash` asks a password twice on the terminal, without echo, and prints its hash, alone,
 for a user of `hangar.yml` (see [the store](store.md#users)); without a terminal it reads the first line of stdin,
 `printf '%s\n' "$PASSWORD" | hangar user hash`. It needs no variable. The hash goes in `passwordHash`, or in
 Hangar's own `.env` as `<NAME>_PASSWORD_HASH`, the user's name in upper case with each character that is not an
@@ -178,33 +156,29 @@ variable:
 THOMAS_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
 ```
 
-Where it differs from the Node CLI:
+A few more rules:
 
-- `swarm deploy` adds the variables the app references to `.env.global` first, as an install does, which the Node
-  CLI leaves to the install: a `compose.swarm.yml` added since may reference one it did not seed.
+- `swarm deploy` adds the variables the app references to `.env.global` first, as an install does: a
+  `compose.swarm.yml` added since may reference one the install did not seed.
 - `swarm <target>` with no verb, or a verb it does not know, names the verbs there are; `logs` with no service asks
   for one.
-- It says when `docker` or `git` is not installed, where the Node CLI prints the system's error, and,
-  once a command whose output it prints failed, when docker has no `compose`, as docker says it
-  among that output. A command given the terminal, and `store ls`, leave it to docker.
+- It says when `docker` or `git` is not installed, and, once a command whose output it prints failed, when docker has
+  no `compose`, as docker says it among that output. A command given the terminal, and `store ls`, leave it to docker.
 - Every stack is checked before any runs: a listed stack that is not installed fails the command
-  before the others run, where the Node CLI runs those before it.
+  before the others run.
 - On a category, a stack listed in several categories runs at its first place in `hangar.yml`.
-- Any command but one passed through on a single stack prints compose's output on stdout, as
-  below, where the Node CLI hands it the terminal.
 - `up` counts `--wait`, `--no-start` and `--detach=true` as not attaching, the last value of a
-  flag winning as with compose, where the Node CLI knows `-d` and `--detach` alone.
-- An option before the command's name is refused, where the Node CLI passes it to compose.
+  flag winning as with compose.
 
 A command passed through on a single stack is given the terminal, as `docker compose` run by hand:
 its stdin, its TTY, its colours and its Ctrl-C, so that `exec`, `logs -f` and an attached `up` work
 as with compose itself, and its exit code is compose's. Any other command prints the output of `docker
 compose` as it comes, stdout and stderr together on stdout, the lines of the stacks that run at once
-interleaved as the Node CLI shows them. Compose prints its progress as plain lines rather than
+interleaved. Compose prints its progress as plain lines rather than
 redrawing it, its output being piped. `store install` and `store ls` print on the terminal, as git
 and compose print there.
 
-Like the Node CLI, `up`, `restart` and `down` stop at the first failure, and `pull` runs on every
+`up`, `restart` and `down` stop at the first failure, and `pull` runs on every
 stack and reports the first failure at the end. The binary exits with the failed command's own code,
 1 when it refused or failed before running one.
 
@@ -282,3 +256,13 @@ hangar store up
 The `compose.yml` sets `HANGAR_DATA_DIR` for the container itself, so the line changes nothing
 there. To run it from any folder, export both variables in root's shell profile, which `go` has to
 write again at each boot as well.
+
+### From a checkout
+
+With Rust, from a clone of this repository, against the variables of a `.env` at its root (see
+[`.env.example`](../.env.example)):
+
+```bash
+cargo build --release -p hangar-cli     # target/release/hangar
+cargo run -p hangar-cli -- store up     # or straight from the checkout
+```

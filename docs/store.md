@@ -320,7 +320,7 @@ A hash of the environment is checked as the file's is. While one that a user tak
 nobody in, and its log names the variable. So too when two users with no `passwordHash` have names that give the
 same variable, and the environment sets it: give one of them a `passwordHash`, or another name.
 
-The identity provider, when the server has one (see [development](development.md#the-rust-server)),
+The identity provider, when the server has one (see [development](development.md#signing-in)),
 signs in only a user this list references: the one whose `oidcSubject` is the subject it gives,
 or else one with no `oidcSubject` whose `email` it gives as verified. Anyone else is sent back to
 the sign-in page, which says so. A user with an `oidcSubject` signs in by it alone, so that a

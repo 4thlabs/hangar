@@ -1,37 +1,9 @@
 # Conventions
 
-The TypeScript has two homes until #181 removes the Waku version, which is no longer the published image. `src/` is
-the Waku version: the sections below marked "`src/` only" are its conventions, and #181 removes them with it. `web/`,
-the Rust server's page, follows [`docs/web/CODING_RULES.md`](docs/web/CODING_RULES.md) and
-[ADR 0002](docs/adr/0002-web-design.md): read them before writing or reviewing its code. Both follow the import
-mapping, "Responsive layouts", and the readability rules of the coding rules.
-
-## Libraries under `src/libs`
-
-`src/` only, until #181.
-
-- One entry point = one `index.ts`, which only re-exports. Implementation goes in named files
-  beside it (`format/index.ts` → `format/relative-time.ts`, `docker/server/index.ts` →
-  `server.ts`).
-- Inside a library, import relatively. From outside, only through a barrel: `#libs/docker`, never
-  `#libs/docker/compose.ts`. Needing a file directly means the library is missing an entry point.
-- Nested entry points are free — `#libs/db/server`, `#libs/hangar/server`, `#libs/docker/mock`
-  need no configuration. Test doubles get one, so a mock never sits in the public barrel.
-
-## Modules under `src/modules`
-
-`src/` only, until #181. `web/`'s are [below](#the-page-in-websrc).
-
-- One module per page domain (`apps`, `store`, `settings`, `auth`, `notifications`, `widgets`
-  for the dashboard), holding its `actions/`, `components/`, `hooks/` and plain `.ts` helpers at
-  its root. Shared code and the app shell (shadcn `ui/`, navbar, providers, theme atoms) live in
-  `common`. `spotlight` is the search palette: its engine and the list of its sources; each source
-  sits in the module of its domain (`apps/spotlight-source.ts`).
-- An action belongs to the module whose page calls it. A module may import another directly.
-- Import deeply through `#modules/…` (the existing `#*` rule), with the extension. No barrel: one
-  re-exporting both `"use server"` and `"use client"` files drags server code into client bundles.
-- `src/app` keeps only what Waku needs (`srcDir`): `pages/` as thin shells, `middleware/`, `api/`,
-  styles.
+Hangar is a server in Rust, in the Cargo workspace at the root, and its page in `web/`. The page follows
+[`docs/web/CODING_RULES.md`](docs/web/CODING_RULES.md) and [ADR 0002](docs/adr/0002-web-design.md): read them before
+writing or reviewing its code. The Rust code follows [`docs/rust/CODING_RULES.md`](docs/rust/CODING_RULES.md), as
+[below](#rust).
 
 ## The page in `web/src`
 
@@ -117,18 +89,19 @@ import of `messages/en.json` anywhere, and no file directly under `modules/`. A 
 
 ## Import mapping
 
-For `src/` and `web/`, which has the same.
+`web/package.json`'s:
 
 ```json
 "imports": {
   "#libs/*": "./src/libs/*/index.ts",
+  "#paraglide/*": "./src/paraglide/*",
   "#*": "./src/*"
 }
 ```
 
-Two rules, and they are not meant to grow: when a specifier does not resolve, add the missing
-`index.ts`, never a per-library line. `tsconfig.json` mirrors them. `web/` has a third, `"#paraglide/*":
-"./src/paraglide/*"`, for what Paraglide compiles (#214), mirrored in its `tsconfig.json` too.
+Two rules, and they are not meant to grow: when a specifier does not resolve, add the missing `index.ts`, never a
+per-library line. The third, `#paraglide/*`, is for what Paraglide compiles (#214). `web/tsconfig.json` mirrors the
+three.
 
 Do not retry these, all verified here:
 
@@ -139,22 +112,6 @@ Do not retry these, all verified here:
 - A fallback array recovers from an invalid target, not a missing file.
 - A suffix after the star (`"#libs/*.ts"`) works in Node but not in vite, which builds the regex
   without escaping the dot: `#libs/widgets` silently resolves to `src/libs/widg.ts`.
-
-## `server-only`
-
-`src/` only, until #181.
-
-A library carries no guard: it takes its dependencies by injection, and the guard sits in the
-composition root that binds them — `notifications/notifications.ts` (class) vs
-`notifications/server/server.ts` (`import "server-only"` + the instance). Same split as
-`hangar`, `docker`, `db`.
-
-Required, because three entry points are plain Node, where `server-only` throws and `.tsx` cannot
-load at all: `bin/cli.js`, `node src/libs/db/utils/migrate.ts`, and the Sidequest worker
-(`sidequest.jobs.js`, outside the bundle). A job gets its dependencies from the worker's own
-composition root, `src/libs/jobs/worker.ts`. Keep `#libs/hangar` free of JSX, and with it
-`src/modules/widgets/config/widgets.ts` and the `descriptor.ts` files it lists, which it imports: a
-descriptor reaches its components only through `import()`.
 
 ## Classes
 
@@ -212,32 +169,6 @@ descriptor reaches its components only through `import()`.
 - `static` stays only for a real factory or constant of a class that has instances, as `Preferences.fromCookies` or
   `WidgetIcon.dashboard`. `ApiError extends Error` and the test doubles with instances are classes as before.
 
-`src/` keeps its own rule, until #181:
-
-A library's unit of work is a class taking its dependencies as constructor arguments — that is
-what lets a test pass an in-memory database instead of mocking a module.
-
-Helpers and constants are static members of a class, in libraries and modules alike: no free
-function or module-level `const`. The exceptions are React components and hooks, Waku page exports
-(`getConfig`), `"use server"` action exports, test fixtures under `mock/`, and the commander
-definitions in `src/cli`.
-
-## Translations
-
-`src/` only, until #181. `web/` is English only: see the Rust section.
-
-- Every word the UI shows sits in a catalog, a module's `messages.ts`:
-  `class AppsMessages { static readonly en = {…}; static readonly fr: typeof AppsMessages.en = {…} }`. English
-  gives the shape, so a key missing in French is a type error. A message that interpolates is a function of one
-  object, `remove: ({ key }: { key: string }) => …`, and one that counts picks its form with `Plural.select`.
-- Read it with `t`, a dotted path checked by `tsc`. In a client component, `useTranslation(Catalog)`; in a server
-  component, an action or an API route, `ServerTranslation.get(Catalog)`; anywhere else,
-  `Translation.create(Catalog, locale)`. Each also hands back `locale`, for numbers and dates through `IntlFormats`.
-- What outlives the request is filed in no language: a notification stores a key and its parameters
-  (`Notifications.message`) and is rendered where the reader is known (`NotificationText.render`).
-- Logs, the messages libraries throw, and the CLI stay in English. A library that speaks to the user takes its words
-  from the caller, which reads them from a catalog: `HostShells.open(size, TerminalMessages[locale].shell)`.
-
 ## Responsive layouts
 
 One tree, never one per breakpoint: a subtree hidden with `md:hidden` is still mounted, and every
@@ -247,13 +178,12 @@ differences as classes on a single element.
 
 ## Code readability
 
-The readability rules are in [`docs/web/CODING_RULES.md`](docs/web/CODING_RULES.md#readability), for `src/` too
-until #181.
+The readability rules are in [`docs/web/CODING_RULES.md`](docs/web/CODING_RULES.md#readability).
 
 ## Rust
 
-The server is in Rust, in the Cargo workspace at the root: the image runs it since #181, which removes the Waku
-version. The TypeScript conventions are above and in `docs/web/CODING_RULES.md`. The Rust code follows
+The server is in Rust, in the Cargo workspace at the root, which the image runs. Hangar 1.x was a Waku app, which #181
+removed. The TypeScript conventions are above and in `docs/web/CODING_RULES.md`. The Rust code follows
 [`docs/rust/CODING_RULES.md`](docs/rust/CODING_RULES.md): read it before writing or reviewing Rust.
 
 ```
@@ -266,32 +196,28 @@ crates/
 web/              # the server's page: a Vite SPA on the TanStack Query hooks orval writes from the document
 ```
 
-`web/` is a package of its own, beside Waku's: the switch removes the root's without touching it. It follows
-[`docs/web/CODING_RULES.md`](docs/web/CODING_RULES.md), with the same import mapping, the root's Prettier and ESLint
-(`npm run lint` covers `web/src`), and its own oxlint for the rules that read types (`npm run lint --prefix web`). It
-takes from `src/` what a page it moves needs, copied: the Waku version keeps its own until the switch. Its
-`src/libs/api/generated.ts`, its MSW handlers `generated.msw.ts`, and `web/openapi.json` are written by
-`cargo quoll gen`, never committed. Its `src/routeTree.gen.ts` is not committed either: TanStack Router writes it from
-the route files of `src/routes/`, by its Vite plugin in `vite` and the tests, and by `tsr generate` at the start of
-the `build`, `typecheck` and `lint` scripts, which run `tsc` and oxlint before Vite. Nor is its `src/paraglide/`:
-Paraglide compiles it from `messages/en.json`, by its Vite plugin in `vite` and the tests, as virtual modules but for
-its entries, and by `paraglide-js compile` first in the same three scripts, to disk, for `tsc` and oxlint. Its design is
-[ADR 0002](docs/adr/0002-web-design.md), accepted on 2026-11-26, and the `hangar-web` skill gives its rules in short.
-Where the ADR and the sections for `src/` differ, `web/` follows the ADR: no class made only of statics, and its words
-in Paraglide's `messages/en.json`.
+`web/` is a package of its own. The root keeps only the repository's tooling, a private package with Prettier and ESLint
+alone. `web/` follows [`docs/web/CODING_RULES.md`](docs/web/CODING_RULES.md), with the import mapping above, the root's
+Prettier and ESLint (`npm run lint` covers `web/src`), and its own oxlint for the rules that read types
+(`npm run lint --prefix web`). Its `src/libs/api/generated.ts`, its MSW handlers `generated.msw.ts`, and
+`web/openapi.json` are written by `cargo quoll gen`, never committed. Its `src/routeTree.gen.ts` is not committed
+either: TanStack Router writes it from the route files of `src/routes/`, by its Vite plugin in `vite` and the tests, and
+by `tsr generate` at the start of the `build`, `typecheck` and `lint` scripts, which run `tsc` and oxlint before Vite.
+Nor is its `src/paraglide/`: Paraglide compiles it from `messages/en.json`, by its Vite plugin in `vite` and the tests,
+as virtual modules but for its entries, and by `paraglide-js compile` first in the same three scripts, to disk, for
+`tsc` and oxlint. Its design is [ADR 0002](docs/adr/0002-web-design.md), accepted on 2026-11-26, and the `hangar-web`
+skill gives its rules in short.
 
-The page is English only, decided with the maintainer on 2026-11-24: the Translations section above is the Waku
-version's alone, until the switch. `web/` has no `t()` and no language switch: Paraglide has one locale, `en`, which
-its default strategy gives, writing it in the cookie `PARAGLIDE_LOCALE`. A second locale will keep `setLocale`'s
-reload of the page, as the React compiler caches what `m.x()` returned. Its words are written in English in
-`web/messages/en.json`, Paraglide's catalog (ADR 0002, decision 5, as #214 amended it on 2026-11-27), and `Intl`
-formats dates and numbers in English. A page's words carry its section's module as their prefix, the shell's
-`common_` (#204), and a component's its module's on any page whose route composes it (#188). A page moved from `src/` takes the English words of its `messages.ts`, without the French.
+The page is English only, decided with the maintainer on 2026-11-24. `web/` has no `t()` and no language switch:
+Paraglide has one locale, `en`, which its default strategy gives, writing it in the cookie `PARAGLIDE_LOCALE`. A second
+locale will keep `setLocale`'s reload of the page, as the React compiler caches what `m.x()` returned. Its words are
+written in English in `web/messages/en.json`, Paraglide's catalog (ADR 0002, decision 5, as #214 amended it on
+2026-11-27), and `Intl` formats dates and numbers in English. A page's words carry its section's module as their prefix,
+the shell's `common_` (#204), and a component's its module's on any page whose route composes it (#188).
 
-The Rust server runs its jobs in its own process, in memory (`crates/server/src/jobs.rs`): a scheduler, its crons
-read by the core's `CronSchedule`, and queues of one job at a time. The Sidequest worker and its composition root,
-above, are the Waku version's alone until the switch; a job of the Rust server takes what it works with from `App`,
-as a route does.
+The server runs its jobs in its own process, in memory (`crates/server/src/jobs.rs`): a scheduler, its crons read by
+the core's `CronSchedule`, and queues of one job at a time. A job takes what it works with from `App`, as a route
+does.
 
 ### Errors the page shows
 
@@ -348,13 +274,14 @@ npm run lint --prefix web   # oxlint's type-aware rules, on orval's TypeScript
 npm test --prefix web
 ```
 
-The root's `ci` job runs `npm run lint`, ESLint on `src/` and `web/src`, warnings as errors.
+The root's `ci` job runs `npm run format:check`, Prettier on the whole repository, and `npm run lint`, ESLint on
+`web/src`, warnings as errors.
 
 A change to the contract rewrites its snapshot: `SNAPSHOT=overwrite cargo test -p hangar-api --test openapi`, and
 the diff is reviewed.
 
-`cargo run -p hangar-cli -- <args>` runs the binary, and `cargo quoll dev` the server, orval and Vite, beside the
-Waku version's `npm run dev`. The Docker image builds the server and the binary in its `server` stage, on Alpine, the
+`cargo run -p hangar-cli -- <args>` runs the binary, and `cargo quoll dev` the server, orval and Vite. The Docker
+image builds the server and the binary in its `server` stage, on Alpine, the
 contract's document in its `contract` stage and the page from it in its `page` stage, and ships `hangar-server`,
 `/usr/local/bin/hangar` and the page in `/app/web`. CI's `image-check` job builds the image on every run. CI's `cli`
 job builds the binary static for the host, x86_64 and aarch64 musl, and a `v*` tag attaches it to its release. A build

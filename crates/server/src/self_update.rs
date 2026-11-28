@@ -1,6 +1,5 @@
 //! Hangar's update of itself, on the core's: the image it pulls, read from its container's compose labels, and the
-//! relay container that pulls it and recreates Hangar's service, as the Waku version's `update-hangar.ts` and
-//! `self-update.ts` do.
+//! relay container that pulls it and recreates Hangar's service.
 
 use std::sync::Arc;
 
