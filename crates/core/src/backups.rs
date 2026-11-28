@@ -116,7 +116,7 @@ impl<R: CommandRunner> AppBackups<R> {
     /// The backups of `data_dir`'s apps, their compose commands run by `runner`. The container Hangar runs in is told
     /// by this process's hostname, which Docker gives a container as its short id.
     pub fn new(data_dir: DataDir, runner: R) -> Self {
-        Self::with_hostname(data_dir, runner, Services::hostname())
+        Self::with_hostname(data_dir, runner, crate::Environment::hostname())
     }
 
     /// The backups of [`new`](Self::new), the container Hangar runs in told by `hostname`.

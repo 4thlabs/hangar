@@ -8,7 +8,9 @@
 //! that comes back. The jobs run on their crons in the server's process, one at a time per queue: the image check, which
 //! tells the Docker pages the apps that have an update, and the update of those apps, every night.
 //! The dashboard's widgets read their services, one route each, through a quoll contract of each service's own: a
-//! card asks the parts it shows, each a call of the service, kept by the call and made only when a page asks.
+//! card asks the parts it shows, each a call of the service, kept by the call and made only when a page asks. The search
+//! palette lists the installed apps from the store alone, and Hangar updates itself through a relay container that
+//! pulls its image and recreates its compose service.
 
 mod app;
 mod app_locks;
@@ -20,8 +22,10 @@ mod failure;
 mod health;
 mod jobs;
 mod notifications;
+mod self_update;
 mod services;
 mod settings;
+mod spotlight;
 mod store;
 mod swarm;
 mod timestamp;

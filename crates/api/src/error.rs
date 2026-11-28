@@ -654,6 +654,22 @@ pub enum ErrorCode {
         /// The server's origin, `HANGAR_URL`'s.
         origin: String,
     },
+
+    /// Hangar cannot update itself: it does not run in a Docker container.
+    #[serde(rename = "self_update.no_container")]
+    SelfUpdateNoContainer,
+
+    /// Hangar cannot update itself: its container was not created by Docker Compose.
+    #[serde(rename = "self_update.no_compose")]
+    SelfUpdateNoCompose,
+
+    /// An update of Hangar runs already.
+    #[serde(rename = "self_update.in_progress")]
+    SelfUpdateInProgress,
+
+    /// The relay of Hangar's update could not be created or started.
+    #[serde(rename = "self_update.start_failed")]
+    SelfUpdateStartFailed,
 }
 
 /// An error as a body carries it, as a store sync's: its code, its params, and its English message, which the page
@@ -771,7 +787,10 @@ impl ErrorCode {
             | Self::NotRaftMember { .. }
             | Self::ManagerNotRemovable { .. }
             | Self::NodeNotDown { .. }
-            | Self::DaemonRefused { .. } => StatusCode::CONFLICT,
+            | Self::DaemonRefused { .. }
+            | Self::SelfUpdateNoContainer
+            | Self::SelfUpdateNoCompose
+            | Self::SelfUpdateInProgress => StatusCode::CONFLICT,
             Self::ConfigSyntax { .. }
             | Self::ConfigInvalid { .. }
             | Self::InvalidVariableName { .. }
@@ -826,7 +845,8 @@ impl ErrorCode {
             | Self::BackupTimedOut { .. }
             | Self::BackupFailed { .. }
             | Self::DeployFailed { .. }
-            | Self::RemoveFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+            | Self::RemoveFailed { .. }
+            | Self::SelfUpdateStartFailed => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -1021,6 +1041,10 @@ impl ErrorCode {
             Self::CrossOrigin { origin } => {
                 format!("the request comes from another origin than {origin}")
             }
+            Self::SelfUpdateNoContainer => "Hangar does not run in a Docker container".to_owned(),
+            Self::SelfUpdateNoCompose => "Hangar was not started with Docker Compose".to_owned(),
+            Self::SelfUpdateInProgress => "an update of Hangar is already running".to_owned(),
+            Self::SelfUpdateStartFailed => Self::hinted("the update of Hangar could not start"),
         }
     }
 

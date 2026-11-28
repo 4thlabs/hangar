@@ -1,6 +1,6 @@
 //! Docker, through its Engine API: the containers of each compose project, their logs and stats, the images they run,
-//! what their registries serve now, the usage of the whole host, the daemon's events, and the swarm: its nodes, the
-//! tasks of its stacks and the logs of their services.
+//! what their registries serve now, the usage of the whole host, the daemon's events, the swarm: its nodes, the tasks
+//! of its stacks and the logs of their services, and Hangar's update of itself, through a relay container.
 //!
 //! [`Docker`] is the client. Each of its reads is fresh, never cached: caching them belongs to the server, which
 //! follows [`Docker::events`] to know when a read went stale.
@@ -30,6 +30,7 @@ mod images;
 mod logs;
 mod overview;
 mod registry;
+mod self_update;
 mod stats;
 mod swarm;
 
@@ -42,6 +43,7 @@ pub use events::DockerChange;
 pub use images::{ImageDigests, RunningImage};
 pub use overview::{ContainerCounts, DockerOverview, ImageCounts, VolumeCounts};
 pub use registry::RegistryDigests;
+pub use self_update::{SelfUpdateError, SelfUpdateTarget, SelfUpdateUnavailable};
 pub use stats::{ContainerMetrics, StatsFrame};
 pub use swarm::{
     JoinCommands, JoinRequest, JoinRole, LabelChanges, NodeAction, NodeAvailability, NodeRefusal,

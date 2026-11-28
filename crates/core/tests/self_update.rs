@@ -1,0 +1,471 @@
+//! Hangar's update of itself, against a fake daemon served on port 0 that answers what the test tells it and records
+//! each request: what the read and the start inspect, and the relay the start creates, removes and starts.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use axum::body::{Body, Bytes};
+use axum::extract::State;
+use axum::http::{Method, StatusCode, Uri, header::CONTENT_TYPE};
+use axum::response::Response;
+use hangar_core::{Docker, SelfUpdateError, SelfUpdateTarget, SelfUpdateUnavailable};
+use serde_json::{Value, json};
+
+/// The hostname of Hangar's container, its short id.
+const HANGAR: &str = "4f1c2a9e7b3d";
+
+/// The relay's name.
+const RELAY: &str = "hangar-self-update";
+
+/// A request the fake daemon got.
+#[derive(Debug, Clone)]
+struct Request {
+    method: Method,
+    path: String,
+    query: Option<String>,
+    body: Option<Value>,
+}
+
+/// A daemon that answers each `METHOD /path` as the test says, Docker's 404 of a container that does not exist
+/// otherwise, and records the requests.
+#[derive(Debug, Default)]
+struct FakeDaemon {
+    answers: Mutex<HashMap<String, (StatusCode, Value)>>,
+    requests: Mutex<Vec<Request>>,
+}
+
+impl FakeDaemon {
+    /// Serves the daemon on port 0, and a client of it.
+    async fn serve() -> (Arc<Self>, Docker) {
+        let daemon = Arc::new(Self::default());
+        let router = axum::Router::new()
+            .fallback(Self::answer)
+            .with_state(Arc::clone(&daemon));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("its address");
+
+        tokio::spawn(async move { axum::serve(listener, router).await });
+
+        let docker = Docker::with_host(&format!("tcp://{address}")).expect("a client");
+
+        (daemon, docker)
+    }
+
+    /// Serves the daemon, Hangar's container inspected as `hangar`, the relay as `relay` when there is one, and its
+    /// create, start and remove answered as Docker does.
+    async fn with(hangar: &Value, relay: Option<&Value>) -> (Arc<Self>, Docker) {
+        let (daemon, docker) = Self::serve().await;
+
+        daemon
+            .on(
+                &format!("GET /containers/{HANGAR}/json"),
+                StatusCode::OK,
+                hangar,
+            )
+            .on(
+                "POST /containers/create",
+                StatusCode::CREATED,
+                &json!({ "Id": "relay-id", "Warnings": [] }),
+            )
+            .on(
+                "POST /containers/relay-id/start",
+                StatusCode::NO_CONTENT,
+                &Value::Null,
+            )
+            .on(
+                &format!("DELETE /containers/{RELAY}"),
+                StatusCode::NO_CONTENT,
+                &Value::Null,
+            );
+
+        if let Some(relay) = relay {
+            daemon.on(
+                &format!("GET /containers/{RELAY}/json"),
+                StatusCode::OK,
+                relay,
+            );
+        }
+
+        (daemon, docker)
+    }
+
+    /// Answers `route`, as `GET /containers/abc/json`, with `status` and `body`; no body for a `null` one.
+    fn on(&self, route: &str, status: StatusCode, body: &Value) -> &Self {
+        self.answers
+            .lock()
+            .expect("no test panics with the lock")
+            .insert(route.to_owned(), (status, body.clone()));
+        self
+    }
+
+    /// The requests that were not reads.
+    fn changes(&self) -> Vec<Request> {
+        self.requests
+            .lock()
+            .expect("no test panics with the lock")
+            .iter()
+            .filter(|request| request.method != Method::GET)
+            .cloned()
+            .collect()
+    }
+
+    async fn answer(
+        State(daemon): State<Arc<Self>>,
+        method: Method,
+        uri: Uri,
+        body: Bytes,
+    ) -> Response {
+        let path = uri
+            .path()
+            .strip_prefix("/v1.44")
+            .expect("the API's version")
+            .to_owned();
+        let route = format!("{method} {path}");
+
+        daemon
+            .requests
+            .lock()
+            .expect("no test panics with the lock")
+            .push(Request {
+                method,
+                path: path.clone(),
+                query: uri.query().map(str::to_owned),
+                body: serde_json::from_slice(&body).ok(),
+            });
+
+        let (status, body) = daemon
+            .answers
+            .lock()
+            .expect("no test panics with the lock")
+            .get(&route)
+            .cloned()
+            .unwrap_or_else(|| {
+                (
+                    StatusCode::NOT_FOUND,
+                    json!({ "message": format!("No such container: {path}") }),
+                )
+            });
+        let body = if body.is_null() {
+            Body::empty()
+        } else {
+            Body::from(body.to_string())
+        };
+
+        Response::builder()
+            .status(status)
+            .header(CONTENT_TYPE, "application/json")
+            .body(body)
+            .expect("a response")
+    }
+}
+
+/// Hangar's container as compose creates it from `/srv/hangar/compose.yml` and a shared file, the daemon's socket
+/// mounted from `/run/docker.sock`.
+fn hangar() -> Value {
+    json!({
+        "Id": format!("{HANGAR}0000"),
+        "Image": "sha256:current",
+        "State": { "Running": true },
+        "Config": {
+            "Image": "ghcr.io/4thlabs/hangar:latest",
+            "Labels": {
+                "com.docker.compose.project": "hangar",
+                "com.docker.compose.service": "hangar",
+                "com.docker.compose.project.working_dir": "/srv/hangar",
+                "com.docker.compose.project.config_files": "/srv/hangar/compose.yml,/srv/shared/proxy.yml",
+            },
+        },
+        "Mounts": [
+            { "Type": "bind", "Source": "/srv/hangar/data", "Destination": "/srv/hangar/data" },
+            { "Type": "bind", "Source": "/run/docker.sock", "Destination": "/var/run/docker.sock" },
+        ],
+    })
+}
+
+/// A relay that runs, or not.
+fn relay(running: bool) -> Value {
+    json!({ "Id": "old-relay", "State": { "Running": running } })
+}
+
+/// What an update of [`hangar`] pulls and recreates.
+fn target() -> SelfUpdateTarget {
+    SelfUpdateTarget {
+        image: "ghcr.io/4thlabs/hangar:latest".to_owned(),
+        project: "hangar".to_owned(),
+        service: "hangar".to_owned(),
+        working_dir: "/srv/hangar".to_owned(),
+        config_files: vec![
+            "/srv/hangar/compose.yml".to_owned(),
+            "/srv/shared/proxy.yml".to_owned(),
+        ],
+    }
+}
+
+/// The reason of `error`, which must be one.
+fn reason(error: SelfUpdateError) -> SelfUpdateUnavailable {
+    match error {
+        SelfUpdateError::Unavailable(reason) => reason,
+        SelfUpdateError::Docker(error) => panic!("a reason, not {error}"),
+    }
+}
+
+#[tokio::test]
+async fn reads_the_project_the_service_and_the_image_compose_started_hangar_from() {
+    let (_, docker) = FakeDaemon::with(&hangar(), None).await;
+
+    assert_eq!(
+        docker
+            .self_update_target(Some(HANGAR))
+            .await
+            .expect("a target"),
+        target()
+    );
+}
+
+#[tokio::test]
+async fn says_hangar_runs_outside_a_container_when_its_hostname_names_none() {
+    let (daemon, docker) = FakeDaemon::serve().await;
+
+    for hostname in [Some(HANGAR), None] {
+        let error = docker
+            .self_update_target(hostname)
+            .await
+            .expect_err("no container");
+
+        assert_eq!(reason(error), SelfUpdateUnavailable::NoContainer);
+    }
+
+    assert_eq!(
+        daemon.requests.lock().expect("no test panics").len(),
+        1,
+        "no hostname, no call"
+    );
+}
+
+#[tokio::test]
+async fn says_hangar_was_not_started_with_compose_when_a_label_is_missing() {
+    for label in [
+        "com.docker.compose.project",
+        "com.docker.compose.service",
+        "com.docker.compose.project.working_dir",
+        "com.docker.compose.project.config_files",
+    ] {
+        let mut container = hangar();
+
+        container["Config"]["Labels"]
+            .as_object_mut()
+            .expect("labels")
+            .remove(label);
+
+        let (_, docker) = FakeDaemon::with(&container, None).await;
+        let error = docker
+            .self_update_target(Some(HANGAR))
+            .await
+            .expect_err("no compose");
+
+        assert_eq!(reason(error), SelfUpdateUnavailable::NoCompose, "{label}");
+    }
+}
+
+#[tokio::test]
+async fn says_an_update_runs_while_its_relay_runs_and_not_once_it_ended() {
+    let (_, running) = FakeDaemon::with(&hangar(), Some(&relay(true))).await;
+    let (_, ended) = FakeDaemon::with(&hangar(), Some(&relay(false))).await;
+
+    assert_eq!(
+        reason(
+            running
+                .self_update_target(Some(HANGAR))
+                .await
+                .expect_err("in progress")
+        ),
+        SelfUpdateUnavailable::InProgress
+    );
+    assert_eq!(
+        ended
+            .self_update_target(Some(HANGAR))
+            .await
+            .expect("a target"),
+        target()
+    );
+}
+
+#[tokio::test]
+async fn passes_on_a_daemon_that_fails_instead_of_blaming_the_setup() {
+    let (daemon, docker) = FakeDaemon::serve().await;
+
+    daemon.on(
+        &format!("GET /containers/{HANGAR}/json"),
+        StatusCode::INTERNAL_SERVER_ERROR,
+        &json!({ "message": "boom" }),
+    );
+
+    let error = docker
+        .self_update_target(Some(HANGAR))
+        .await
+        .expect_err("a failure");
+
+    assert!(matches!(error, SelfUpdateError::Docker(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn starts_a_relay_from_the_running_image_that_pulls_then_recreates_hangar_alone() {
+    let (daemon, docker) = FakeDaemon::with(&hangar(), None).await;
+
+    assert_eq!(
+        docker
+            .start_self_update(Some(HANGAR))
+            .await
+            .expect("started"),
+        target()
+    );
+
+    let changes = daemon.changes();
+    let routes: Vec<String> = changes
+        .iter()
+        .map(|request| format!("{} {}", request.method, request.path))
+        .collect();
+
+    assert_eq!(
+        routes,
+        ["POST /containers/create", "POST /containers/relay-id/start"]
+    );
+    assert_eq!(changes[0].query.as_deref(), Some("name=hangar-self-update"));
+    assert_eq!(
+        changes[0].body,
+        Some(json!({
+            "Image": "sha256:current",
+            "Entrypoint": [
+                "sh",
+                "-c",
+                r#"docker compose "$@" pull "$SERVICE" && docker compose "$@" up -d --no-deps "$SERVICE""#,
+                "sh",
+                "-p",
+                "hangar",
+                "--project-directory",
+                "/srv/hangar",
+                "-f",
+                "/srv/hangar/compose.yml",
+                "-f",
+                "/srv/shared/proxy.yml",
+            ],
+            "Cmd": [],
+            "Env": ["SERVICE=hangar"],
+            "WorkingDir": "/srv/hangar",
+            "HostConfig": {
+                "Binds": [
+                    "/run/docker.sock:/var/run/docker.sock",
+                    "/srv/hangar:/srv/hangar",
+                    "/srv/shared:/srv/shared",
+                ],
+            },
+        }))
+    );
+}
+
+#[tokio::test]
+async fn mounts_the_daemon_s_own_socket_when_hangar_s_container_mounts_none() {
+    let mut container = hangar();
+
+    container["Mounts"] = Value::Null;
+
+    let (daemon, docker) = FakeDaemon::with(&container, None).await;
+
+    docker
+        .start_self_update(Some(HANGAR))
+        .await
+        .expect("started");
+
+    let create = &daemon.changes()[0];
+
+    assert_eq!(
+        create.body.as_ref().expect("a body")["HostConfig"]["Binds"][0],
+        "/var/run/docker.sock:/var/run/docker.sock"
+    );
+}
+
+#[tokio::test]
+async fn clears_the_relay_a_previous_update_left_behind() {
+    let (daemon, docker) = FakeDaemon::with(&hangar(), Some(&relay(false))).await;
+
+    docker
+        .start_self_update(Some(HANGAR))
+        .await
+        .expect("started");
+
+    let routes: Vec<String> = daemon
+        .changes()
+        .iter()
+        .map(|request| format!("{} {}", request.method, request.path))
+        .collect();
+
+    assert_eq!(
+        routes,
+        [
+            "DELETE /containers/hangar-self-update",
+            "POST /containers/create",
+            "POST /containers/relay-id/start",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_second_update_while_the_first_one_still_runs() {
+    let (daemon, docker) = FakeDaemon::with(&hangar(), Some(&relay(true))).await;
+    let error = docker
+        .start_self_update(Some(HANGAR))
+        .await
+        .expect_err("refused");
+
+    assert_eq!(reason(error), SelfUpdateUnavailable::InProgress);
+    assert!(daemon.changes().is_empty(), "{:?}", daemon.changes());
+}
+
+#[tokio::test]
+async fn starts_nothing_for_hangar_outside_a_container_or_compose() {
+    let mut container = hangar();
+
+    container["Config"]["Labels"] = Value::Null;
+
+    let (daemon, docker) = FakeDaemon::with(&container, None).await;
+
+    assert_eq!(
+        reason(
+            docker
+                .start_self_update(Some(HANGAR))
+                .await
+                .expect_err("no compose")
+        ),
+        SelfUpdateUnavailable::NoCompose
+    );
+    assert_eq!(
+        reason(
+            docker
+                .start_self_update(Some("not-a-container"))
+                .await
+                .expect_err("no container")
+        ),
+        SelfUpdateUnavailable::NoContainer
+    );
+    assert!(daemon.changes().is_empty(), "{:?}", daemon.changes());
+}
+
+#[tokio::test]
+async fn fails_when_the_daemon_refuses_the_relay() {
+    let (daemon, docker) = FakeDaemon::with(&hangar(), None).await;
+
+    daemon.on(
+        "POST /containers/create",
+        StatusCode::CONFLICT,
+        &json!({ "message": "Conflict. The container name \"/hangar-self-update\" is already in use" }),
+    );
+
+    let error = docker
+        .start_self_update(Some(HANGAR))
+        .await
+        .expect_err("refused");
+
+    assert!(matches!(error, SelfUpdateError::Docker(_)), "{error:?}");
+}

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use quoll::{ByteStream, JsonLines};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub(crate) use swarm::{
     NodeInfo, NodeSpec, ServiceInfo, ServiceLogs, SwarmInfo, SwarmInit, SwarmInspection, SwarmJoin,
@@ -24,6 +24,11 @@ quoll::api! {
         GET "/containers/json?all={all}&filters={filters}"
             => list(all: bool, filters: &str) -> Vec<ContainerSummary>;
         GET "/containers/{id}/json" => inspect(id: &str) -> ContainerInspection;
+        POST "/containers/create?name={name}" => create(name: &str, request: &ContainerCreate) -> ContainerCreated;
+        /// Answers 304 for a container that runs already.
+        POST "/containers/{id}/start" => start(id: &str);
+        /// Without `force`: the daemon refuses a container that runs.
+        DELETE "/containers/{id}" => remove(id: &str);
         /// Multiplexed frames, `application/vnd.docker.multiplexed-stream`, or the bytes as they are for a container
         /// with a TTY, `application/vnd.docker.raw-stream`.
         GET "/containers/{id}/logs?follow={follow}&stdout={stdout}&stderr={stderr}&timestamps={timestamps}&tail={tail}"
@@ -144,14 +149,19 @@ pub(crate) struct Port {
     pub(crate) protocol: String,
 }
 
-/// What `GET /containers/{id}/json` adds to the list: the image as it was written, the healthcheck and the restarts.
+/// What `GET /containers/{id}/json` adds to the list: the image as it was written, the healthcheck and the restarts;
+/// and what Hangar's update of itself reads of its own container: its image's id, its labels and its mounts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub(crate) struct ContainerInspection {
+    /// The id of the image it was created from, `sha256:...`.
+    pub(crate) image: String,
     pub(crate) restart_count: Option<u64>,
     pub(crate) state: InspectedState,
     #[serde(deserialize_with = "null_as_default")]
     pub(crate) config: InspectedConfig,
+    #[serde(deserialize_with = "null_as_default")]
+    pub(crate) mounts: Vec<Mount>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -160,13 +170,53 @@ pub(crate) struct InspectedConfig {
     /// The image as the container was created with it, `nginx:alpine`, which the list rewrites as the image's id,
     /// `sha256:...`, once the reference names another image.
     pub(crate) image: String,
+    #[serde(deserialize_with = "null_as_default")]
+    pub(crate) labels: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub(crate) struct InspectedState {
+    pub(crate) running: bool,
     /// Missing for a container that declares no healthcheck.
     pub(crate) health: Option<InspectedHealth>,
+}
+
+/// A mount of a container: a bind mount's `Source` is a path on the host.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub(crate) struct Mount {
+    pub(crate) source: String,
+    pub(crate) destination: String,
+}
+
+/// The body of `POST /containers/create`: what the relay of Hangar's update of itself runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct ContainerCreate {
+    pub(crate) image: String,
+    pub(crate) entrypoint: Vec<String>,
+    /// Empty, so that the image's own command is not passed to the entrypoint.
+    pub(crate) cmd: Vec<String>,
+    /// `NAME=value`.
+    pub(crate) env: Vec<String>,
+    pub(crate) working_dir: String,
+    pub(crate) host_config: CreateHostConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct CreateHostConfig {
+    /// `source:destination`, a host path to a path in the container.
+    pub(crate) binds: Vec<String>,
+}
+
+/// What `POST /containers/create` answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub(crate) struct ContainerCreated {
+    #[serde(rename = "Id")]
+    pub(crate) id: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

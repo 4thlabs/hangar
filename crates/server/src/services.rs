@@ -594,12 +594,17 @@ impl Service {
             .map_err(LoadError::call(format!("build the client of {name}")))
     }
 
-    /// Where the browser opens the service of `container`: `link`, else `https://<container>.<domain>`.
+    /// Where the browser opens the service of `container`: `link`, else [`app_url`](Self::app_url).
     pub(crate) fn link(container: &str, domain: &str, options: &ServiceOptions) -> String {
         options
             .link
             .clone()
-            .unwrap_or_else(|| format!("https://{container}.{domain}"))
+            .unwrap_or_else(|| Self::app_url(container, domain))
+    }
+
+    /// Where the reverse proxy serves `container`: `https://<container>.<domain>`.
+    pub(crate) fn app_url(container: &str, domain: &str) -> String {
+        format!("https://{container}.{domain}")
     }
 
     /// The container `app` runs as, from the store's apps: `app` itself when the store has none of that id.

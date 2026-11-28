@@ -41,13 +41,6 @@ impl Services {
         }
     }
 
-    /// The hostname of this process, when it can be read.
-    pub(super) fn hostname() -> Option<String> {
-        nix::unistd::gethostname()
-            .ok()
-            .and_then(|name| name.into_string().ok())
-    }
-
     /// Stops the services of `app` that have a container running or restarting, by the project's name, the dependents
     /// before what they depend on, and gives them, in the order compose listed them: the ones to start again. None for
     /// an app compose runs nothing of. A `stop` that fails may have stopped some of them already: they are all started
