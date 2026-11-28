@@ -75,12 +75,16 @@ export class Session {
     this.#queryClient.getMutationCache().clear();
   }
 
-  /** Forgets the session the server refused, and goes to `/login` unless the page is there already. */
+  /**
+   * Forgets the session the server refused, and goes to `/login` unless the page is there already. Once it went there,
+   * it forgets the rest of what the user read too, by `forgetUser`'s rule: the next user of the tab sees none of it. A
+   * page that holds unsaved work asks first, and on Stay keeps what it shows until it goes.
+   */
   signedOut(router: SessionRouter): void {
     this.#queryClient.removeQueries({ queryKey: getAuthSessionQueryKey() });
 
     if (router.state.location.pathname !== loginPath) {
-      void router.navigate({ to: loginPath });
+      void router.navigate({ to: loginPath }).then(() => this.forgetUser());
     }
   }
 }

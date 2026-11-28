@@ -47,8 +47,15 @@ function holdingNavigations(setHeld: Dispatch<SetStateAction<HeldNavigation | nu
  */
 export function UnsavedFilesGuard({ paths }: { paths: ReadonlySet<string> }) {
   const [held, setHeld] = useState<HeldNavigation | null>(null);
+  // The files the dialog names: those unsaved when the last navigation was held, kept until it is answered and while
+  // the dialog closes, as a save may end meanwhile.
+  const [shown, setShown] = useState<{ held: HeldNavigation | null; paths: ReadonlySet<string> }>({ held, paths });
   // Made once: the router registers the blocker again whenever its function changes, its `beforeunload` handler too.
   const [shouldBlockFn] = useState(() => holdingNavigations(setHeld));
+
+  if (held && held !== shown.held) {
+    setShown({ held, paths });
+  }
 
   // Registered only while a file is unsaved: the router's `beforeunload` handler with it.
   useBlocker({ shouldBlockFn, disabled: paths.size === 0 });
@@ -60,12 +67,16 @@ export function UnsavedFilesGuard({ paths }: { paths: ReadonlySet<string> }) {
     }
   }, [held, paths.size]);
 
+  // A navigation held when the editor goes, replaced by an error or a page not found, is answered as Stay: what waits
+  // on it, as a sign-out asking first, is not left waiting.
+  useEffect(() => () => held?.answer(false), [held]);
+
   // An alert dialog: a click outside it does nothing, so the navigation stays held, as on Stay. Escape is Stay.
   return (
     <ConfirmDialog
       open={held !== null && paths.size > 0}
-      title={m.store_editor_leave_title({ count: paths.size })}
-      description={m.store_editor_leave_description({ paths: unsavedPathsText(paths) })}
+      title={m.store_editor_leave_title({ count: shown.paths.size })}
+      description={m.store_editor_leave_description({ paths: unsavedPathsText(shown.paths) })}
       confirmLabel={m.store_editor_leave_discard()}
       cancelLabel={m.store_editor_leave_stay()}
       destructive
