@@ -65,9 +65,9 @@ web/
 ```
 
 A message's id is `<module>_<group>_<message>`, in `snake_case`: the module whose pages show it, one group, then the
-message, as `apps_logs_reconnect` and `common_shell_home_link`. A group or a message may take several words
+message, as `apps_logs_button` and `common_shell_home_link`. A group or a message may take several words
 (`apps_totals_running_containers`), and a message with no group of its own gets one (`common_actions_retry`). The code
-calls it as `m.apps_logs_reconnect()`, `import { m } from "#paraglide/messages.js"`, where the words are shown: no
+calls it as `m.apps_logs_button()`, `import { m } from "#paraglide/messages.js"`, where the words are shown: no
 alias of a group, and no call at a module's top level. A message that counts takes the number, and its forms are
 Paraglide variants on it (`countPlural=one`, `countPlural=other`): no caller picks a plural. The labels of an enum are a
 table of `m`'s functions in the module's `helpers/<d>-labels.ts`, `satisfies Record<ProjectStatus, () => string>`. The

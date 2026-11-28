@@ -127,7 +127,7 @@ The Rust server's page, at `/cluster` too, does the same in English: **Create th
 What it adds:
 
 - A deploy or a removal holds its stack: a second one, an install or an uninstall of the app, or a sync of the store,
-  waits for its end, and is refused until then. A compose command on the app runs beside it.
+  is refused until its end. A compose command on the app runs beside it.
 - Uninstalling an app removes its stack too, once compose has taken it down, when the server runs on a manager and
   the swarm runs a stack of it. If Docker refuses, the app is uninstalled all the same, and a notification says the
   stack is left to remove from a manager.

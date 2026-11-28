@@ -128,7 +128,7 @@ init` writes the jsDelivr URL; Hangar loads the plugin from `node_modules`, pinn
 offline, in CI and locally.
 
 - **Ids.** `<module>_<group>_<message>`, in `snake_case`: the module whose pages show the words, one group, then the
-  message, as `apps_logs_reconnect`, `settings_install_running` and `common_shell_home_link`. A group or a message
+  message, as `apps_logs_button`, `settings_install_running` and `common_shell_home_link`. A group or a message
   may take several words (`apps_totals_running_containers`, `widgets_docker_general_stats_title`). No group nests in
   another: a message of `list` and `totals` is in `totals`. A message with no group of its own gets one
   (`common_actions_retry`, `apps_feed_reconnecting`). The module's prefix keeps #204's ownership: the shell's words

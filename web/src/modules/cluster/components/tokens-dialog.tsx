@@ -63,13 +63,13 @@ function JoinCommandsRead() {
       failure={m.cluster_tokens_read_failed()}
       fallback={<Skeleton className="h-32 w-full" />}
     >
-      {read => <JoinCommandsList commands={read} />}
+      {read => <JoinCommandsList commands={read} isReading={commands.isFetching} />}
     </QueryRegion>
   );
 }
 
-/** A command per role, to copy, and its token to regenerate. */
-function JoinCommandsList({ commands }: { commands: JoinCommands }) {
+/** A command per role, to copy, and its token to regenerate, which waits for the commands read again. */
+function JoinCommandsList({ commands, isReading }: { commands: JoinCommands; isReading: boolean }) {
   const rotate = useMutation(clusterMutations.rotateToken());
 
   const copy = async (command: string) => {
@@ -98,7 +98,7 @@ function JoinCommandsList({ commands }: { commands: JoinCommands }) {
           type="button"
           size="sm"
           variant="ghost"
-          disabled={rotate.isPending}
+          disabled={rotate.isPending || isReading}
           onClick={() =>
             rotate.mutate(
               { role },
