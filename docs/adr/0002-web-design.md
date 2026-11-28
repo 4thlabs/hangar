@@ -399,13 +399,13 @@ web/
 - **A second locale, later.** `setLocale` keeps its default, a reload of the page: the React compiler caches what
   `m.x()` returned in each component, which a locale changed in place would leave stale.
 
-**Amended by #232, on the maintainer's decision of 2026-11-28.** The page's i18n folder is Paraglide's: `web/messages/`,
-`web/project.inlang/` and `src/paraglide/`, with no `i18n/` folder of Hangar's own. The label tables are domain code, in
-`helpers/`, keyed by the contract's codes, with a direct `m.x` per value, as Paraglide's "Dynamic messages" advises.
-
 Every word the page shows is the same, with its plurals at 0, 1 and 2 and its formats: a comparison, run once and not
 committed, rendered every message of the old `messages.ts` and of `m` with the same params, and the page's wording
 functions on every error code, notification key and compose action, with identical results.
+
+**Amended by #232, on the maintainer's decision of 2026-11-28.** The page's i18n folder is Paraglide's: `web/messages/`,
+`web/project.inlang/` and `src/paraglide/`, with no `i18n/` folder of Hangar's own. The label tables are domain code, in
+`helpers/`, keyed by the contract's codes, with a direct `m.x` per value, as Paraglide's "Dynamic messages" advises.
 
 ## Decision 6: files
 
