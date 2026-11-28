@@ -1,5 +1,6 @@
-//! The store's routes, served on port 0 and called by reqwest with a session: its apps, installed and uninstalled
-//! against a fake `docker` first in the runtime's `PATH`, `hangar.yml`, `.env.global`, and the start of a sync.
+//! The store's routes, served on port 0 and called by reqwest with a session, on a daemon that does not answer: its
+//! apps, installed and uninstalled against a fake `docker` first in the runtime's `PATH`, `hangar.yml`, `.env.global`,
+//! and the start of a sync.
 
 #![cfg(unix)]
 
@@ -270,7 +271,7 @@ async fn lists_the_apps_of_the_filters_with_the_counts_of_every_app() {
     assert_eq!(all["counts"], json!({ "installed": 1, "available": 2 }));
     assert_eq!(
         all["apps"][0],
-        json!({ "id": "alpha", "name": "Alpha", "icon": "alpha.svg", "installed": true, "swarmReady": false })
+        json!({ "id": "alpha", "name": "Alpha", "icon": "alpha.svg", "installed": true, "swarmReady": false, "url": null })
     );
     assert_eq!(all["apps"][2]["swarmReady"], true);
 
@@ -282,6 +283,73 @@ async fn lists_the_apps_of_the_filters_with_the_counts_of_every_app() {
     assert_eq!(ids(&available), ["beta", "gamma"]);
     assert_eq!(available["counts"], all["counts"]);
     assert_eq!(ids(&both), ["alpha", "beta", "gamma"]);
+}
+
+/// A `compose.yml` whose main service, of the container `container`, the reverse proxy serves.
+fn routed(name: &str, container: &str) -> String {
+    format!(
+        "x-hangar:\n  name: {name}\nservices:\n  main:\n    container_name: {container}\n    labels:\n      - \
+         traefik.enable=true\n"
+    )
+}
+
+#[tokio::test]
+async fn every_app_answered_has_the_url_of_its_container_when_the_reverse_proxy_serves_it() {
+    let fixture = Fixture::new();
+    let store = fixture.data.join("app-store/store");
+
+    fs::write(store.join("alpha/compose.yml"), routed("Alpha", "vault")).expect("written");
+    fs::write(store.join("beta/compose.yml"), routed("Beta", "beta")).expect("written");
+
+    let server = fixture.serve(None).await;
+    let (_, all) = server.get("/api/store/apps").await;
+    let urls: Vec<&Value> = all["apps"]
+        .as_array()
+        .expect("apps")
+        .iter()
+        .map(|app| &app["url"])
+        .collect();
+
+    assert_eq!(
+        urls,
+        [
+            &json!("https://vault.example.com"),
+            &json!("https://beta.example.com"),
+            &Value::Null,
+        ],
+        "gamma sets no traefik.enable=true"
+    );
+
+    let (_, beta) = server.post("/api/store/apps/beta/install").await;
+    let (_, alpha) = server.post("/api/store/apps/alpha/uninstall").await;
+    let (_, gamma) = server.post("/api/store/apps/gamma/install").await;
+    let (_, delta) = server
+        .post_json(
+            "/api/store/apps",
+            &json!({ "id": "delta", "compose": routed("Delta", "delta-web") }),
+        )
+        .await;
+
+    assert_eq!(beta["url"], "https://beta.example.com");
+    assert_eq!(alpha["url"], "https://vault.example.com");
+    assert_eq!(gamma["url"], Value::Null);
+    assert_eq!(delta["url"], "https://delta-web.example.com");
+}
+
+#[tokio::test]
+async fn lists_no_app_before_the_store_is_cloned() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(None).await;
+
+    fs::remove_dir_all(fixture.data.join("app-store/.git")).expect("removed");
+
+    let (status, listing) = server.get("/api/store/apps").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        listing,
+        json!({ "apps": [], "counts": { "installed": 0, "available": 0 } })
+    );
 }
 
 #[tokio::test]
@@ -942,7 +1010,7 @@ async fn creates_an_app_once_compose_accepts_it_and_nothing_otherwise() {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(
         delta,
-        json!({ "id": "delta", "name": "Delta", "icon": null, "installed": false, "swarmReady": false })
+        json!({ "id": "delta", "name": "Delta", "icon": null, "installed": false, "swarmReady": false, "url": null })
     );
     assert_eq!(
         fs::read_to_string(apps.join("delta/compose.yml")).expect("created"),
@@ -1004,7 +1072,7 @@ async fn opens_an_app_whose_compose_yml_does_not_parse_so_that_it_can_be_fixed()
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         opened["app"],
-        json!({ "id": "alpha", "name": "alpha", "icon": null, "installed": true, "swarmReady": false })
+        json!({ "id": "alpha", "name": "alpha", "icon": null, "installed": true, "swarmReady": false, "url": null })
     );
     assert_eq!(opened["files"], json!(["compose.yml"]));
 

@@ -13,6 +13,7 @@ use super::command_log::CommandLog;
 use crate::App;
 use crate::auth::SignedIn;
 use crate::failure::Failure;
+use crate::services::Service;
 
 impl StoreState {
     /// What a new app starts from: what Hangar needs to list it, a name, an icon, a service with its container.
@@ -34,7 +35,7 @@ services:
             .await
             .map_err(|error| Failure::store(ErrorCode::AppsUnreadable, &error))?;
 
-        Ok(apps.into_iter().map(Self::view).collect())
+        Ok(apps.into_iter().map(|app| self.view(app)).collect())
     }
 
     /// The app `id` of the store, if the store carries it.
@@ -87,7 +88,10 @@ services:
         let _claim = self.locks.claim_change(id)?;
         let _change = self.change().await?;
         let app = match self.store.apps().await {
-            Ok(apps) => apps.into_iter().find(|app| app.id == id).map(Self::view),
+            Ok(apps) => apps
+                .into_iter()
+                .find(|app| app.id == id)
+                .map(|app| self.view(app)),
             Err(error @ StoreError::Config { .. }) => {
                 tracing::warn!(app = ?id, error = %Failure::chain(&error), "uninstalling by the link alone");
                 None
@@ -238,6 +242,7 @@ services:
             icon: None,
             installed: false,
             swarm_ready: false,
+            url: None,
         })
     }
 
@@ -265,14 +270,19 @@ services:
         }
     }
 
-    /// `app` as the page shows it.
-    fn view(app: hangar_core::StoreApp) -> StoreApp {
+    /// `app` as the page shows it: its URL that of its container, when the reverse proxy serves it.
+    fn view(&self, app: hangar_core::StoreApp) -> StoreApp {
+        let url = app
+            .routed
+            .then(|| Service::app_url(&app.container_name, &self.domain));
+
         StoreApp {
             id: app.id,
             name: app.name,
             icon: app.icon,
             installed: app.installed,
             swarm_ready: app.swarm_ready,
+            url,
         }
     }
 }
@@ -342,6 +352,7 @@ mod tests {
             icon: None,
             installed,
             swarm_ready: false,
+            url: None,
         }
     }
 

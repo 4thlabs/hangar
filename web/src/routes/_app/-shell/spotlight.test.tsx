@@ -1,22 +1,41 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { StoreApp, StoreApps } from "#libs/api";
 import {
+  getDockerProjectsMockHandler,
   getJobsListMockHandler,
   getSelfUpdateStatusMockHandler,
-  getSpotlightAppsMockHandler,
+  getStoreAppsMockHandler,
   getStoreStatusMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, network } from "#mock/network.ts";
+import { coded, countCalls, network, problem } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
-/** The installed apps as the server lists them: Vaultwarden, which the reverse proxy serves, and Jellyfin. */
+/** An app of the store, which the reverse proxy serves at `url`, or not. */
+function app(id: string, name: string, installed: boolean, url: string | null = null): StoreApp {
+  return { id, name, icon: url ? `${id}.svg` : null, installed, swarmReady: false, url };
+}
+
+/** The store's apps of `apps`, by id as the server lists them, with their counts. */
+function listing(apps: StoreApp[]): StoreApps {
+  const installed = apps.filter(candidate => candidate.installed).length;
+
+  return { apps, counts: { installed, available: apps.length - installed } };
+}
+
+/**
+ * The store's apps: Vaultwarden, which the reverse proxy serves, and Jellyfin, installed; Immich, not installed, which
+ * the palette leaves out.
+ */
+const storeApps = listing([
+  app("immich", "Immich", false),
+  app("jellyfin", "Jellyfin", true),
+  app("vaultwarden", "Vaultwarden", true, "https://bitwarden.example.com"),
+]);
+
+/** The store's apps as the server lists them. */
 function installedApps() {
-  network.use(
-    getSpotlightAppsMockHandler([
-      { id: "jellyfin", name: "Jellyfin", icon: null, url: null },
-      { id: "vaultwarden", name: "Vaultwarden", icon: "vw.svg", url: "https://bitwarden.example.com" },
-    ]),
-  );
+  network.use(getStoreAppsMockHandler(storeApps));
 }
 
 /**
@@ -56,8 +75,8 @@ function field(palette: HTMLElement): HTMLInputElement {
   return within(palette).getByRole<HTMLInputElement>("combobox", { name: "Search" });
 }
 
-// The palette loads at its first opening: its module is transformed once here, before any test waits for it, as a run
-// of every file at once can take longer than a test's wait to transform it.
+// The palette loads once the browser is idle, or at its first opening: its module is transformed once here, before any
+// test waits for it, as a run of every file at once can take longer than a test's wait to transform it.
 beforeAll(async () => {
   await import("#routes/_app/-shell/spotlight-palette.tsx");
 });
@@ -81,7 +100,7 @@ describe("the search palette", () => {
     const router = renderAt("/user/settings");
 
     await screen.findByRole("heading", { name: "User settings" });
-    expect(reads("GET /api/spotlight/apps")).toBe(0);
+    expect(reads("GET /api/store/apps")).toBe(0);
 
     press("k", { ctrlKey: true });
 
@@ -89,6 +108,7 @@ describe("the search palette", () => {
 
     expect(await within(palette).findByText("Vaultwarden")).toBeDefined();
     expect(within(palette).getByText("Jellyfin")).toBeDefined();
+    expect(within(palette).queryByText("Immich")).toBeNull();
     expect(within(palette).getByText("Settings › Hangar")).toBeDefined();
 
     fireEvent.click(within(palette).getByText("Settings › Hangar"));
@@ -120,7 +140,7 @@ describe("the search palette", () => {
 
   it("says the apps could not be read, and still lists the pages", async () => {
     network.use(
-      getSpotlightAppsMockHandler(() => {
+      getStoreAppsMockHandler(() => {
         throw invalidConfig();
       }),
     );
@@ -144,7 +164,7 @@ describe("the search palette", () => {
 
     press("k", { ctrlKey: true });
     expect(await within(await screen.findByRole("dialog")).findByText("Vaultwarden")).toBeDefined();
-    expect(reads("GET /api/spotlight/apps")).toBe(1);
+    expect(reads("GET /api/store/apps")).toBe(1);
 
     press("Escape", {}, field(screen.getByRole("dialog")));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -152,11 +172,65 @@ describe("the search palette", () => {
     // the window. The apps' is off while the palette is closed.
     await act(() => window.dispatchEvent(new Event("visibilitychange")));
     await nextTask();
-    expect(reads("GET /api/spotlight/apps")).toBe(1);
+    expect(reads("GET /api/store/apps")).toBe(1);
 
     press("k", { ctrlKey: true });
     expect(await within(await screen.findByRole("dialog")).findByText("Vaultwarden")).toBeDefined();
-    await waitFor(() => expect(reads("GET /api/spotlight/apps")).toBe(2));
+    await waitFor(() => expect(reads("GET /api/store/apps")).toBe(2));
+  });
+
+  it("shows at once the apps the store page read, and reads them again", async () => {
+    const reads = countCalls();
+    let answer = () => {};
+
+    installedApps();
+    renderAt("/store");
+    expect(await screen.findByText("Immich")).toBeDefined();
+    expect(reads("GET /api/store/apps")).toBe(1);
+
+    // The palette's read, which waits: what the store page read shows meanwhile.
+    network.use(
+      getStoreAppsMockHandler(async () => {
+        await new Promise<void>(resolve => {
+          answer = resolve;
+        });
+
+        return listing([app("jellyfin", "Jellyfin", true)]);
+      }),
+    );
+
+    press("k", { ctrlKey: true });
+
+    const palette = await screen.findByRole("dialog");
+
+    expect(await within(palette).findByText("Vaultwarden")).toBeDefined();
+    await waitFor(() => expect(reads("GET /api/store/apps")).toBe(2));
+    expect(within(palette).getByText("Vaultwarden")).toBeDefined();
+
+    answer();
+    await waitFor(() => expect(within(palette).queryByText("Vaultwarden")).toBeNull());
+    expect(within(palette).getByText("Jellyfin")).toBeDefined();
+  });
+
+  it("lists the apps with Docker down, as it reads nothing of Docker", async () => {
+    const reads = countCalls();
+
+    installedApps();
+    network.use(
+      getDockerProjectsMockHandler(() => {
+        throw problem(503, "the Docker daemon could not be read");
+      }),
+    );
+
+    await userSettings();
+
+    press("k", { ctrlKey: true });
+
+    const palette = await screen.findByRole("dialog");
+
+    expect(await within(palette).findByText("Vaultwarden")).toBeDefined();
+    expect(within(palette).getByText("Jellyfin")).toBeDefined();
+    expect(reads("GET /api/docker/apps")).toBe(0);
   });
 
   it("keeps the apps a read again could not refresh, says it failed beside them, and not while it reads again", async () => {
@@ -164,14 +238,14 @@ describe("the search palette", () => {
     let answered = Promise.resolve();
 
     network.use(
-      getSpotlightAppsMockHandler(async () => {
+      getStoreAppsMockHandler(async () => {
         await answered;
 
         if (failing) {
           throw invalidConfig();
         }
 
-        return [{ id: "jellyfin", name: "Jellyfin", icon: null, url: null }];
+        return listing([app("jellyfin", "Jellyfin", true)]);
       }),
     );
 
@@ -206,7 +280,7 @@ describe("the search palette", () => {
 
     const reopened = await screen.findByRole("dialog");
 
-    await waitFor(() => expect(reads("GET /api/spotlight/apps")).toBe(1));
+    await waitFor(() => expect(reads("GET /api/store/apps")).toBe(1));
     expect(within(reopened).getByText("Jellyfin")).toBeDefined();
     expect(within(reopened).queryByText("Apps: could not load.")).toBeNull();
 
@@ -251,7 +325,7 @@ describe("the search palette", () => {
 
     expect(await within(palette).findByText("Settings › Hangar")).toBeDefined();
     expect(within(palette).getByPlaceholderText("Search in Pages…")).toBeDefined();
-    expect(reads("GET /api/spotlight/apps")).toBe(0);
+    expect(reads("GET /api/store/apps")).toBe(0);
   });
 
   it("goes to an app's page on Ctrl+Enter, and to its editor on Ctrl+Shift+Enter", async () => {

@@ -1,21 +1,51 @@
 import { CatchBoundary } from "@tanstack/react-router";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { SpotlightButton } from "#modules/spotlight/components/spotlight-button.tsx";
 import type { SpotlightState } from "#modules/spotlight/components/spotlight-palette.tsx";
 import { useSpotlightShortcuts } from "#modules/spotlight/hooks/use-spotlight-shortcuts.ts";
 import { spotlightSources } from "#routes/_app/-shell/spotlight-sources.ts";
 
+/** How long the shell waits to preload the palette where the browser has no `requestIdleCallback`, as Safari. */
+const preloadDelayMs = 1000;
+
 /**
- * The palette and its sources' items, loaded at its first opening, fuzzysort and Base UI's autocomplete with them:
- * what a signed-in page loads before its own code stays within its budget (`firstLoadBudgetKb` in `vite.config.ts`).
+ * The palette and its sources' items, fuzzysort and Base UI's autocomplete with them: out of what a signed-in page loads
+ * before its own code, which stays within its budget (`firstLoadBudgetKb` in `vite.config.ts`).
  */
+const importPalette = () => import("#routes/_app/-shell/spotlight-palette.tsx");
+
+/** The palette's module, loading or loaded; forgotten when its load fails, so that the next one tries again. */
+let paletteModule: ReturnType<typeof importPalette> | undefined;
+
+/** The palette's module, loaded once for its preload and its first opening alike. */
+function loadPalette(): ReturnType<typeof importPalette> {
+  paletteModule ??= importPalette().catch((error: unknown) => {
+    paletteModule = undefined;
+
+    throw error;
+  });
+
+  return paletteModule;
+}
+
+/**
+ * Loads the palette before it opens, so that its first opening does not wait for it. A failure is left to that opening,
+ * which loads it again and shows its own.
+ */
+function preloadPalette() {
+  void loadPalette().catch(() => undefined);
+}
+
 const NavbarSpotlightPalette = lazy(async () => {
-  const { NavbarSpotlightPalette: palette } = await import("#routes/_app/-shell/spotlight-palette.tsx");
+  const { NavbarSpotlightPalette: palette } = await loadPalette();
 
   return { default: palette };
 });
 
-/** The navbar's search palette, its button and its shortcuts. Mounted once: its shortcuts listen once. */
+/**
+ * The navbar's search palette, its button and its shortcuts. Mounted once: its shortcuts listen once. Its module is
+ * preloaded once the shell has rendered, when the browser is idle, and as the pointer or the focus reaches its button.
+ */
 export function NavbarSpotlight() {
   const [state, setState] = useState<SpotlightState>({ open: false, scope: null });
   // Kept once loaded, so that it closes as it opened, with its animation.
@@ -27,10 +57,21 @@ export function NavbarSpotlight() {
   };
 
   useSpotlightShortcuts(spotlightSources, open);
+  useEffect(() => {
+    if (typeof window.requestIdleCallback !== "function") {
+      const timer = window.setTimeout(preloadPalette, preloadDelayMs);
+
+      return () => window.clearTimeout(timer);
+    }
+
+    const idle = window.requestIdleCallback(preloadPalette);
+
+    return () => window.cancelIdleCallback(idle);
+  }, []);
 
   return (
     <>
-      <SpotlightButton onOpen={() => open(null)} />
+      <SpotlightButton onOpen={() => open(null)} onPreload={preloadPalette} />
       {isLoaded && (
         // A palette that cannot load, as its chunk gone with a version of Hangar since replaced, takes nothing else
         // down: the frame stays, and the palette is gone until the page is loaded again.

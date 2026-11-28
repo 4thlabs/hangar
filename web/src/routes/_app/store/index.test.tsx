@@ -16,7 +16,7 @@ import { renderAt } from "#mock/page.tsx";
 
 /** An app of the store. */
 function app(id: string, name: string, installed: boolean): StoreApp {
-  return { id, name, icon: null, installed, swarmReady: false };
+  return { id, name, icon: null, installed, swarmReady: false, url: null };
 }
 
 const listing: StoreApps = {

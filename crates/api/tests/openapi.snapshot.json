@@ -5694,40 +5694,6 @@
         ],
         "type": "object"
       },
-      "SpotlightApp": {
-        "description": "An installed app, as the search palette lists it.",
-        "properties": {
-          "icon": {
-            "description": "The URL of its icon, `x-hangar.icon`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
-            "description": "Its id: its folder under `store/`, its compose project, and its page's.",
-            "type": "string"
-          },
-          "name": {
-            "description": "Its display name: `x-hangar.name`, else the compose file's `name`, else its id capitalized.",
-            "type": "string"
-          },
-          "url": {
-            "description": "Where the browser opens it, `https://<container>.<DOMAIN>`, when its main service sets `traefik.enable=true`;\n`None` for an app the reverse proxy does not serve, as a database or a VPN sidecar.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "icon",
-          "url"
-        ],
-        "type": "object"
-      },
       "StackDeployEvent": {
         "description": "An event of a stack's deploy.",
         "oneOf": [
@@ -5933,6 +5899,13 @@
           "swarmReady": {
             "description": "Whether it ships a `compose.swarm.yml` with content, and can then be deployed in the swarm.",
             "type": "boolean"
+          },
+          "url": {
+            "description": "Where the browser opens it, `https://<container>.<DOMAIN>`, when its main service sets `traefik.enable=true`;\n`None` for an app the reverse proxy does not serve, as a database or a VPN sidecar.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5940,7 +5913,8 @@
           "name",
           "icon",
           "installed",
-          "swarmReady"
+          "swarmReady",
+          "url"
         ],
         "type": "object"
       },
@@ -9292,41 +9266,6 @@
         ]
       }
     },
-    "/api/spotlight/apps": {
-      "get": {
-        "operationId": "spotlight_apps",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SpotlightApp"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          }
-        ],
-        "summary": "The installed apps, by name, read from the store alone, so that the palette lists them with Docker down.",
-        "tags": [
-          "Spotlight"
-        ]
-      }
-    },
     "/api/store": {
       "get": {
         "operationId": "store_status",
@@ -9932,10 +9871,6 @@
     {
       "description": "The services the widgets read, one route each. A route takes the key of a placement of `GET /widgets` and a\nread, the parts of the service its card shows: each part asked is in the answer, the others are `null`. Each\npart is one call of the service, kept by the call: the service and its parameters, a limit included. Two cards\nthat make the same call share it. A call is fresh for the widget's `ttl`, 30 minutes unless `hangar.yml` says,\nthen served while it is made again behind the reader for 15 minutes more, which is also how long a service that\nstops answering keeps its last answer. Nothing is called without a reader. A 404 for a key the dashboard does not\nplace, or that of a widget of another service; a 400 for a read the query cannot hold, as a limit past its part's;\na 502 when the service did not answer a part asked.",
       "name": "Services"
-    },
-    {
-      "description": "What the search palette finds on the server.",
-      "name": "Spotlight"
     },
     {
       "description": "Hangar's update of itself.",
