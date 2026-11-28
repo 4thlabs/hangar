@@ -285,7 +285,7 @@ users:
 
 | Field          | Type   | Default | Description                                                                          |
 | -------------- | ------ | ------- | ------------------------------------------------------------------------------------ |
-| `name`         | string | —       | The name the page shows.                                                             |
+| `name`         | string | —       | The name the page shows, which names the user's `<NAME>_PASSWORD_HASH` too.          |
 | `email`        | string | —       | The email the user signs in with, whatever its case. Each email appears once.        |
 | `passwordHash` | string | none    | The argon2id hash `hangar user hash` prints. It wins over `<NAME>_PASSWORD_HASH`.    |
 | `oidcSubject`  | string | none    | The subject (`sub`) the identity provider gives the user. Each subject appears once. |
@@ -301,7 +301,9 @@ The hash goes in one of two places:
   `THOMAS_PASSWORD_HASH`, `Ana Maria` gives `ANA_MARIA_PASSWORD_HASH`, `Zoé` gives `ZO__PASSWORD_HASH`. Write it in
   the `.env` beside Hangar's `compose.yml`, not in the store's `.env.global`, single-quoted, as compose reads a `$`
   in a value as a variable, and pass it to Hangar's container (see
-  [getting started](getting-started.md#a-users-password-hash)):
+  [getting started](getting-started.md#a-users-password-hash)), with `env_file` for a name that starts with a digit,
+  whose variable compose cannot interpolate. Renaming the user changes their variable: the old one is no longer
+  read, their sessions end, and no password signs them in until Hangar starts with the new one.
 
   ```sh
   THOMAS_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'

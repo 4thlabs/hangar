@@ -123,9 +123,7 @@ impl fmt::Debug for PasswordHashes {
 #[non_exhaustive]
 pub enum PasswordHashError {
     /// The variable is no hash `hangar user hash` printed: a `$` that compose read as a variable, among others.
-    #[error(
-        "{variable} {source}; in a .env, write it single-quoted, as compose reads a $ as a variable"
-    )]
+    #[error("{variable} {source}{}", quoting_hint(.source))]
     Invalid {
         /// The variable.
         variable: String,
@@ -146,6 +144,16 @@ pub enum PasswordHashError {
         /// The index of the second.
         second: usize,
     },
+}
+
+/// What a hash that is no argon2id one most likely needs: compose cuts up an unquoted one at its `$`s.
+fn quoting_hint(error: &PasswordError) -> &'static str {
+    match error {
+        PasswordError::NotArgon2id => {
+            "; in a .env, write it single-quoted, as compose reads a $ as a variable"
+        }
+        PasswordError::Length | PasswordError::OtherCosts | PasswordError::Hashing(_) => "",
+    }
 }
 
 #[cfg(test)]
@@ -225,6 +233,19 @@ mod tests {
         );
         assert!(error.to_string().contains("single-quoted"), "{error}");
         assert!(!error.to_string().contains("19456,t=2"), "{error}");
+    }
+
+    #[test]
+    fn tells_to_quote_only_a_hash_that_is_no_argon2id_one() {
+        let error = PasswordHashError::Invalid {
+            variable: "ANA_PASSWORD_HASH".to_owned(),
+            source: PasswordError::OtherCosts,
+        };
+
+        assert_eq!(
+            error.to_string(),
+            "ANA_PASSWORD_HASH must be hashed with m=19456, t=2, p=1: run `hangar user hash` again"
+        );
     }
 
     #[test]

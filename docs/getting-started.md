@@ -75,7 +75,8 @@ A health check polls `/login` every 30 seconds.
 | `<NAME>_PASSWORD_HASH` |          | The Rust server's: the [password's hash](#a-users-password-hash) of a user of `hangar.yml`.       |
 
 Every variable is validated at startup: a missing or malformed one stops the server with its name
-in the error, rather than surfacing later as a broken page.
+in the error, rather than surfacing later as a broken page. `<NAME>_PASSWORD_HASH` is the exception: it is checked
+when a user takes it, a wrong one signs nobody in, and one that no user takes is never read.
 
 These are Hangar's own variables. The variables your **stacks** need live in `.env.global`,
 described below.
@@ -142,6 +143,9 @@ services:
     environment:
       - THOMAS_PASSWORD_HASH=${THOMAS_PASSWORD_HASH}
 ```
+
+A name that starts with a digit, as `2pac`, gives a variable compose cannot interpolate (`2PAC_PASSWORD_HASH`): pass
+it with `env_file`.
 
 Hangar reads it when it starts. A `passwordHash` in `hangar.yml` wins over it. A hash that is wrong signs nobody in
 until it is fixed, and the server's log names its variable.

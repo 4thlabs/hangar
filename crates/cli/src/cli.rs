@@ -81,8 +81,9 @@ Examples:
 /// The commands of `hangar user`.
 #[derive(Debug, Subcommand)]
 enum UserCommand {
-    /// Prints the argon2id hash of a password, for the `passwordHash` of a user in hangar.yml. The password is asked
-    /// on the terminal, or read from the first line of stdin.
+    /// Prints the argon2id hash of a password, for a user of hangar.yml: their `passwordHash`, or
+    /// `<NAME>_PASSWORD_HASH` in Hangar's environment. The password is asked on the terminal, or read from the first
+    /// line of stdin.
     Hash,
 }
 
