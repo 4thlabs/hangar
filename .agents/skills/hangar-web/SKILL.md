@@ -255,7 +255,7 @@ loader: ({ context }) => {
 - One folder per section, always, even for a section with one page. No layout route inside a section (no
   `apps/route.tsx`): its pages are siblings under `_app`, so no file name needs a `_` escape (`apps_.$project.tsx`).
   `store/$id.edit.tsx` keeps its dot, for `/store/:id/edit`. A new page goes in its section's folder; a new section
-  gets its folder and its `index.tsx`.
+  gets its folder, and a section with a list page gets its `index.tsx`.
 - `_app/route.tsx` is the shell, a layout route with no path of its own, whose `beforeLoad` requires the session for
   every page under `_app/`. What it uses sits beside it in `_app/`, nothing of it at the routes' root: its pieces in
   `_app/-shell/` (`app-layout`, `navbar`, `navbar-mobile`, `searchbar`, `user-menu`, `user-avatar`, `app-error-page`,

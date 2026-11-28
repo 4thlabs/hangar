@@ -44,9 +44,14 @@ export type SpotlightSource = {
   shortcut: SpotlightShortcut;
 };
 
-/** What a source has to show: nothing yet, its items, or nothing as its read failed. */
+/**
+ * What a source has to show: nothing yet; its items, and whether the read again of them failed, which keeps them; or
+ * nothing, as its read failed.
+ */
 export type SpotlightResults =
-  { status: "pending" } | { status: "ready"; items: readonly SpotlightItem[] } | { status: "failed" };
+  | { status: "pending" }
+  | { status: "ready"; items: readonly SpotlightItem[]; readFailed: boolean }
+  | { status: "failed" };
 
 /** A source and what it has to show. */
 export type SpotlightSourceResults = { source: SpotlightSource; results: SpotlightResults };

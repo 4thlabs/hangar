@@ -35,8 +35,8 @@ describe("spotlightView", () => {
   it("groups the matches by source, in the sources' order, and leaves out a source with none", () => {
     const view = spotlightView(
       [
-        { source: apps, results: { status: "ready", items: [item("Jellyfin"), item("Immich")] } },
-        { source: pages, results: { status: "ready", items: [item("Settings")] } },
+        { source: apps, results: { status: "ready", items: [item("Jellyfin"), item("Immich")], readFailed: false } },
+        { source: pages, results: { status: "ready", items: [item("Settings")], readFailed: false } },
       ],
       null,
       "jelly",
@@ -57,5 +57,16 @@ describe("spotlightView", () => {
 
     expect(spotlightView(all, null, "")).toMatchObject({ groups: [], failed: [apps], isLoading: true });
     expect(spotlightView(all, "apps", "")).toMatchObject({ scope: apps, failed: [apps], isLoading: false });
+  });
+
+  it("keeps the items of a source whose read again failed, and tells it failed", () => {
+    const view = spotlightView(
+      [{ source: apps, results: { status: "ready", items: [item("Jellyfin")], readFailed: true } }],
+      null,
+      "",
+    );
+
+    expect(view.groups.map(group => group.items.map(found => found.label))).toEqual([["Jellyfin"]]);
+    expect(view.failed).toEqual([apps]);
   });
 });

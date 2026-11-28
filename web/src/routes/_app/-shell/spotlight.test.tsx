@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   getJobsListMockHandler,
   getSelfUpdateStatusMockHandler,
@@ -19,10 +19,42 @@ function installedApps() {
   );
 }
 
-/** Presses Ctrl and `key`, as the shortcuts are read off Apple devices, which the tests' browser is not. */
-function press(key: string, modifiers: Partial<KeyboardEventInit> = {}) {
-  fireEvent.keyDown(window, { key, code: `Key${key.toUpperCase()}`, ...modifiers });
+/**
+ * Presses `key` with `modifiers` on `target`, the window unless said: Ctrl is the shortcuts' mod off Apple devices, which
+ * the tests' browser is, unless a test gives it a Mac's user agent.
+ */
+function press(key: string, modifiers: Partial<KeyboardEventInit> = {}, target: Window | Element = window) {
+  fireEvent.keyDown(target, { key, code: `Key${key.toUpperCase()}`, ...modifiers });
 }
+
+/** A hangar.yml that does not parse, which the server refuses with a 400, read once: a 400 is not tried again. */
+function invalidConfig(): Response {
+  return coded(400, {
+    code: "config.invalid",
+    params: { field: "categories", reason: "missing field `categories`" },
+    message: "invalid hangar.yml: categories: missing field `categories`",
+  });
+}
+
+/** Opens `/user/settings`, a page that reads nothing, once it shows. */
+async function userSettings() {
+  const router = renderAt("/user/settings");
+
+  await screen.findByRole("heading", { name: "User settings" });
+
+  return router;
+}
+
+/** The palette's field. */
+function field(palette: HTMLElement): HTMLInputElement {
+  return within(palette).getByRole<HTMLInputElement>("combobox", { name: "Search" });
+}
+
+// The palette loads at its first opening: its module is transformed once here, before any test waits for it, as a run
+// of every file at once can take longer than a test's wait to transform it.
+beforeAll(async () => {
+  await import("#routes/_app/-shell/spotlight-palette.tsx");
+});
 
 afterEach(() => {
   cleanup();
@@ -83,12 +115,7 @@ describe("the search palette", () => {
   it("says the apps could not be read, and still lists the pages", async () => {
     network.use(
       getSpotlightAppsMockHandler(() => {
-        // A hangar.yml that does not parse, which the server refuses with a 400, read only once.
-        throw coded(400, {
-          code: "config.invalid",
-          params: { field: "categories", reason: "missing field `categories`" },
-          message: "invalid hangar.yml: categories: missing field `categories`",
-        });
+        throw invalidConfig();
       }),
     );
 
@@ -101,5 +128,136 @@ describe("the search palette", () => {
 
     expect(await within(palette).findByText("Apps: could not load.")).toBeDefined();
     expect(within(palette).getByText("Settings › Store")).toBeDefined();
+  });
+
+  it("reads the apps again at each opening, and not once it is closed", async () => {
+    const reads = countCalls();
+
+    installedApps();
+    await userSettings();
+
+    press("k", { ctrlKey: true });
+    expect(await within(await screen.findByRole("dialog")).findByText("Vaultwarden")).toBeDefined();
+    expect(reads("GET /api/spotlight/apps")).toBe(1);
+
+    press("Escape", {}, field(screen.getByRole("dialog")));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Focused again, the window would read a query that is on: it is off while the palette is closed.
+    fireEvent.focus(window);
+    expect(reads("GET /api/spotlight/apps")).toBe(1);
+
+    press("k", { ctrlKey: true });
+    expect(await within(await screen.findByRole("dialog")).findByText("Vaultwarden")).toBeDefined();
+    await waitFor(() => expect(reads("GET /api/spotlight/apps")).toBe(2));
+  });
+
+  it("keeps the apps a read again could not refresh, and says it failed beside them", async () => {
+    let failing = false;
+
+    network.use(
+      getSpotlightAppsMockHandler(() => {
+        if (failing) {
+          throw invalidConfig();
+        }
+
+        return [{ id: "jellyfin", name: "Jellyfin", icon: null, url: null }];
+      }),
+    );
+
+    await userSettings();
+
+    press("k", { ctrlKey: true });
+    expect(await within(await screen.findByRole("dialog")).findByText("Jellyfin")).toBeDefined();
+    press("Escape", {}, field(screen.getByRole("dialog")));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    failing = true;
+    press("k", { ctrlKey: true });
+
+    const palette = await screen.findByRole("dialog");
+
+    expect(await within(palette).findByText("Apps: could not load.")).toBeDefined();
+    expect(within(palette).getByText("Jellyfin")).toBeDefined();
+  });
+
+  it("narrows to the source a prefix names, and leaves it on Backspace in an empty field", async () => {
+    installedApps();
+    await userSettings();
+    press("k", { ctrlKey: true });
+
+    const palette = await screen.findByRole("dialog");
+
+    await within(palette).findByText("Vaultwarden");
+    fireEvent.change(field(palette), { target: { value: "@" } });
+
+    expect(await within(palette).findByPlaceholderText("Search in Apps…")).toBeDefined();
+    expect(field(palette).value).toBe("");
+    expect(within(palette).queryByText("Settings › Hangar")).toBeNull();
+    expect(within(palette).getByText("Vaultwarden")).toBeDefined();
+
+    press("Backspace", {}, field(palette));
+
+    expect(await within(palette).findByPlaceholderText("Search for an app, a page…")).toBeDefined();
+    fireEvent.change(field(palette), { target: { value: "/hang" } });
+
+    expect(await within(palette).findByPlaceholderText("Search in Pages…")).toBeDefined();
+    expect(field(palette).value).toBe("hang");
+    expect(within(palette).getByText("Settings › Hangar")).toBeDefined();
+    expect(within(palette).queryByText("Vaultwarden")).toBeNull();
+  });
+
+  it("reads no app when it opens on the pages alone", async () => {
+    const reads = countCalls();
+
+    await userSettings();
+    press("p", { altKey: true });
+
+    const palette = await screen.findByRole("dialog");
+
+    expect(await within(palette).findByText("Settings › Hangar")).toBeDefined();
+    expect(within(palette).getByPlaceholderText("Search in Pages…")).toBeDefined();
+    expect(reads("GET /api/spotlight/apps")).toBe(0);
+  });
+
+  it("goes to an app's page on Ctrl+Enter, and to its editor on Ctrl+Shift+Enter", async () => {
+    installedApps();
+
+    const router = await userSettings();
+    const navigate = vi.spyOn(router, "navigate").mockResolvedValue(undefined);
+
+    for (const [modifiers, href] of [
+      [{ ctrlKey: true }, "/apps/vaultwarden"],
+      [{ ctrlKey: true, shiftKey: true }, "/store/vaultwarden/edit"],
+    ] as const) {
+      press("k", { ctrlKey: true });
+
+      const palette = await screen.findByRole("dialog");
+
+      fireEvent.change(field(palette), { target: { value: "vault" } });
+      await waitFor(() => expect(within(palette).queryByText("Jellyfin")).toBeNull());
+      await within(palette).findByText("View the page");
+      press("Enter", modifiers, field(palette));
+
+      await waitFor(() => expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href })));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+  });
+
+  it("leaves ⌥ and a letter to a text field on a Mac, where they type a character", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)");
+    installedApps();
+    await userSettings();
+
+    const text = document.createElement("input");
+
+    document.body.append(text);
+    press("å", { altKey: true, code: "KeyA" }, text);
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    press("å", { altKey: true, code: "KeyA" });
+
+    expect(await within(await screen.findByRole("dialog")).findByPlaceholderText("Search in Apps…")).toBeDefined();
+    text.remove();
   });
 });
