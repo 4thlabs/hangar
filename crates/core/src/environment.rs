@@ -85,6 +85,22 @@ impl Environment {
 
         DataDir::new(root)
     }
+
+    /// The hostname of this process, when it can be read: in a container, Docker sets it to the container's short id,
+    /// unless the container is given a hostname of its own or runs on the host's network.
+    pub fn hostname() -> Option<String> {
+        #[cfg(unix)]
+        {
+            nix::unistd::gethostname()
+                .ok()
+                .and_then(|name| name.into_string().ok())
+        }
+
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    }
 }
 
 #[cfg(test)]

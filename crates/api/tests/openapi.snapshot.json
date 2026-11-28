@@ -3472,6 +3472,58 @@
               "params"
             ],
             "type": "object"
+          },
+          {
+            "description": "Hangar cannot update itself: it does not run in a Docker container.",
+            "properties": {
+              "code": {
+                "const": "self_update.no_container",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Hangar cannot update itself: its container was not created by Docker Compose.",
+            "properties": {
+              "code": {
+                "const": "self_update.no_compose",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An update of Hangar runs already.",
+            "properties": {
+              "code": {
+                "const": "self_update.in_progress",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The relay of Hangar's update could not be created or started.",
+            "properties": {
+              "code": {
+                "const": "self_update.start_failed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
           }
         ],
         "properties": {
@@ -5520,6 +5572,84 @@
         ],
         "type": "object"
       },
+      "SelfUpdateStarted": {
+        "description": "An update that started.",
+        "properties": {
+          "image": {
+            "description": "The image it pulls.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "type": "object"
+      },
+      "SelfUpdateUnavailable": {
+        "description": "Why Hangar cannot update itself where it runs.",
+        "oneOf": [
+          {
+            "const": "no_container",
+            "description": "Hangar does not run in a Docker container: its hostname names none.",
+            "type": "string"
+          },
+          {
+            "const": "no_compose",
+            "description": "Hangar's container was not created by Docker Compose: it lacks compose's labels.",
+            "type": "string"
+          },
+          {
+            "const": "in_progress",
+            "description": "An update runs: its relay, `hangar-self-update`, runs.",
+            "type": "string"
+          }
+        ]
+      },
+      "SelfUpdateView": {
+        "description": "Whether Hangar can update itself where it runs, and from which image.",
+        "oneOf": [
+          {
+            "description": "It can: an update pulls `image` and recreates Hangar's service if the image changed.",
+            "properties": {
+              "image": {
+                "description": "The reference Hangar was started from, such as `ghcr.io/4thlabs/hangar:latest`.",
+                "type": "string"
+              },
+              "state": {
+                "const": "ready",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "image"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It cannot, or not now.",
+            "properties": {
+              "reason": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SelfUpdateUnavailable"
+                  }
+                ],
+                "description": "Why."
+              },
+              "state": {
+                "const": "unavailable",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ServerHealth": {
         "description": "What the health route answers: the server is up, at this version.",
         "properties": {
@@ -5561,6 +5691,40 @@
         },
         "required": [
           "oidc"
+        ],
+        "type": "object"
+      },
+      "SpotlightApp": {
+        "description": "An installed app, as the search palette lists it.",
+        "properties": {
+          "icon": {
+            "description": "The URL of its icon, `x-hangar.icon`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Its id: its folder under `store/`, its compose project, and its page's.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its display name: `x-hangar.name`, else the compose file's `name`, else its id capitalized.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where the browser opens it, `https://<container>.<DOMAIN>`, when its main service sets `traefik.enable=true`;\n`None` for an app the reverse proxy does not serve, as a database or a VPN sidecar.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "icon",
+          "url"
         ],
         "type": "object"
       },
@@ -8333,6 +8497,68 @@
         ]
       }
     },
+    "/api/self-update": {
+      "get": {
+        "operationId": "self_update_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfUpdateView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "The image an update pulls, or why Hangar cannot update itself where it runs.",
+        "tags": [
+          "SelfUpdate"
+        ]
+      },
+      "post": {
+        "operationId": "self_update_start",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfUpdateStarted"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "Starts an update: a relay container, `hangar-self-update`, from the image Hangar runs, pulls Hangar's image, then recreates its compose service alone, apart from the request, and stays once done, for `docker logs`. If the image changed, the server stops soon after the answer. A 409 when Hangar cannot update itself where it runs, or while an update runs.",
+        "tags": [
+          "SelfUpdate"
+        ]
+      }
+    },
     "/api/services/arcane/{widget}": {
       "get": {
         "operationId": "services_arcane",
@@ -9066,6 +9292,41 @@
         ]
       }
     },
+    "/api/spotlight/apps": {
+      "get": {
+        "operationId": "spotlight_apps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SpotlightApp"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "The installed apps, by name, read from the store alone, so that the palette lists them with Docker down.",
+        "tags": [
+          "Spotlight"
+        ]
+      }
+    },
     "/api/store": {
       "get": {
         "operationId": "store_status",
@@ -9671,6 +9932,14 @@
     {
       "description": "The services the widgets read, one route each. A route takes the key of a placement of `GET /widgets` and a\nread, the parts of the service its card shows: each part asked is in the answer, the others are `null`. Each\npart is one call of the service, kept by the call: the service and its parameters, a limit included. Two cards\nthat make the same call share it. A call is fresh for the widget's `ttl`, 30 minutes unless `hangar.yml` says,\nthen served while it is made again behind the reader for 15 minutes more, which is also how long a service that\nstops answering keeps its last answer. Nothing is called without a reader. A 404 for a key the dashboard does not\nplace, or that of a widget of another service; a 400 for a read the query cannot hold, as a limit past its part's;\na 502 when the service did not answer a part asked.",
       "name": "Services"
+    },
+    {
+      "description": "What the search palette finds on the server.",
+      "name": "Spotlight"
+    },
+    {
+      "description": "Hangar's update of itself.",
+      "name": "SelfUpdate"
     }
   ]
 }

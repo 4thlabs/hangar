@@ -16,7 +16,9 @@ use crate::compose::ComposeState;
 use crate::docker::{DockerChanges, DockerState};
 use crate::jobs::{Clock, HangarJobs, Jobs, Updates};
 use crate::notifications::Notifier;
+use crate::self_update::SelfUpdateState;
 use crate::services::ServicesState;
+use crate::spotlight::SpotlightState;
 use crate::store::StoreState;
 use crate::swarm::SwarmState;
 use crate::trailing_slash::TrailingSlash;
@@ -35,6 +37,8 @@ pub struct App {
     pub(crate) backups: Arc<Backups>,
     pub(crate) widgets: Arc<WidgetsState>,
     pub(crate) services: Arc<ServicesState>,
+    pub(crate) spotlight: Arc<SpotlightState>,
+    pub(crate) self_update: Arc<SelfUpdateState>,
 }
 
 impl App {
@@ -51,6 +55,7 @@ impl App {
         let docker_changes = DockerChanges::new();
         let notifier = Notifier::load(&settings.data_dir).await;
         let locks = Arc::new(AppLocks::default());
+        let self_update = SelfUpdateState::new(settings, docker.clone());
         let docker_state = DockerState::new(
             settings,
             runtime.clone(),
@@ -91,6 +96,8 @@ impl App {
             ),
             widgets: WidgetsState::new(settings, runtime.clone()),
             services: ServicesState::new(settings, runtime.clone()),
+            spotlight: SpotlightState::new(settings, runtime.clone()),
+            self_update,
             compose: ComposeState::new(
                 settings,
                 runtime,
@@ -149,7 +156,9 @@ pub fn router(app: App) -> axum::Router {
         jobs: app.clone(),
         backups: app.clone(),
         widgets: app.clone(),
-        services: app,
+        services: app.clone(),
+        spotlight: app.clone(),
+        self_update: app,
     })
 }
 

@@ -19,6 +19,8 @@ quoll::api! {
         crate::backups::Backups,
         crate::widgets::Widgets,
         crate::services::Services,
+        crate::spotlight::Spotlight,
+        crate::self_update::SelfUpdate,
     };
 
 }

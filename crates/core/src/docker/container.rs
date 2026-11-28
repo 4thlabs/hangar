@@ -11,7 +11,7 @@ use super::{CONCURRENT_CALLS, ComposeContainers, Docker, DockerError};
 pub(crate) const PROJECT_LABEL: &str = "com.docker.compose.project";
 
 /// The label compose puts on each container of a service, set to the service's name.
-const SERVICE_LABEL: &str = "com.docker.compose.service";
+pub(crate) const SERVICE_LABEL: &str = "com.docker.compose.service";
 
 /// The label compose puts on each replica of a service, set to its index from 1.
 const CONTAINER_NUMBER_LABEL: &str = "com.docker.compose.container-number";

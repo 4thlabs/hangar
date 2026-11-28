@@ -210,6 +210,10 @@ const wordsByCode: Words = {
   "auth.unreadable_cookie": () => m.common_auth_unreadable_cookie(),
   "auth.no_oidc_provider": () => m.common_auth_no_oidc_provider(),
   "auth.cross_origin": ({ origin }) => m.common_auth_cross_origin({ origin }),
+  "self_update.no_container": () => m.common_self_update_no_container(),
+  "self_update.no_compose": () => m.common_self_update_no_compose(),
+  "self_update.in_progress": () => m.common_self_update_in_progress(),
+  "self_update.start_failed": () => hinted(m.common_self_update_start_failed()),
 };
 
 /** The words of `error`, as a sentence: those of its code, the server's detail, or why the call got no answer. */

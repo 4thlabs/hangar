@@ -65,6 +65,11 @@ pub struct Settings {
     pub page: Option<PathBuf>,
     /// How users sign in: the page's URL, the cookies' secret, and the OpenID Connect provider.
     pub auth: AuthSettings,
+    /// The hostname of the server's process, which names the container it runs in, as Docker sets it to the
+    /// container's short id: Hangar's update of itself inspects that container. Read by
+    /// [`from_environment`](Self::from_environment), not by [`read`](Self::read), which leaves it `None`, as a test
+    /// may set it to a container of its fake daemon.
+    pub hostname: Option<String>,
 }
 
 impl Settings {
@@ -108,7 +113,10 @@ impl Settings {
     ///
     /// Returns a [`SettingsError`] that lists every variable missing or bad, as [`read`](Self::read) does.
     pub fn from_environment(environment: &Environment) -> Result<Self, SettingsError> {
-        Self::read(|name| environment.variable(name))
+        Ok(Self {
+            hostname: Environment::hostname(),
+            ..Self::read(|name| environment.variable(name))?
+        })
     }
 
     /// The settings that `variable` gives, by the name of each variable; `None`, or an empty value, is not set.
@@ -158,6 +166,7 @@ impl Settings {
                 ssh_port,
                 page,
                 auth,
+                hostname: None,
             }),
             (host, port, data_dir, store_url, domain, ssh_port, page, auth) => {
                 let errors = [
