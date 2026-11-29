@@ -9,6 +9,10 @@ All notable changes to Hangar are written in this file. The format follows
 
 - The dashboard shows its widgets in their columns again, three from `xl` and two from `md`. 2.0.0 stacked them in
   one at every width (#240).
+- The dashboard no longer flashes a block across the page as it loads: until its columns come, the place they take is
+  in the background's colour. Each card keeps its own skeleton (#241).
+- The navbar's search field no longer flashes as a page with a search opens: its background switches in one frame,
+  with its opacity, instead of fading out at full opacity (#241).
 
 ## [2.0.0] - 2026-11-29
 

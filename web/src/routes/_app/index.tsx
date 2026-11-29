@@ -5,7 +5,6 @@ import type { WidgetPlacement } from "#libs/api";
 import { RenderRegion } from "#modules/common/components/region.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
-import { Skeleton } from "#modules/common/ui/skeleton.tsx";
 import { widgetsQueries } from "#modules/widgets/api/widgets-queries.ts";
 import { WidgetCardFailure } from "#modules/widgets/components/widget-states.tsx";
 import { widgetLook } from "#modules/widgets/helpers/widget-appearance.ts";
@@ -70,7 +69,9 @@ function DashboardPage() {
     return (
       <main aria-busy="true">
         {title}
-        <Skeleton className="h-40 w-full" />
+        {/* The background's colour, not a skeleton: the placements most often come a frame or two later, and a block of
+            its own colour would flash before the columns. Each card shows its own skeleton. */}
+        <div className="h-40 w-full" />
       </main>
     );
   }

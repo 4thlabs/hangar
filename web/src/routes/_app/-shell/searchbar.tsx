@@ -67,7 +67,9 @@ export function NavbarSearch({ id }: { id: string }) {
       <FieldLabel htmlFor={id} className="sr-only">
         {m.common_shell_search()}
       </FieldLabel>
-      <InputGroup>
+      {/* Only the border's colour moves, on focus. The box's background changes with the page in one frame, as its
+          opacity and placeholder do: faded in, it would flash at full opacity as the field turns on. */}
+      <InputGroup className="transition-[border-color]">
         <InputGroupAddon>
           <SearchIcon />
         </InputGroupAddon>
