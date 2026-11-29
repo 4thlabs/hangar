@@ -7,15 +7,16 @@ All notable changes to Hangar are written in this file. The format follows
 
 ### Changed
 
-- The Docker card no longer shows the images' size, only how many no container uses. The server no longer asks the
-  daemon's disk usage, which walked every volume and could wake the host's disks. It counts the images,
-  containers and volumes from their lists instead (#256).
+- The Docker card no longer shows the images' size, only how many no container uses, and `GET /api/docker/overview`
+  no longer returns `images.size`. The server no longer asks the daemon's disk usage, which walked every volume and
+  could wake the host's disks. It counts the images, containers and volumes from their lists instead (#256).
 
 ### Removed
 
 - The Arcane widget, `arcane-general-stats`, and its route, `GET /api/services/arcane/{widget}` (#256). **Before you
-  update**, remove every `arcane-general-stats` widget from the store's `hangar.yml`: Hangar now refuses a
-  `hangar.yml` that still declares one, as an unknown widget type.
+  update**, remove every `arcane-general-stats` widget from the store's `hangar.yml`. Hangar now refuses a
+  `hangar.yml` that still declares one, as an unknown widget type, and refuses it as a whole: the dashboard and the
+  scheduled backups stop until the widget is removed. Signing in still works, as the users are read apart.
 
 ### Fixed
 
