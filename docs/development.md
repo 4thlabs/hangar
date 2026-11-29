@@ -398,10 +398,10 @@ has its `url`, `https://<container>.<DOMAIN>`, when its main service sets `traef
 by name, whatever its case. Its preload reads them, unless they are cached, and it reads them again each time it opens
 on them. Its read is the store page's, of no filter, so that what that page read shows at once, and an install or an
 uninstall reads them again.
-Enter opens an app the reverse proxy serves in a new tab, and goes to the page of any other; Ctrl+Enter goes to its
-page, and Ctrl+Shift+Enter to its editor. The pages, the navbar's, each settings tab and the user's settings, are the
-page's own. Each module gives its source as a pure function of what it reads, in its `helpers/`, and the shell composes
-them.
+Enter goes to an app's page in Hangar, and Ctrl+Enter, ⌘↵ on Apple devices, to its editor; Ctrl+Shift+Enter, ⌘⇧↵,
+opens an app the reverse proxy serves in a new tab, and does what Enter does on any other. The pages, the navbar's, each
+settings tab and the user's settings, are the page's own. Each module gives its source as a pure function of what it
+reads, in its `helpers/`, and the shell composes them.
 
 The palette's code, fuzzysort and Base UI's autocomplete with it, is a chunk of its own, out of what a signed-in page
 loads first. The shell preloads it once it has rendered, when the browser is idle (`requestIdleCallback`, else after a

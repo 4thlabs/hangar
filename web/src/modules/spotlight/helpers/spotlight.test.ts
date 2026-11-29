@@ -135,17 +135,17 @@ describe("spotlightAction", () => {
   const edit = { kind: "navigate", label: "Edit", href: "/store/jellyfin/edit" } as const;
 
   it("picks the action of the key", () => {
-    const routed: SpotlightItem = { id: "a", label: "A", actions: { enter: open, mod: page, modShift: edit } };
+    const routed: SpotlightItem = { id: "a", label: "A", actions: { enter: page, mod: edit, modShift: open } };
 
-    expect(spotlightAction(routed, "enter")).toBe(open);
-    expect(spotlightAction(routed, "mod")).toBe(page);
-    expect(spotlightAction(routed, "modShift")).toBe(edit);
+    expect(spotlightAction(routed, "enter")).toBe(page);
+    expect(spotlightAction(routed, "mod")).toBe(edit);
+    expect(spotlightAction(routed, "modShift")).toBe(open);
   });
 
   it("falls back to Enter's action for a key the item leaves out", () => {
-    const unrouted: SpotlightItem = { id: "b", label: "B", actions: { enter: page, modShift: edit } };
+    const unrouted: SpotlightItem = { id: "b", label: "B", actions: { enter: page, mod: edit } };
 
-    expect(spotlightAction(unrouted, "mod")).toBe(page);
+    expect(spotlightAction(unrouted, "modShift")).toBe(page);
     expect(spotlightAction(item("Pages"), "modShift")).toEqual(item("Pages").actions.enter);
   });
 });

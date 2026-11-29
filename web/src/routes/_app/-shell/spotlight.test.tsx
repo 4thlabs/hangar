@@ -125,7 +125,7 @@ describe("the search palette", () => {
     expect(await screen.findByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
   });
 
-  it("narrows to the apps on their shortcut, and opens an app the reverse proxy serves in a new tab", async () => {
+  it("narrows to the apps on their shortcut, and opens an app the reverse proxy serves in a new tab on Ctrl+Shift+click", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
 
     installedApps();
@@ -140,7 +140,7 @@ describe("the search palette", () => {
     expect(within(palette).queryByText("Settings › Hangar")).toBeNull();
     expect(within(palette).getByPlaceholderText("Search in Apps…")).toBeDefined();
 
-    fireEvent.click(within(palette).getByText("Vaultwarden"));
+    fireEvent.click(within(palette).getByText("Vaultwarden"), { ctrlKey: true, shiftKey: true });
 
     expect(open).toHaveBeenCalledWith("https://bitwarden.example.com", "_blank", "noopener");
   });
@@ -335,28 +335,39 @@ describe("the search palette", () => {
     expect(reads("GET /api/store/apps")).toBe(0);
   });
 
-  it("goes to an app's page on Ctrl+Enter, and to its editor on Ctrl+Shift+Enter", async () => {
+  it("goes to an app's page on Enter, to its editor on Ctrl+Enter, and opens it on Ctrl+Shift+Enter", async () => {
     installedApps();
 
     const router = await userSettings();
     const navigate = vi.spyOn(router, "navigate").mockResolvedValue(undefined);
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
 
-    for (const [modifiers, href] of [
-      [{ ctrlKey: true }, "/apps/vaultwarden"],
-      [{ ctrlKey: true, shiftKey: true }, "/store/vaultwarden/edit"],
-    ] as const) {
+    /** Opens the palette on Vaultwarden alone, then presses Enter with `modifiers`, once it is highlighted. */
+    async function pick(modifiers: Partial<KeyboardEventInit>) {
       press("k", { ctrlKey: true });
 
       const palette = await screen.findByRole("dialog");
 
       fireEvent.change(field(palette), { target: { value: "vault" } });
       await waitFor(() => expect(within(palette).queryByText("Jellyfin")).toBeNull());
-      await within(palette).findByText("View the page");
+      await within(palette).findByText("Open");
       press("Enter", modifiers, field(palette));
-
-      await waitFor(() => expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href })));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     }
+
+    for (const [modifiers, href] of [
+      [{}, "/apps/vaultwarden"],
+      [{ ctrlKey: true }, "/store/vaultwarden/edit"],
+    ] as const) {
+      await pick(modifiers);
+
+      expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href }));
+    }
+
+    await pick({ ctrlKey: true, shiftKey: true });
+
+    expect(open).toHaveBeenCalledWith("https://bitwarden.example.com", "_blank", "noopener");
+    expect(navigate).toHaveBeenCalledTimes(2);
   });
 
   it("leaves ⌥ and a letter to a text field on a Mac, where they type a character", async () => {

@@ -13,6 +13,8 @@ All notable changes to Hangar are written in this file. The format follows
 
 - The navbar stays at the top as the page scrolls, at every width, with its search, its palette, the bell and the
   menus (#243).
+- The search palette's keys on an app go to Hangar's own pages first: Enter goes to its page, Ctrl+Enter (⌘↵) to its
+  editor, and Ctrl+Shift+Enter (⌘⇧↵) opens the app at its URL in a new tab. Enter opened it before (#249).
 
 ### Fixed
 
