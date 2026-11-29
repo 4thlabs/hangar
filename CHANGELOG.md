@@ -5,6 +5,12 @@ All notable changes to Hangar are written in this file. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Back on the dashboard after more than 5 minutes away, its cards show what they last read at once, then read again in
+  the background, as they did under 5 minutes. They showed their skeletons again. The dashboard's reads now stay in the
+  page until it is reloaded. The other pages keep theirs 5 minutes (#253).
+
 ## [2.1.0] - 2026-11-29
 
 ### Added
