@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getAuthSessionQueryKey,
+  getEditorFilesQueryKey,
+  getEditorReadQueryKey,
   type AppFile,
   type AppFileList,
   type DockerChange,
@@ -347,6 +349,55 @@ describe("/store/$id/edit", () => {
 
     expect(await screen.findByText("This app cannot be edited here")).toBeDefined();
     expect(screen.getByText("Compose.yml leads outside the app alpha.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("keeps no copy of the app's files once it is left, as they may hold secrets", async () => {
+    editor();
+
+    const router = renderAt("/store/alpha/edit");
+    const { queryClient } = router.options.context;
+
+    const kept = () =>
+      [
+        getEditorFilesQueryKey("alpha"),
+        getEditorReadQueryKey("alpha", { path: "compose.yml" }),
+        getEditorReadQueryKey("alpha", { path: "config/settings.yml" }),
+      ].filter(queryKey => queryClient.getQueryData(queryKey) !== undefined);
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
+
+    await waitFor(() => expect(kept()).toEqual([]));
+  });
+
+  it("shows why its compose file cannot be read again when opened again, not the copy of the last visit", async () => {
+    let isDown = false;
+
+    editor();
+    network.use(
+      getEditorReadMockHandler(({ request }): AppFile => {
+        if (isDown) {
+          throw problem(400, "compose.yml leads outside the app alpha");
+        }
+
+        return { path: pathOf(request), source: files["compose.yml"]! };
+      }),
+    );
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
+    // Back a task later at least, as from any other page.
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    isDown = true;
+    await act(() => router.navigate({ to: "/store/$id/edit", params: { id: "alpha" } }));
+
+    expect(await screen.findByText("This app cannot be edited here")).toBeDefined();
+    expect(document.querySelector(".cm-content")).toBeNull();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 

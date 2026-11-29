@@ -226,9 +226,11 @@ or invalidate a key, open a stream, or write a word that is chosen by a code or 
   tab's cache until the page is reloaded, by the client's default: `createQueryClient` gives every query
   `gcTime: Infinity`, where Query's own default dropped a read 5 minutes after its last observer left. A page seen once
   shows its last data at once, never its skeleton again, and reads again behind it as its `staleTime` says. No query
-  restates it. A read that carries a secret still drops it as its last observer goes, with `gcTime: 0`: the swarm's
-  join commands, which hold its tokens. An edited file still shows the read of its own mount alone, through
-  `readAfter`. Nothing is kept across a reload.
+  restates it. Two kinds of reads are dropped as their last observer goes, with `gcTime: 0`: the swarm's join
+  commands, and the edited files (`.env.global`, `hangar.yml`, and the editor's files of an app, `freshFile`
+  included). They carry secrets, the swarm's tokens, the variables, the users' hashes, an app's `.env`, and they are
+  read anew on each mount anyway: an edited file shows the read of its own mount alone, so a kept copy would serve
+  nothing. The env save writes its answer only over a read the cache still holds. Nothing is kept across a reload.
 - **One copy only.** Query data is never copied into `useState`. The one exception is a form's working copy, keyed by
   the read it started from (`<EnvForm key={dataUpdatedAt}>`, as today).
 - **After a mutation**, the mutation's options say what it makes stale: `meta: { invalidates: [...] }`, typed through

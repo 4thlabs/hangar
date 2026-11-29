@@ -16,9 +16,16 @@ import {
 /**
  * How the editor reads an app: anew each time its page opens, as a sync or an install may have changed it since, and
  * shown from that read alone (`isFetchedAfterMount`); not when the window gets the focus back, which would load the file
- * over what is being typed. A file opened from the tree is read with `staleTime: 0`, never from the cache.
+ * over what is being typed. A file opened from the tree is read with `staleTime: 0`, never from the cache. Dropped as
+ * the editor goes, against the client's default: a file may hold secrets, as an app's `.env`, and an editor opened again
+ * on a read that fails would show the old copy, which a save would write back.
  */
-const editedFile = { staleTime: Infinity, refetchOnMount: "always", refetchOnWindowFocus: false } as const;
+const editedFile = {
+  staleTime: Infinity,
+  gcTime: 0,
+  refetchOnMount: "always",
+  refetchOnWindowFocus: false,
+} as const;
 
 /** The reads of the store and of its editor. */
 export const storeQueries = {
@@ -36,8 +43,12 @@ export const storeQueries = {
   files: (id: string) => getEditorFilesQueryOptions(id, { query: editedFile }),
   /** The file at `path` of the app `id`, as the editor opens it. */
   file: (id: string, path: string) => getEditorReadQueryOptions(id, { path }, { query: editedFile }),
-  /** The file at `path` of the app `id`, read anew from the server, never from the cache: another save may have changed it. */
-  freshFile: (id: string, path: string) => getEditorReadQueryOptions(id, { path }, { query: { staleTime: 0 } }),
+  /**
+   * The file at `path` of the app `id`, read anew from the server, never from the cache: another save may have changed
+   * it. Dropped once read, as `file`, whose key it shares: Query keeps the longest `gcTime` a query was given.
+   */
+  freshFile: (id: string, path: string) =>
+    getEditorReadQueryOptions(id, { path }, { query: { staleTime: 0, gcTime: 0 } }),
 };
 
 /** The changes of the store and of its editor. */
