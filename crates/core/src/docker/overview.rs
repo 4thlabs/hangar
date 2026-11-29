@@ -117,7 +117,8 @@ impl Docker {
     const DANGLING_LOCAL_VOLUMES: &str = r#"{"driver":["local"],"dangling":["true"]}"#;
 
     /// The usage of the whole host, from the daemon's info and its lists of images, containers and volumes, all asked
-    /// at once. None of them sizes anything on the disk: a caller that reads it often may still keep it.
+    /// at once. None of them walks the volumes or sizes the containers, as the daemon's disk usage did: a caller that
+    /// reads it often may still keep it.
     ///
     /// # Errors
     ///

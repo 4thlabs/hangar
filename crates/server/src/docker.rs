@@ -78,7 +78,8 @@ impl DockerState {
     /// others join, so that a steady trickle cannot put the reload off as a debounce would.
     const CONTAINERS_BATCH: Duration = Duration::from_millis(250);
 
-    /// How long the events of the overview gather: its reload is slow, and its batch takes a whole `compose up`.
+    /// How long the events of the overview gather: its reload reads the daemon's info and lists every image, container
+    /// and volume, and its batch takes a whole `compose up`.
     const OVERVIEW_BATCH: Duration = Duration::from_secs(2);
 
     /// The state of `docker`, the store of the server's settings telling what is installed, and what changes sent to
