@@ -1,0 +1,78 @@
+# Changelog
+
+All notable changes to Hangar are written in this file. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Hangar uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [2.0.0] - 2026-11-29
+
+Hangar 2.0 runs a new server, written in Rust, in place of the Waku version of 1.x. It works on the same data
+directory, the same store, the same `.env.global` and the same backups.
+
+### Upgrading from 1.x
+
+[Upgrading from 1.x](docs/upgrading.md) gives the steps. What you must change:
+
+- **The users are in `hangar.yml`.** There is no sign-up page and no account in a database: list the users under
+  `users` in the store's `hangar.yml`. Each signs in with a password whose hash `hangar user hash` prints, set in
+  Hangar's `.env` as `<NAME>_PASSWORD_HASH` or in `hangar.yml` as `passwordHash`. 1.x's account is not carried over.
+- **Two variables are renamed, one is gone.** `BETTER_AUTH_URL` is now `HANGAR_URL`, and `BETTER_AUTH_SECRET` is now
+  `HANGAR_SECRET`, of 32 bytes at least. Both are required: Hangar does not start without them. `HANGAR_DB_HOST` is
+  gone.
+- **Hangar's `compose.yml` changes.** Replace the two `BETTER_AUTH_*` lines, pass each user's hash under
+  `environment:`, and set `stop_grace_period: 2m`. A healthcheck of your own on `/login` moves to `/api/health`.
+- **Change `.env` and `compose.yml` before you pull 2.0.** Do not upgrade with 1.x's **Mettre à jour Hangar**
+  button: 2.0 refuses to start without `HANGAR_URL` and `HANGAR_SECRET`.
+- **Some things start empty.** 2.0 does not read `hangar.db`: the notifications of 1.x, its job history and its
+  sessions are not carried over, and everyone signs in again. Keep the file until 2.0 runs as you want, to go back to
+  1.x if needed.
+- **The page is in English only**, and the terminals are not in 2.0 yet (#182).
+
+### Added
+
+- Sign in through an OpenID Connect provider, set with the `HANGAR_OIDC_*` variables. Only a user that `hangar.yml`
+  lists is signed in (#170).
+- `hangar user hash` asks a password twice and prints its argon2id hash (#170).
+- A user's password hash can stay out of the store, in Hangar's environment as `<NAME>_PASSWORD_HASH`.
+  `passwordHash` in `hangar.yml` overrides it (#228).
+- The `hangar` CLI ships in the image, as `/usr/local/bin/hangar`, so `docker exec -it hangar hangar store up` runs
+  it. Each release also attaches it as a static binary for the host, x86_64 and aarch64, with its checksum (#168).
+- `hangar --version` prints the release's version, and the CLI says when `docker`, its compose plugin or `git` is
+  missing (#168).
+- `GET /api/health` answers that the server is up, and gives its version. The image's healthcheck uses it (#181).
+
+### Changed
+
+- The image runs the Rust server, with no Node.js and no database. It still listens on port `3010`, and still
+  ships `docker`, its compose plugin and `git` (#181).
+- A session is a signed cookie. It is `Secure` over `https` only, and ends when the user's password hash changes.
+  Failed sign-ins are limited, and the page says how long to wait (#170).
+- The Apps pages follow Docker's events, so they show a change as it happens instead of reloading every 30 seconds
+  (#174).
+- The notifications are one list for every user, pushed to the page as they come instead of polled every 3 seconds
+  (#175).
+- The job history is kept in memory: **Settings → Jobs** lists the last 50 runs since the server started (#176).
+- The nightly update skips an app that another command holds, such as a backup, updates the others, and names the
+  skipped apps in its notification. A skipped app is updated on a later run (#221).
+- The dashboard's widgets are read only while someone looks at the dashboard, instead of every 30 seconds. Two cards
+  that make the same call to a service share it (#178, #220).
+- The search palette loads in the background once the page is up, so its first opening is quick (#230).
+- A form shows the server's refusal under the field it names (#205).
+
+### Removed
+
+- The sign-up page, the account kept in a database, and the database itself, `hangar.db` (#170, #181).
+- The French translation and the language switch: the page is in English only (#169).
+- The host's terminal and the containers' shells, which come back with #182.
+- The Node.js CLI, replaced by the `hangar` binary, with the same commands (#181).
+
+### Fixed
+
+- The app editor no longer drops unsaved files without a word. It asks before you leave it, and names them. A reload
+  or a closed tab asks too (#145).
+- A dashboard widget that fails while it renders shows its own error card, instead of taking the whole dashboard down
+  (#150).
+
+[unreleased]: https://github.com/4thlabs/hangar/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/4thlabs/hangar/compare/v1.2.2...v2.0.0
