@@ -345,6 +345,15 @@ describe("/apps/:project", () => {
     expect(screen.queryByText("Update available")).toBeNull();
   });
 
+  it("links to the editor of the app once it is read", async () => {
+    appsPages();
+    renderAt("/apps/alpha");
+
+    const edit = await screen.findByRole("link", { name: "Edit" });
+
+    expect(edit.getAttribute("href")).toBe("/store/alpha/edit");
+  });
+
   it("badges an app the last image check found an update for", async () => {
     const outdated = { ...alpha, summary: { ...alpha.summary, updateAvailable: true } };
 
@@ -403,6 +412,7 @@ describe("/apps/:project", () => {
 
     expect(await screen.findByText("App not found")).toBeDefined();
     expect(screen.getByRole("link", { name: "Back to apps" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
   });
 
   it("tells a 404 of no such code by why it failed, with a Retry, not as an app not found", async () => {
