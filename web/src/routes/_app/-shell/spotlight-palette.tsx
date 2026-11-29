@@ -14,9 +14,9 @@ type NavbarSpotlightPaletteProps = {
 
 /**
  * The palette on its two sources: the installed apps, of the store's read of every app, and Hangar's own pages. The
- * store reads its apps from its folder alone, so that the palette lists them with Docker down. They are read while the
- * palette is open on them, alone or with the pages, and again at each opening; the store page's read is the same, so
- * that what it read shows at once, and an install or an uninstall reads them again.
+ * store reads its apps from its folder alone, so that the palette lists them with Docker down. Its preload reads them
+ * first, and they are read again while the palette is open on them, alone or with the pages, at each opening; the
+ * store page's read is the same, so that what it read shows at once, and an install or an uninstall reads them again.
  */
 export function NavbarSpotlightPalette({ state, onStateChange }: NavbarSpotlightPaletteProps) {
   const read = state.open && (state.scope === null || state.scope === appsSpotlightSource.id);

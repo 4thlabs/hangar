@@ -25,6 +25,11 @@ export const storeQueries = {
   /** The store's apps and their counts, by the filters the server applies; all of them for none. */
   apps: (filters: readonly AppFilter[]) =>
     getStoreAppsQueryOptions(filters.length > 0 ? { filter: [...filters] } : undefined),
+  /**
+   * All the store's apps, `apps([])`, as a preload reads them: only when the cache has none, or a change made them stale.
+   * Who shows them reads them again with its own options, as the search palette does at each opening.
+   */
+  preloadedApps: () => getStoreAppsQueryOptions(undefined, { query: { staleTime: Infinity } }),
   /** The template of a new app's `compose.yml`, which does not change while the server runs. */
   newApp: () => getStoreNewAppQueryOptions({ query: { staleTime: Infinity } }),
   /** Every file of the app `id`, as paths in its folder. */
