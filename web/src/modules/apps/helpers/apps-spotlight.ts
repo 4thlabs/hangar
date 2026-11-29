@@ -32,9 +32,8 @@ export function appsSpotlightResults({ apps, isError, isFetching }: StoreAppsRea
 
 /**
  * The search palette's items of the installed apps of `apps`, by name whatever its case, then by id for two of one
- * name. Each opens its app first, since that is what a search for it is usually for, then its page, and its editor on
- * Ctrl/⌘+Shift. An app the reverse proxy does not serve (a database, a VPN sidecar) has nothing to open: Enter goes to
- * its page.
+ * name. Each goes to its page in Hangar on Enter, to its editor on Ctrl/⌘, and opens its app on Ctrl/⌘+Shift. An app
+ * the reverse proxy does not serve (a database, a VPN sidecar) has nothing to open: Ctrl/⌘+Shift does what Enter does.
  */
 export function appsSpotlightItems(apps: readonly StoreApp[]): SpotlightItem[] {
   return apps
@@ -69,8 +68,8 @@ function appActions(app: StoreApp): SpotlightItem["actions"] {
   const edit: SpotlightAction = { kind: "navigate", label: m.apps_spotlight_edit(), href: `/store/${app.id}/edit` };
 
   if (!app.url) {
-    return { enter: page, modShift: edit };
+    return { enter: page, mod: edit };
   }
 
-  return { enter: { kind: "open", label: m.apps_spotlight_open(), url: app.url }, mod: page, modShift: edit };
+  return { enter: page, mod: edit, modShift: { kind: "open", label: m.apps_spotlight_open(), url: app.url } };
 }

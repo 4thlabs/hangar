@@ -8,7 +8,7 @@ function app(id: string, name: string, url: string | null = null, icon: string |
 }
 
 describe("appsSpotlightItems", () => {
-  it("opens an app the reverse proxy serves first, then offers its page and its editor", () => {
+  it("goes to the page of an app the reverse proxy serves, then offers its editor, then opens it", () => {
     const [vaultwarden] = appsSpotlightItems([
       app("vaultwarden", "Vaultwarden", "https://bitwarden.example.com", "vw.svg"),
     ]);
@@ -19,20 +19,20 @@ describe("appsSpotlightItems", () => {
       keywords: ["vaultwarden"],
       icon: { kind: "image", url: "vw.svg" },
       actions: {
-        enter: { kind: "open", label: "Open", url: "https://bitwarden.example.com" },
-        mod: { kind: "navigate", label: "View the page", href: "/apps/vaultwarden" },
-        modShift: { kind: "navigate", label: "Edit", href: "/store/vaultwarden/edit" },
+        enter: { kind: "navigate", label: "View the page", href: "/apps/vaultwarden" },
+        mod: { kind: "navigate", label: "Edit", href: "/store/vaultwarden/edit" },
+        modShift: { kind: "open", label: "Open", url: "https://bitwarden.example.com" },
       },
     });
   });
 
-  it("goes to the page of an app the reverse proxy does not serve, and still offers its editor", () => {
+  it("goes to the page of an app the reverse proxy does not serve, then offers its editor, with nothing to open", () => {
     const [jellyfin] = appsSpotlightItems([app("jellyfin", "Jellyfin")]);
 
     expect(jellyfin?.icon).toBeUndefined();
     expect(jellyfin?.actions).toEqual({
       enter: { kind: "navigate", label: "View the page", href: "/apps/jellyfin" },
-      modShift: { kind: "navigate", label: "Edit", href: "/store/jellyfin/edit" },
+      mod: { kind: "navigate", label: "Edit", href: "/store/jellyfin/edit" },
     });
   });
 
