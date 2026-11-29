@@ -207,9 +207,9 @@ read, for everyone.
 The server reaches the daemon that `DOCKER_HOST` names, `unix:///path` or `tcp://host:port` without TLS, else Docker's
 own socket; a `DOCKER_HOST` it does not support, or `DOCKER_TLS_VERIFY` set, stops it at the start. **Apps** and an
 app's page read the containers of the compose projects, and `GET /api/docker/overview` the usage of the whole host
-(`info` and `df`), from a cache: one read of the daemon shared by the requests that wait for it, served as it is for a
-minute, then served while it is read again; the overview, whose `df` is the
-daemon's slowest call, for five minutes. A failed read is not kept, and a failed reread keeps the last value; after a
+(`info`, and the lists of its images, containers and volumes), from a cache: one read of the daemon shared by the requests that wait for it, served as it is for a
+minute, then served while it is read again; the overview, which lists every
+image, container and volume, for five minutes. A failed read is not kept, and a failed reread keeps the last value; after a
 failure, the daemon is not asked again before a wait, from 2 seconds doubled up to a minute, and a failed read is
 tried again once its wait has passed. The server follows the
 daemon's events from its start, and reads again what they make stale, whatever that wait, the events of a quarter of a

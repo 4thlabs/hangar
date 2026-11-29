@@ -464,8 +464,5 @@ async fn gives_the_digests_of_the_image_a_container_runs_and_the_usage_of_the_ho
         "{overview:?}"
     );
     assert!(overview.containers.running >= 1, "{overview:?}");
-    assert!(
-        overview.images.total >= 1 && overview.images.size > 0,
-        "{overview:?}"
-    );
+    assert!(overview.images.total >= 1, "{overview:?}");
 }

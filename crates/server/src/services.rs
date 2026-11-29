@@ -2,7 +2,6 @@
 //! reads a declaration of `hangar.yml` into its service and its options; the client of each service, with its key;
 //! each part of a service, a call of it, kept by the call; and the images the parts name, relayed.
 
-mod arcane;
 mod backrest;
 mod beszel;
 mod cache;
@@ -37,7 +36,6 @@ use tokio::sync::OnceCell;
 use crate::Settings;
 use crate::failure::Failure;
 use crate::widgets::Placement;
-use arcane::Arcane;
 use backrest::Backrest;
 use beszel::Beszel;
 use cache::Policy;
@@ -64,7 +62,6 @@ pub(crate) struct ServicesState {
     github_api: FixedService,
     /// Finnhub's public API, at the address and with the key of the server's settings.
     finnhub_api: FixedService,
-    arcane: Arcane,
     backrest: Backrest,
     beszel: Beszel,
     finnhub: Finnhub,
@@ -103,7 +100,6 @@ impl ServicesState {
                     .as_ref()
                     .map(|key| key.expose().to_owned()),
             },
-            arcane: Arcane::new(),
             backrest: Backrest::new(),
             beszel: Beszel::new(),
             finnhub: Finnhub::new(),
@@ -175,8 +171,7 @@ impl ServicesState {
 
         match found {
             Declared::Nothing => None,
-            Declared::Arcane(at)
-            | Declared::Backrest(at)
+            Declared::Backrest(at)
             | Declared::Beszel(at)
             | Declared::Forgejo { at, .. }
             | Declared::Frigate(at)
@@ -225,8 +220,6 @@ impl ServicesState {
 pub(crate) enum Declared<'a> {
     /// The clock and Docker's stats: no service is read through these routes.
     Nothing,
-    /// Arcane.
-    Arcane(ServiceAt<'a>),
     /// Backrest.
     Backrest(ServiceAt<'a>),
     /// Beszel.
@@ -289,9 +282,6 @@ impl<'a> Declared<'a> {
     pub(crate) fn of(kind: &'a WidgetKind) -> Self {
         match kind {
             WidgetKind::Clock | WidgetKind::DockerGeneralStats => Self::Nothing,
-            WidgetKind::ArcaneGeneralStats { service } => {
-                Self::Arcane(ServiceAt::new("arcane", service))
-            }
             WidgetKind::BackrestSummary { service } => {
                 Self::Backrest(ServiceAt::new("backrest", service))
             }
@@ -335,8 +325,7 @@ impl<'a> Declared<'a> {
     /// The store app it reads, and where; `None` for a widget that reads none, as the clock or GitHub's releases.
     pub(crate) fn service(&self) -> Option<&ServiceAt<'a>> {
         match self {
-            Self::Arcane(at)
-            | Self::Backrest(at)
+            Self::Backrest(at)
             | Self::Beszel(at)
             | Self::Forgejo { at, .. }
             | Self::Frigate(at)
@@ -353,8 +342,7 @@ impl<'a> Declared<'a> {
         let ttl = match self {
             Self::Github { ttl, .. } | Self::Finnhub { ttl, .. } => *ttl,
             Self::Nothing => None,
-            Self::Arcane(at)
-            | Self::Backrest(at)
+            Self::Backrest(at)
             | Self::Beszel(at)
             | Self::Forgejo { at, .. }
             | Self::Frigate(at)

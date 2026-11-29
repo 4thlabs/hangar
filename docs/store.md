@@ -146,7 +146,7 @@ are just left ungrouped. You can edit it in **Settings → Configuration**.
 categories:
   - name: Infrastructure
     color: "#64748b"
-    stacks: [traefik, arcane, beszel]
+    stacks: [traefik, beszel]
   - name: Media
     color: "#a855f7"
     stacks: [jellyfin]

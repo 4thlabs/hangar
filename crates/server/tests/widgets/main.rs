@@ -1,7 +1,6 @@
 //! The widgets' and their services' routes, served on port 0 and called with a session by the client of the contract and by reqwest, on
 //! fake services served on port 0 too, whose answers each test writes.
 
-mod arcane;
 mod backrest;
 mod beszel;
 mod finnhub;
@@ -224,7 +223,6 @@ async fn the_widget_routes_take_a_session() {
 
     for path in [
         "/api/widgets",
-        "/api/services/arcane/clock-1",
         "/api/services/backrest/clock-1",
         "/api/services/beszel/clock-1",
         "/api/services/finnhub/clock-1",

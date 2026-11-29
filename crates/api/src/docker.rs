@@ -206,18 +206,16 @@ pub struct ContainerCounts {
     pub stopped: u64,
 }
 
-/// How many images the host has, and the disk they take.
+/// How many images the host has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ImageCounts {
     /// Every image.
     pub total: u64,
-    /// The images no container uses.
+    /// The images no container uses, running or not.
     pub unused: u64,
-    /// The bytes their layers take, each layer once.
-    pub size: u64,
 }
 
-/// How many volumes the host has.
+/// How many volumes of the local driver the host has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeCounts {

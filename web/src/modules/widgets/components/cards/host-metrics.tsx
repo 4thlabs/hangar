@@ -1,5 +1,4 @@
 import type { ContainerCounts, ImageCounts, VolumeCounts } from "#libs/api";
-import { bytes } from "#libs/format";
 import { WidgetMetric, WidgetMetricGrid } from "#modules/widgets/components/widget.tsx";
 import { m } from "#paraglide/messages.js";
 
@@ -9,7 +8,7 @@ type HostMetricsProps = {
   volumes: VolumeCounts;
 };
 
-/** The containers, images and volumes of a Docker host, as Docker's widget and Arcane's show them. */
+/** The containers, images and volumes of a Docker host, as Docker's widget shows them. */
 export function HostMetrics({ containers, images, volumes }: HostMetricsProps) {
   return (
     <WidgetMetricGrid>
@@ -22,7 +21,7 @@ export function HostMetrics({ containers, images, volumes }: HostMetricsProps) {
       <WidgetMetric
         label={m.widgets_host_images()}
         value={images.total}
-        detail={m.widgets_host_images_detail({ unused: images.unused, size: bytes(images.size) })}
+        detail={m.widgets_host_images_detail({ unused: images.unused })}
       />
       <WidgetMetric
         label={m.widgets_host_volumes()}

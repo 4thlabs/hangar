@@ -92,7 +92,8 @@ impl FakeDaemon {
             .route("/v1.44/containers/{id}/stats", get(Self::stats))
             .route("/v1.44/events", get(Self::events))
             .route("/v1.44/info", get(Self::info))
-            .route("/v1.44/system/df", get(Self::disk_usage))
+            .route("/v1.44/images/json", get(Self::images))
+            .route("/v1.44/volumes", get(Self::volumes))
             .with_state(Arc::clone(&daemon));
         let url = quoll::test::spawn(router).await;
         let docker_host = url.replace("http://", "tcp://");
@@ -146,12 +147,12 @@ impl FakeDaemon {
             .into_iter()
             .filter(|container| all || container["State"] == "running")
             .filter(|container| {
-                filters["label"]
-                    .iter()
-                    .all(|label| match label.split_once('=') {
+                filters.get("label").into_iter().flatten().all(|label| {
+                    match label.split_once('=') {
                         Some((name, value)) => container["Labels"][name] == value,
                         None => !container["Labels"][label].is_null(),
-                    })
+                    }
+                })
             })
             .collect();
 
@@ -214,12 +215,25 @@ impl FakeDaemon {
         }))
     }
 
-    async fn disk_usage() -> Json<Value> {
-        Json(json!({
-            "LayersSize": 1_000,
-            "Images": [{ "Containers": 2 }, { "Containers": 0 }],
-            "Volumes": [{ "UsageData": { "RefCount": 1 } }],
-        }))
+    /// The image the containers run, and one no container uses.
+    async fn images() -> Json<Value> {
+        Json(json!([{ "Id": "sha256:nginx" }, { "Id": "sha256:old" }]))
+    }
+
+    /// The volumes of the local driver, the one no container mounts alone when `filters` asks the dangling ones.
+    async fn volumes(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
+        let filters: HashMap<String, Vec<String>> =
+            serde_json::from_str(&query["filters"]).expect("the filters are JSON");
+
+        assert_eq!(filters["driver"], ["local"], "{filters:?}");
+
+        let volumes = match filters.get("dangling").map(Vec::as_slice) {
+            Some([dangling]) if dangling == "true" => json!([{ "Name": "cache" }]),
+            None => json!([{ "Name": "data" }, { "Name": "cache" }]),
+            Some(_) => panic!("an unexpected filter: {filters:?}"),
+        };
+
+        Json(json!({ "Volumes": volumes, "Warnings": null }))
     }
 }
 
@@ -652,15 +666,15 @@ async fn gives_the_usage_of_the_whole_host() -> quoll::Result<()> {
         (overview.containers.total, overview.containers.running),
         (3, 2)
     );
+    assert_eq!((overview.images.total, overview.images.unused), (2, 1));
     assert_eq!(
         (
-            overview.images.total,
-            overview.images.unused,
-            overview.images.size
+            overview.volumes.total,
+            overview.volumes.in_use,
+            overview.volumes.unused
         ),
-        (2, 1, 1_000)
+        (2, 1, 1)
     );
-    assert_eq!((overview.volumes.in_use, overview.volumes.unused), (1, 0));
     Ok(())
 }
 

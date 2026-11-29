@@ -61,7 +61,7 @@ impl DockerState {
         stale: Duration::from_secs(120),
     };
 
-    /// How long the overview is kept: its disk usage is the daemon's slowest call.
+    /// How long the overview is kept: it lists every image, container and volume of the host.
     const OVERVIEW: Policy = Policy {
         fresh: Duration::from_secs(300),
         stale: Duration::from_secs(3600),
@@ -264,7 +264,7 @@ impl DockerState {
 
     /// Reads the containers again after a change this server made, as a compose command, and resolves once the cache
     /// holds what the daemon runs since: a page told of the change then reads the new state. The overview is left to
-    /// the events, as its disk usage is the daemon's slowest call. Readers keep what is kept meanwhile.
+    /// the events, as it lists every image, container and volume of the host. Readers keep what is kept meanwhile.
     pub(crate) async fn settle(&self) {
         self.containers.reload().await;
     }

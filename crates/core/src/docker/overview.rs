@@ -1,6 +1,11 @@
-//! The usage of the whole host, as the daemon's info and its disk usage report it.
+//! The usage of the whole host, as the daemon's info and its lists of images, containers and volumes report it.
 
-use super::engine::{DiskUsage, SystemInfo, Usage as _};
+use std::collections::HashSet;
+
+use super::engine::{
+    ContainerSummary, Containers as _, ImageSummary, Images as _, SystemInfo, Usage as _,
+    VolumeList, Volumes as _,
+};
 use super::{Docker, DockerError};
 
 /// The usage of the whole host: every container, image and volume the daemon has, not only those of Hangar's apps.
@@ -29,21 +34,19 @@ pub struct ContainerCounts {
     pub stopped: u64,
 }
 
-/// How many images the daemon has, and the disk they take.
+/// How many images the daemon has, and how many no container uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct ImageCounts {
     /// Every image.
     pub total: u64,
-    /// The images no container uses.
+    /// The images no container uses, running or not.
     pub unused: u64,
-    /// The bytes their layers take, each layer once however many images share it.
-    pub size: u64,
 }
 
-/// How many volumes the daemon has, and how many are mounted.
+/// How many volumes of the local driver the daemon has, and how many are mounted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct VolumeCounts {
-    /// Every volume.
+    /// Every volume of the local driver.
     pub total: u64,
     /// The volumes a container mounts, running or not.
     pub in_use: u64,
@@ -51,23 +54,40 @@ pub struct VolumeCounts {
     pub unused: u64,
 }
 
+/// What the overview is made of, each list asked of the daemon at once.
+struct Lists {
+    info: SystemInfo,
+    images: Vec<ImageSummary>,
+    /// Every container, in any state.
+    containers: Vec<ContainerSummary>,
+    /// The volumes of the local driver.
+    volumes: VolumeList,
+    /// The volumes of the local driver that no container mounts.
+    dangling: VolumeList,
+}
+
 impl DockerOverview {
-    /// The overview of what the daemon's info and disk usage say.
-    fn new(info: SystemInfo, usage: DiskUsage) -> Self {
+    /// The overview of what the daemon's info and lists say.
+    fn new(lists: Lists) -> Self {
+        let Lists {
+            info,
+            images,
+            containers,
+            volumes,
+            dangling,
+        } = lists;
         let count = |count: usize| count as u64;
-        let in_use = count(
-            usage
-                .volumes
-                .iter()
-                .filter(|volume| {
-                    volume
-                        .usage_data
-                        .as_ref()
-                        .is_some_and(|data| data.ref_count > 0)
-                })
-                .count(),
-        );
-        let volumes = count(usage.volumes.len());
+        let used: HashSet<&str> = containers
+            .iter()
+            .map(|container| container.image_id.as_str())
+            .collect();
+        let unused_images = images
+            .iter()
+            .filter(|image| !used.contains(image.id.as_str()))
+            .count();
+        let volumes_total = count(volumes.volumes.len());
+        // The two lists are read at once: a volume made or removed between them may count in one alone.
+        let unused_volumes = count(dangling.volumes.len()).min(volumes_total);
 
         Self {
             version: info.server_version,
@@ -78,40 +98,54 @@ impl DockerOverview {
                 stopped: info.containers_stopped,
             },
             images: ImageCounts {
-                total: count(usage.images.len()),
-                unused: count(
-                    usage
-                        .images
-                        .iter()
-                        .filter(|image| image.containers == 0)
-                        .count(),
-                ),
-                size: usage.layers_size,
+                total: count(images.len()),
+                unused: count(unused_images),
             },
             volumes: VolumeCounts {
-                total: volumes,
-                in_use,
-                unused: volumes - in_use,
+                total: volumes_total,
+                in_use: volumes_total - unused_volumes,
+                unused: unused_volumes,
             },
         }
     }
 }
 
 impl Docker {
-    /// The usage of the whole host, from the daemon's info and its disk usage, both asked at once. The disk usage is
-    /// the daemon's slowest call, which sizes every image and volume: a caller that reads it often keeps it.
+    /// The volumes of the local driver, as the overview counts them.
+    const LOCAL_VOLUMES: &str = r#"{"driver":["local"]}"#;
+    /// The volumes of the local driver that no container mounts.
+    const DANGLING_LOCAL_VOLUMES: &str = r#"{"driver":["local"],"dangling":["true"]}"#;
+
+    /// The usage of the whole host, from the daemon's info and its lists of images, containers and volumes, all asked
+    /// at once. None of them sizes anything on the disk: a caller that reads it often may still keep it.
     ///
     /// # Errors
     ///
-    /// [`DockerError::Daemon`] when the daemon does not answer either call.
+    /// [`DockerError::Daemon`] when the daemon does not answer one of the calls.
     pub async fn overview(&self) -> Result<DockerOverview, DockerError> {
         let usage = self.engine.usage();
-        let (info, disk_usage) = tokio::join!(usage.info(), usage.disk_usage());
-        let info = info.map_err(|error| DockerError::daemon("read the daemon's info", error))?;
-        let disk_usage = disk_usage
-            .map_err(|error| DockerError::daemon("read the daemon's disk usage", error))?;
+        let images = self.engine.images();
+        let containers = self.engine.containers();
+        let volumes = self.engine.volumes();
+        let (info, image_list, container_list, volume_list, dangling) = tokio::join!(
+            usage.info(),
+            images.list(),
+            containers.list(true, "{}"),
+            volumes.list(Self::LOCAL_VOLUMES),
+            volumes.list(Self::DANGLING_LOCAL_VOLUMES),
+        );
 
-        Ok(DockerOverview::new(info, disk_usage))
+        Ok(DockerOverview::new(Lists {
+            info: info.map_err(|error| DockerError::daemon("read the daemon's info", error))?,
+            images: image_list
+                .map_err(|error| DockerError::daemon("list the daemon's images", error))?,
+            containers: container_list
+                .map_err(|error| DockerError::daemon("list the daemon's containers", error))?,
+            volumes: volume_list
+                .map_err(|error| DockerError::daemon("list the daemon's volumes", error))?,
+            dangling: dangling
+                .map_err(|error| DockerError::daemon("list the daemon's unused volumes", error))?,
+        }))
     }
 }
 
@@ -121,29 +155,41 @@ mod tests {
 
     #[test]
     fn counts_the_containers_the_images_and_the_volumes_of_the_host() {
-        let info: SystemInfo = serde_json::from_value(serde_json::json!({
-            "ServerVersion": "29.0.1",
-            "Containers": 5,
-            "ContainersRunning": 3,
-            "ContainersPaused": 1,
-            "ContainersStopped": 1,
-            "MemTotal": 16_000,
-        }))
-        .expect("an info");
-        let usage: DiskUsage = serde_json::from_value(serde_json::json!({
-            "LayersSize": 1_000,
-            "Images": [{ "Containers": 2 }, { "Containers": 0 }, { "Containers": 0 }],
-            "Volumes": [
-                { "UsageData": { "RefCount": 1 } },
-                { "UsageData": { "RefCount": 0 } },
-                { "UsageData": { "RefCount": -1 } },
-                { "UsageData": null },
-            ],
-        }))
-        .expect("a disk usage");
+        let lists = Lists {
+            info: serde_json::from_value(serde_json::json!({
+                "ServerVersion": "29.0.1",
+                "Containers": 5,
+                "ContainersRunning": 3,
+                "ContainersPaused": 1,
+                "ContainersStopped": 1,
+                "MemTotal": 16_000,
+            }))
+            .expect("an info"),
+            images: serde_json::from_value(serde_json::json!([
+                { "Id": "sha256:running" },
+                { "Id": "sha256:stopped" },
+                { "Id": "sha256:unused" },
+            ]))
+            .expect("an image list"),
+            // A stopped container still uses its image.
+            containers: serde_json::from_value(serde_json::json!([
+                { "Id": "a", "ImageID": "sha256:running", "State": "running" },
+                { "Id": "b", "ImageID": "sha256:running", "State": "running" },
+                { "Id": "c", "ImageID": "sha256:stopped", "State": "exited" },
+            ]))
+            .expect("a container list"),
+            volumes: serde_json::from_value(serde_json::json!({
+                "Volumes": [{ "Name": "data" }, { "Name": "cache" }, { "Name": "old" }, { "Name": "tmp" }],
+            }))
+            .expect("a volume list"),
+            dangling: serde_json::from_value(serde_json::json!({
+                "Volumes": [{ "Name": "old" }, { "Name": "tmp" }, { "Name": "cache" }],
+            }))
+            .expect("a volume list"),
+        };
 
         assert_eq!(
-            DockerOverview::new(info, usage),
+            DockerOverview::new(lists),
             DockerOverview {
                 version: "29.0.1".to_owned(),
                 memory: 16_000,
@@ -154,8 +200,7 @@ mod tests {
                 },
                 images: ImageCounts {
                     total: 3,
-                    unused: 2,
-                    size: 1_000,
+                    unused: 1,
                 },
                 volumes: VolumeCounts {
                     total: 4,

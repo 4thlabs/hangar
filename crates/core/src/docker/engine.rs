@@ -45,11 +45,14 @@ quoll::api! {
         GET "/events?filters={filters}" => events(filters: &str) -> JsonLines<Event>;
     }
 
-    /// The usage of the whole host, apart from the events, which a test fakes alone.
+    /// The daemon's info, apart from the events, which a test fakes alone.
     pub(crate) group Usage {
         GET "/info" => info() -> SystemInfo;
-        /// The daemon's slowest call: it sizes every image, container and volume.
-        GET "/system/df" => disk_usage() -> DiskUsage;
+    }
+
+    pub(crate) group Volumes {
+        /// `filters` is written as for the containers.
+        GET "/volumes?filters={filters}" => list(filters: &str) -> VolumeList;
     }
 
     /// The swarm this daemon belongs to: the cluster-wide calls answer 503 on a node that is not a manager.
@@ -314,36 +317,19 @@ pub(crate) struct SystemInfo {
     pub(crate) swarm: SwarmInfo,
 }
 
-/// What `GET /system/df` says of the disk the images and volumes take.
+/// What `GET /volumes` lists.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
-pub(crate) struct DiskUsage {
-    /// The size of every layer, each once however many images share it.
-    pub(crate) layers_size: u64,
+pub(crate) struct VolumeList {
     #[serde(deserialize_with = "null_as_default")]
-    pub(crate) images: Vec<ImageUsage>,
-    #[serde(deserialize_with = "null_as_default")]
-    pub(crate) volumes: Vec<VolumeUsage>,
+    pub(crate) volumes: Vec<VolumeSummary>,
 }
 
+/// A volume as `GET /volumes` lists it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
-pub(crate) struct ImageUsage {
-    /// How many containers use it; `-1` when the daemon did not count them.
-    pub(crate) containers: i64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "PascalCase", default)]
-pub(crate) struct VolumeUsage {
-    pub(crate) usage_data: Option<VolumeUsageData>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "PascalCase", default)]
-pub(crate) struct VolumeUsageData {
-    /// How many containers mount it; `-1` when the daemon did not count them.
-    pub(crate) ref_count: i64,
+pub(crate) struct VolumeSummary {
+    pub(crate) name: String,
 }
 
 /// An image as `GET /images/json` lists it.
@@ -417,13 +403,11 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_disk_usage_whose_images_and_volumes_are_null_as_none() {
-        let usage: DiskUsage =
-            serde_json::from_str(r#"{"LayersSize":42,"Images":null,"Volumes":null}"#)
-                .expect("a disk usage");
+    fn reads_a_volume_list_whose_volumes_are_null_as_one_with_none() {
+        let list: VolumeList =
+            serde_json::from_str(r#"{"Volumes":null,"Warnings":null}"#).expect("a volume list");
 
-        assert_eq!(usage.layers_size, 42);
-        assert!(usage.images.is_empty() && usage.volumes.is_empty());
+        assert!(list.volumes.is_empty());
     }
 
     #[test]
