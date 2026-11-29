@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreApp, StoreApps } from "#libs/api";
 import {
   getDockerProjectsMockHandler,
@@ -81,9 +81,16 @@ beforeAll(async () => {
   await import("#routes/_app/-shell/spotlight-palette.tsx");
 });
 
+// The browser never idle: the reads counted here are the openings', and the preloads have tests of their own.
+beforeEach(() => {
+  vi.stubGlobal("requestIdleCallback", () => 1);
+  vi.stubGlobal("cancelIdleCallback", () => undefined);
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("the search palette", () => {

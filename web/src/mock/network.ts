@@ -9,20 +9,26 @@ import {
 import { setupServer } from "msw/node";
 import { onTestFinished } from "vitest";
 import type { ErrorDetail } from "#libs/api";
-import { getAuthOptionsMockHandler, getAuthSessionMockHandler, getNotificationsListMockHandler } from "#libs/api/mock";
+import {
+  getAuthOptionsMockHandler,
+  getAuthSessionMockHandler,
+  getNotificationsListMockHandler,
+  getStoreAppsMockHandler,
+} from "#libs/api/mock";
 
 /** The signed-in user of the pages under test. */
 export const ana = { name: "Ana Lima", email: "ana@example.com" };
 
 /**
  * What the shell calls on every page: a signed-in session, no provider to sign in with, an empty bell, and its stream,
- * which stays open and sends nothing.
+ * which stays open and sends nothing, and a store with no app, which the search palette's preload reads.
  */
 const shell = [
   getAuthSessionMockHandler(ana),
   getAuthOptionsMockHandler({ oidc: false }),
   getNotificationsListMockHandler({ epoch: "first", notifications: [] }),
   sse("*/api/notifications/events", () => {}),
+  getStoreAppsMockHandler({ apps: [], counts: { installed: 0, available: 0 } }),
 ];
 
 /**

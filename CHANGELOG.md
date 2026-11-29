@@ -12,8 +12,9 @@ All notable changes to Hangar are written in this file. The format follows
 
 ### Fixed
 
-- The search palette's first opening is as quick as the next ones. It took about 300 ms more, even with its code
-  loaded and the apps read, as React held the palette back once it had shown nothing in its place (#246).
+- The search palette's first opening is as quick as the next ones, its apps shown at once. It took about 300 ms more,
+  even with its code loaded, as React held the palette back once it had shown nothing in its place, then waited for
+  the apps. They are now read with the palette's preload, and again at each opening (#246).
 - The dashboard shows its widgets in their columns again, three from `xl` and two from `md`. 2.0.0 stacked them in
   one at every width (#240).
 - The dashboard no longer flashes a block across the page as it loads: until its columns come, the place they take is
