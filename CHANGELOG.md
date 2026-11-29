@@ -5,6 +5,11 @@ All notable changes to Hangar are written in this file. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The navbar stays at the top as the page scrolls, at every width, with its search, its palette, the bell and the
+  menus (#243).
+
 ### Fixed
 
 - The dashboard shows its widgets in their columns again, three from `xl` and two from `md`. 2.0.0 stacked them in
