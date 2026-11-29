@@ -24,11 +24,11 @@ services:
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
-      - DOMAIN=${DOMAIN?required}
+      - DOMAIN=${DOMAIN:?required}
       - HANGAR_DATA_DIR=${PWD}/.data
-      - HANGAR_STORE_URL=${HANGAR_STORE_URL?required}
-      - HANGAR_URL=${HANGAR_URL?required}
-      - HANGAR_SECRET=${HANGAR_SECRET?required}
+      - HANGAR_STORE_URL=${HANGAR_STORE_URL:?required}
+      - HANGAR_URL=${HANGAR_URL:?required}
+      - HANGAR_SECRET=${HANGAR_SECRET:?required}
     volumes:
       - ${PWD}/.data:/app/data
       - ${PWD}/.data:${PWD}/.data
@@ -54,8 +54,8 @@ Create a `.env` beside it, which compose reads for the `${…}` of the file:
 ```sh
 DOMAIN=example.com
 HANGAR_STORE_URL=https://github.com/you/your-hangar-store.git
-HANGAR_URL=https://hangar.example.com
-HANGAR_SECRET=…   # openssl rand -base64 32
+HANGAR_URL=http://192.168.1.10:3010   # the address you open Hangar at, exactly: https://hangar.example.com behind a proxy
+HANGAR_SECRET=CHANGE-ME               # what `openssl rand -base64 32` prints
 ```
 
 Then:
@@ -157,7 +157,9 @@ removes the link. The store clone itself is never touched by an install.
    Store → Update** pulls the store's latest commit and does the same. The backups `hangar.yml` schedules start on
    their crons once Hangar restarts, or once the store is updated from the page: the CLI runs apart from the server.
 
-4. **Sign in.** Open `http://<host>:3010` and sign in with a user's email and password.
+4. **Sign in.** Open the address you put in `HANGAR_URL`, and sign in with a user's email and password. Hangar
+   refuses a sign-in from any other origin, so `HANGAR_URL` must be that exact origin: `http://<host>:3010` without a
+   proxy, the proxy's `https://` address behind one.
 5. **Fill in the environment.** **Settings → Environment** lists every `APP_*` and `<APP>_*` variable the installed
    stacks reference and that has no value yet. `APP_DATA_DIR` is filled in for you.
 6. **Start your apps.** On **Apps**, select stacks and bring them up.
@@ -294,7 +296,8 @@ Hangar cannot recreate the container it runs in. It stays once done, until the n
 `docker logs hangar-self-update` shows how the last one went.
 
 That container runs Compose in your `compose.yml`'s folder as you would by hand, but with no environment of its own:
-the variables the file needs must come from the `.env` next to it, as it is when you update, not from `export`s.
+the `.env` next to `compose.yml` must hold every `${…}` the file uses, as it is when you update. A value your shell
+exports, or that a systemd `EnvironmentFile` gives, is not seen, and the update would recreate Hangar without it.
 
 An upgrade from 1.x changes the accounts, two variables and the compose file first: see
 [Upgrading from 1.x](upgrading.md).

@@ -271,6 +271,8 @@ export default [
       "web/src/libs/api/generated.ts",
       "web/src/libs/api/generated.msw.ts",
       "web/src/routeTree.gen.ts",
+      // Where it was until #207, which an older checkout keeps.
+      "web/src/app/routeTree.gen.ts",
       "web/src/paraglide/**",
     ],
   },

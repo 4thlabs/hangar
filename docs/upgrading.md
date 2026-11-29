@@ -77,8 +77,8 @@ services:
     image: ghcr.io/4thlabs/hangar:2.0.0
     environment:
       # …the other variables, as before
-      - HANGAR_URL=${HANGAR_URL?required} # was BETTER_AUTH_URL
-      - HANGAR_SECRET=${HANGAR_SECRET?required} # was BETTER_AUTH_SECRET
+      - HANGAR_URL=${HANGAR_URL:?required} # was BETTER_AUTH_URL
+      - HANGAR_SECRET=${HANGAR_SECRET:?required} # was BETTER_AUTH_SECRET
       - <NAME>_PASSWORD_HASH=${<NAME>_PASSWORD_HASH} # one line per user
     stop_grace_period: 2m
 ```
@@ -111,6 +111,9 @@ A healthcheck of your own on `/login` moves to `/api/health`. The image's own on
    docker compose pull
    docker compose up -d
    ```
+
+   Keep every `${…}` of `compose.yml` in the `.env` beside it: **Update Hangar** runs compose from that folder with
+   that `.env` alone, and does not see a value your shell exports.
 
 6. If you did not pull the store in step 1, pull it now, so that Hangar reads the users you pushed:
 

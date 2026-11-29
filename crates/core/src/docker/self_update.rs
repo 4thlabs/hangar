@@ -34,7 +34,9 @@ const SOCKET_PATH: &str = "/var/run/docker.sock";
 /// reads the project's `.env` as it is now, and nothing else. Compose reads the shell's variables over `.env`, so that
 /// the image's defaults, as `PUID=1000`, would win over the operator's, and a `DOCKER_HOST` of Hangar's would point the
 /// relay at a daemon it may not reach: it uses the socket it mounts. `PWD` is the project's folder, which a `${PWD}` of
-/// the file names. `$SERVICE` is expanded by the shell before `env -i` runs.
+/// the file names. `$SERVICE` is expanded by the shell before `env -i` runs. The `.env` beside the compose file must
+/// therefore hold every `${...}` the file uses: a value the operator's shell exports, or a systemd `EnvironmentFile`
+/// gives, is not seen.
 const SCRIPT: &str = concat!(
     r#"env -i PATH="$PATH" PWD="$PWD" docker compose "$@" pull "$SERVICE" && "#,
     r#"env -i PATH="$PATH" PWD="$PWD" docker compose "$@" up -d --no-deps "$SERVICE""#,

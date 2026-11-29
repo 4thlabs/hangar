@@ -245,7 +245,8 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
-      # Its own cache scope, which a pull request writes: the image's is written by a push to main alone.
+      # Its own cache scope, written on every run, pull requests and pushes alike: writing the image's scopes would
+      # replace the layers of both platforms with amd64's alone. It reads the image's amd64 scope too.
       - name: Build the image
         uses: docker/build-push-action@v6
         with:
