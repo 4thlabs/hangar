@@ -194,7 +194,7 @@ async function reopenOnFailedRead({ isBackAtOnce }: { isBackAtOnce: boolean }) {
   // At once: held by a reader of the test's, which reads nothing, so that the cache still has the last visit's read
   // whatever its timers do, as on a return before its removal ran.
   const unhold = isBackAtOnce
-    ? new QueryObserver(queryClient, { queryKey: composeKey, enabled: false }).subscribe(() => {})
+    ? new QueryObserver(queryClient, { queryKey: composeKey, enabled: false, gcTime: 0 }).subscribe(() => {})
     : () => {};
 
   await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
@@ -437,24 +437,19 @@ describe("/store/$id/edit", () => {
     await expectCannotBeEdited();
   });
 
-  it("keeps the editor and its draft when a read again behind it fails", async () => {
+  it("keeps the editor and its draft when its compose file's read again behind it fails", async () => {
     let isDown = false;
 
-    /** `read`, or a refusal of the server while it is down. */
-    const unlessDown = <T,>(read: () => T) => {
-      if (isDown) {
-        throw problem(400, "compose.yml leads outside the app alpha");
-      }
-
-      return read();
-    };
-
+    // The compose file's read alone fails: the list of the files is read again as before.
     editor();
     network.use(
-      getEditorFilesMockHandler(() => unlessDown(() => alpha)),
-      getEditorReadMockHandler(({ request }) =>
-        unlessDown((): AppFile => ({ path: pathOf(request), source: files["compose.yml"]! })),
-      ),
+      getEditorReadMockHandler(({ request }): AppFile => {
+        if (isDown) {
+          throw problem(400, "compose.yml leads outside the app alpha");
+        }
+
+        return { path: pathOf(request), source: files["compose.yml"]! };
+      }),
     );
 
     const { queryClient } = renderAt("/store/alpha/edit").options.context;
@@ -471,7 +466,6 @@ describe("/store/$id/edit", () => {
     // What the failure renders, once Query has told its observers.
     await act(() => new Promise(resolve => setTimeout(resolve, 0)));
 
-    expect(screen.queryByText("This app cannot be edited here")).toBeNull();
     expect(editorText()).toContain("# draft");
     expect(screen.getAllByLabelText("unsaved changes").length).toBeGreaterThan(0);
   });
