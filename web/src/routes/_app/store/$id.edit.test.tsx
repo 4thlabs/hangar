@@ -165,6 +165,47 @@ function asksBeforeUnload(): boolean {
   return event.defaultPrevented;
 }
 
+/**
+ * Opens alpha's editor, leaves it, and opens it again on a read of its compose file that fails: a task later at least,
+ * as from any other page, or at once, while the cache still holds the read of the last visit.
+ */
+async function reopenOnFailedRead({ isBackAtOnce }: { isBackAtOnce: boolean }) {
+  let isDown = false;
+
+  editor();
+  network.use(
+    getEditorReadMockHandler(({ request }): AppFile => {
+      if (isDown) {
+        throw problem(400, "compose.yml leads outside the app alpha");
+      }
+
+      return { path: pathOf(request), source: files["compose.yml"]! };
+    }),
+  );
+
+  const router = renderAt("/store/alpha/edit");
+  const { queryClient } = router.options.context;
+
+  await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+  await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
+
+  if (isBackAtOnce) {
+    expect(queryClient.getQueryData(getEditorReadQueryKey("alpha", { path: "compose.yml" }))).toBeDefined();
+  } else {
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+  }
+
+  isDown = true;
+  await act(() => router.navigate({ to: "/store/$id/edit", params: { id: "alpha" } }));
+}
+
+/** That the editor says why its app cannot be edited, and shows no file to save. */
+async function expectCannotBeEdited() {
+  expect(await screen.findByText("This app cannot be edited here")).toBeDefined();
+  expect(document.querySelector(".cm-content")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+}
+
 /** The dialog that asks before leaving the editor. */
 const leaveDialog = () => screen.findByRole("alertdialog");
 
@@ -374,31 +415,15 @@ describe("/store/$id/edit", () => {
   });
 
   it("shows why its compose file cannot be read again when opened again, not the copy of the last visit", async () => {
-    let isDown = false;
+    await reopenOnFailedRead({ isBackAtOnce: false });
 
-    editor();
-    network.use(
-      getEditorReadMockHandler(({ request }): AppFile => {
-        if (isDown) {
-          throw problem(400, "compose.yml leads outside the app alpha");
-        }
+    await expectCannotBeEdited();
+  });
 
-        return { path: pathOf(request), source: files["compose.yml"]! };
-      }),
-    );
+  it("shows why its compose file cannot be read again when opened again at once, its last read still cached", async () => {
+    await reopenOnFailedRead({ isBackAtOnce: true });
 
-    const router = renderAt("/store/alpha/edit");
-
-    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
-    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
-    // Back a task later at least, as from any other page.
-    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
-    isDown = true;
-    await act(() => router.navigate({ to: "/store/$id/edit", params: { id: "alpha" } }));
-
-    expect(await screen.findByText("This app cannot be edited here")).toBeDefined();
-    expect(document.querySelector(".cm-content")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    await expectCannotBeEdited();
   });
 
   it("says the store has no such app", async () => {
