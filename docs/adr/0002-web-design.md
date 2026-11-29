@@ -230,7 +230,10 @@ or invalidate a key, open a stream, or write a word that is chosen by a code or 
   commands, and the edited files (`.env.global`, `hangar.yml`, and the editor's files of an app, `freshFile`
   included). They carry secrets, the swarm's tokens, the variables, the users' hashes, an app's `.env`, and they are
   read anew on each mount anyway: an edited file shows the read of its own mount alone, so a kept copy would serve
-  nothing. The env save writes its answer only over a read the cache still holds. Nothing is kept across a reload.
+  nothing. The env save writes its answer only over a read the cache still holds. The cache so keeps every key a tab
+  read until a reload, those of one app, one stack or one filter included. This is accepted: the large ones, the
+  edited files, drop with `gcTime: 0`, and the others are small and bounded by the apps. Nothing is kept across a
+  reload.
 - **One copy only.** Query data is never copied into `useState`. The one exception is a form's working copy, keyed by
   the read it started from (`<EnvForm key={dataUpdatedAt}>`, as today).
 - **After a mutation**, the mutation's options say what it makes stale: `meta: { invalidates: [...] }`, typed through

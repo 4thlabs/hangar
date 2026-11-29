@@ -1,10 +1,12 @@
 import { EditorView } from "@codemirror/view";
+import { QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getAuthSessionQueryKey,
   getEditorFilesQueryKey,
   getEditorReadQueryKey,
+  getStoreAppsQueryKey,
   type AppFile,
   type AppFileList,
   type DockerChange,
@@ -185,18 +187,27 @@ async function reopenOnFailedRead({ isBackAtOnce }: { isBackAtOnce: boolean }) {
 
   const router = renderAt("/store/alpha/edit");
   const { queryClient } = router.options.context;
+  const composeKey = getEditorReadQueryKey("alpha", { path: "compose.yml" });
 
   await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+
+  // At once: held by a reader of the test's, which reads nothing, so that the cache still has the last visit's read
+  // whatever its timers do, as on a return before its removal ran.
+  const unhold = isBackAtOnce
+    ? new QueryObserver(queryClient, { queryKey: composeKey, enabled: false }).subscribe(() => {})
+    : () => {};
+
   await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
 
   if (isBackAtOnce) {
-    expect(queryClient.getQueryData(getEditorReadQueryKey("alpha", { path: "compose.yml" }))).toBeDefined();
+    expect(queryClient.getQueryData(composeKey)).toBeDefined();
   } else {
     await act(() => new Promise(resolve => setTimeout(resolve, 0)));
   }
 
   isDown = true;
   await act(() => router.navigate({ to: "/store/$id/edit", params: { id: "alpha" } }));
+  unhold();
 }
 
 /** That the editor says why its app cannot be edited, and shows no file to save. */
@@ -424,6 +435,45 @@ describe("/store/$id/edit", () => {
     await reopenOnFailedRead({ isBackAtOnce: true });
 
     await expectCannotBeEdited();
+  });
+
+  it("keeps the editor and its draft when a read again behind it fails", async () => {
+    let isDown = false;
+
+    /** `read`, or a refusal of the server while it is down. */
+    const unlessDown = <T,>(read: () => T) => {
+      if (isDown) {
+        throw problem(400, "compose.yml leads outside the app alpha");
+      }
+
+      return read();
+    };
+
+    editor();
+    network.use(
+      getEditorFilesMockHandler(() => unlessDown(() => alpha)),
+      getEditorReadMockHandler(({ request }) =>
+        unlessDown((): AppFile => ({ path: pathOf(request), source: files["compose.yml"]! })),
+      ),
+    );
+
+    const { queryClient } = renderAt("/store/alpha/edit").options.context;
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# draft\n");
+    isDown = true;
+    // As a save of compose.yml, a sync or an install does: the store's apps read again, the app's files under them.
+    await act(() => queryClient.invalidateQueries({ queryKey: getStoreAppsQueryKey() }));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(getEditorReadQueryKey("alpha", { path: "compose.yml" }))?.status).toBe("error"),
+    );
+
+    // What the failure renders, once Query has told its observers.
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+
+    expect(screen.queryByText("This app cannot be edited here")).toBeNull();
+    expect(editorText()).toContain("# draft");
+    expect(screen.getAllByLabelText("unsaved changes").length).toBeGreaterThan(0);
   });
 
   it("says the store has no such app", async () => {
