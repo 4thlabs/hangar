@@ -405,8 +405,10 @@ them.
 The palette's code, fuzzysort and Base UI's autocomplete with it, is a chunk of its own, out of what a signed-in page
 loads first. The shell preloads it once it has rendered, when the browser is idle (`requestIdleCallback`, else after a
 second), and as the pointer or the focus reaches the search button, so that the first Ctrl+K does not wait for it. The
-preload and the opening share one load: a preload that failed holds nothing, and the opening loads it again. The apps
-are not read in advance.
+preload and the opening share one load: a preload that failed holds nothing, and the opening loads it again. Once its
+chunk is loaded, the preload mounts the palette, closed: it reads nothing and shows nothing. Mounted only as it opened,
+the lazy palette would suspend, its chunk loaded or not, and React shows what a boundary held no sooner than 300 ms after
+its fallback, so the first opening took 300 ms more than the next ones. The apps are not read in advance.
 
 ### Hangar's update of itself
 
