@@ -158,7 +158,7 @@ describe("/", () => {
 
     await card("Frigate");
 
-    const columns = screen.getByRole("main").querySelectorAll(":scope > div");
+    const columns = screen.getByRole("main").querySelectorAll(":scope > .grid > div");
 
     const titles = (column: Element | undefined) =>
       [...(column?.querySelectorAll("[data-slot=card-title]") ?? [])].map(title => title.textContent);
@@ -168,6 +168,20 @@ describe("/", () => {
     expect(titles(columns[0])).toEqual(["LOCAL"]);
     expect(titles(columns[1])).toEqual(["GLUETUN"]);
     expect(titles(columns[2])).toEqual(["FRIGATE", "MINIFLUX"]);
+  });
+
+  it("lays its columns out in a grid inside its main, which the frame makes a flex column", async () => {
+    dashboard();
+    renderAt("/");
+
+    await card("Frigate");
+
+    // jsdom applies no CSS, so this checks the structure. The frame styles its main as a flex column, by a rule more
+    // specific than `grid`: a grid on the main itself would stack the columns in one.
+    const main = screen.getByRole("main");
+
+    expect(main.classList.contains("grid")).toBe(false);
+    expect(main.querySelector(":scope > .grid")?.querySelectorAll(":scope > div")).toHaveLength(3);
   });
 
   it("shows what each widget loaded, its link to its service and its images relayed by the server", async () => {

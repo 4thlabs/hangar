@@ -5,6 +5,11 @@ All notable changes to Hangar are written in this file. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The dashboard shows its widgets in their columns again, three from `xl` and two from `md`. 2.0.0 stacked them in
+  one at every width (#240).
+
 ## [2.0.0] - 2026-11-29
 
 Hangar 2.0 runs a new server, written in Rust, in place of the Waku version of 1.x. It works on the same data

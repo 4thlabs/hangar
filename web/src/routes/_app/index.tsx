@@ -75,24 +75,27 @@ function DashboardPage() {
     );
   }
 
+  // The grid is a div in the main: the frame makes every main a flex column, by a rule more specific than `grid`.
   return (
-    <main className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-[1fr_3fr_1fr]">
+    <main>
       {title}
-      {columnNumbers.map(column => {
-        const inColumn = placements.filter(placement => placement.column === column);
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-[1fr_3fr_1fr]">
+        {columnNumbers.map(column => {
+          const inColumn = placements.filter(placement => placement.column === column);
 
-        if (inColumn.length === 0) {
-          return null;
-        }
+          if (inColumn.length === 0) {
+            return null;
+          }
 
-        return (
-          <div key={column} className={columnClassNames[column]}>
-            {inColumn.map(placement => (
-              <PlacedRegion key={placement.key} placement={placement} />
-            ))}
-          </div>
-        );
-      })}
+          return (
+            <div key={column} className={columnClassNames[column]}>
+              {inColumn.map(placement => (
+                <PlacedRegion key={placement.key} placement={placement} />
+              ))}
+            </div>
+          );
+        })}
+      </div>
     </main>
   );
 }
