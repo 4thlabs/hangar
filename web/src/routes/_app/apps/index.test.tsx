@@ -1,21 +1,22 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-  BackupStatus,
-  ComposeAction,
-  ComposeBatch,
-  ComposeEvent,
-  ComposeReport,
-  ComposeRequest,
-  ContainerMetrics,
-  DockerChange,
-  DockerOverview,
-  JobRun,
-  LogEvent,
-  ProjectDetail,
-  ProjectStatus,
-  ProjectSummary,
-  StatsFrame,
+import {
+  getDockerProjectsQueryKey,
+  type BackupStatus,
+  type ComposeAction,
+  type ComposeBatch,
+  type ComposeEvent,
+  type ComposeReport,
+  type ComposeRequest,
+  type ContainerMetrics,
+  type DockerChange,
+  type DockerOverview,
+  type JobRun,
+  type LogEvent,
+  type ProjectDetail,
+  type ProjectStatus,
+  type ProjectSummary,
+  type StatsFrame,
 } from "#libs/api";
 import {
   getBackupsBackUpMockHandler,
@@ -242,6 +243,25 @@ describe("/apps", () => {
 
     expect(await screen.findByText("Could not read the apps")).toBeDefined();
     expect(await screen.findByText("The Docker daemon could not be read. See the server's log.")).toBeDefined();
+  });
+
+  it("drops its read of the apps 5 minutes after leaving them, without the dashboard", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    appsPages();
+
+    const router = renderAt("/apps");
+    const { queryClient } = router.options.context;
+    const isKept = () => queryClient.getQueryData(getDockerProjectsQueryKey()) !== undefined;
+
+    await screen.findByText("jellyfin");
+    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
+
+    expect(isKept()).toBe(true);
+
+    // Past Query's default `gcTime`, which the apps' pages keep: only the dashboard's reads stay until a reload.
+    await act(() => vi.advanceTimersByTimeAsync(6 * 60_000));
+
+    expect(isKept()).toBe(false);
   });
 
   it("reads the apps again when the server says their containers changed", async () => {

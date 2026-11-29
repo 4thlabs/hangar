@@ -2,7 +2,10 @@ import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  getDockerOverviewQueryKey,
+  getDockerProjectsQueryKey,
   getServicesGluetunQueryKey,
+  getWidgetsPlacementsQueryKey,
   type DockerChange,
   type DockerOverview,
   type FinnhubData,
@@ -149,6 +152,7 @@ async function card(title: string): Promise<HTMLElement> {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("/", () => {
@@ -663,6 +667,41 @@ describe("/", () => {
 
     expect(await screen.findByText("Miniflux is unavailable")).toBeDefined();
     await waitFor(() => expect(calls("GET /api/services/miniflux/miniflux-entries-1")).toBe(2));
+  });
+
+  it("shows its cards' data at once when opened again past Query's 5 minutes, its reads kept meanwhile", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    dashboard({ shown: placements.filter(placement => placement.type !== "miniflux-entries") });
+
+    const router = renderAt("/");
+    const { queryClient } = router.options.context;
+
+    const kept = () =>
+      [
+        getWidgetsPlacementsQueryKey(),
+        getServicesGluetunQueryKey("gluetun-vpn-status-1", { publicIp: true }),
+        getDockerOverviewQueryKey(),
+        getDockerProjectsQueryKey(),
+      ].map(queryKey => queryClient.getQueryData(queryKey) !== undefined);
+
+    await card("Frigate");
+    await card("Local");
+    await screen.findByText("Your VPN is connected!");
+
+    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
+    // Past Query's default `gcTime`, 5 minutes, with no card showing them.
+    await act(() => vi.advanceTimersByTimeAsync(6 * 60_000));
+
+    expect(kept()).toEqual([true, true, true, true]);
+
+    await act(() => router.navigate({ to: "/" }));
+
+    const main = screen.getByRole("main");
+
+    expect(main.hasAttribute("aria-busy")).toBe(false);
+    expect(main.querySelectorAll("[aria-busy]")).toHaveLength(0);
+    expect(within(main).getByText("Your VPN is connected!")).toBeDefined();
+    expect(within(main).getByText("Docker 29.0.1")).toBeDefined();
   });
 
   it("follows no change of the daemon without a Docker card", async () => {

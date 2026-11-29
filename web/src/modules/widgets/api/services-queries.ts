@@ -22,6 +22,10 @@ import {
   type ServicesMinifluxParams,
   type ServicesTcgCollectorParams,
 } from "#libs/api";
+import { keptUntilReload } from "#modules/widgets/api/widgets-queries.ts";
+
+/** What every read of a service is given: no retry, and kept until the page is reloaded (`keptUntilReload`). */
+const serviceRead = { retry: false, gcTime: keptUntilReload } as const;
 
 /**
  * The reads of the services the widgets show, one per service: each takes the placement's key and the read of its card,
@@ -31,25 +35,25 @@ import {
  */
 export const servicesQueries = {
   arcane: (widget: string, read: ServicesArcaneParams) =>
-    getServicesArcaneQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesArcaneQueryOptions(widget, read, { query: serviceRead }),
   backrest: (widget: string, read: ServicesBackrestParams) =>
-    getServicesBackrestQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesBackrestQueryOptions(widget, read, { query: serviceRead }),
   beszel: (widget: string, read: ServicesBeszelParams) =>
-    getServicesBeszelQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesBeszelQueryOptions(widget, read, { query: serviceRead }),
   finnhub: (widget: string, read: ServicesFinnhubParams) =>
-    getServicesFinnhubQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesFinnhubQueryOptions(widget, read, { query: serviceRead }),
   forgejo: (widget: string, read: ServicesForgejoParams) =>
-    getServicesForgejoQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesForgejoQueryOptions(widget, read, { query: serviceRead }),
   frigate: (widget: string, read: ServicesFrigateParams) =>
-    getServicesFrigateQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesFrigateQueryOptions(widget, read, { query: serviceRead }),
   github: (widget: string, read: ServicesGithubParams) =>
-    getServicesGithubQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesGithubQueryOptions(widget, read, { query: serviceRead }),
   gluetun: (widget: string, read: ServicesGluetunParams) =>
-    getServicesGluetunQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesGluetunQueryOptions(widget, read, { query: serviceRead }),
   jellyfin: (widget: string, read: ServicesJellyfinParams) =>
-    getServicesJellyfinQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesJellyfinQueryOptions(widget, read, { query: serviceRead }),
   miniflux: (widget: string, read: ServicesMinifluxParams) =>
-    getServicesMinifluxQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesMinifluxQueryOptions(widget, read, { query: serviceRead }),
   tcgCollector: (widget: string, read: ServicesTcgCollectorParams) =>
-    getServicesTcgCollectorQueryOptions(widget, read, { query: { retry: false } }),
+    getServicesTcgCollectorQueryOptions(widget, read, { query: serviceRead }),
 };

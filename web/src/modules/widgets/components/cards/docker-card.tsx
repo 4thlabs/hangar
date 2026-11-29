@@ -4,6 +4,7 @@ import type { DockerOverview, ProjectSummary } from "#libs/api";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { useDockerChanges } from "#modules/common/hooks/use-docker-changes.ts";
+import { keptUntilReload } from "#modules/widgets/api/widgets-queries.ts";
 import { WidgetFailure, WidgetSkeleton } from "#modules/widgets/components/widget-states.tsx";
 import {
   WidgetCard,
@@ -33,9 +34,10 @@ export const dockerWidget = defineWidget("docker-general-stats", {
  */
 export function DockerCard() {
   const look = widgetLook(dockerWidget);
-  // Read together, above the region: the updates show once read, and none while they are not.
-  const overview = useQuery(dockerQueries.overview());
-  const { data: projects } = useQuery(dockerQueries.projects());
+  // Read together, above the region: the updates show once read, and none while they are not. Kept until the page is
+  // reloaded, as every read of the dashboard; given here, not in `dockerQueries`, which the apps' pages read too.
+  const overview = useQuery({ ...dockerQueries.overview(), gcTime: keptUntilReload });
+  const { data: projects } = useQuery({ ...dockerQueries.projects(), gcTime: keptUntilReload });
 
   // Followed while the host is read too, or failed: a change meanwhile reads it again.
   useDockerChanges();
