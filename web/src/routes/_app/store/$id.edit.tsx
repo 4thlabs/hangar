@@ -36,10 +36,11 @@ function EditAppPage() {
 /** The editor of the app `id`, for as long as the page shows it. */
 function EditApp({ id }: { id: string }) {
   // Shown from this mount's reads alone: a sync or an install may have changed the files since a page read them. Not
-  // warmed by a loader, for the same reason.
+  // warmed by a loader, for the same reason. A read that failed shows why, as a first one does, whatever the cache
+  // still holds: `isFetchedAfterMount` is set by a failure too, and a save would write the old copy back.
   const opened = useQuery(storeQueries.files(id));
   const compose = useQuery(storeQueries.file(id, composeFileName));
-  const isRead = opened.isFetchedAfterMount && compose.isFetchedAfterMount;
+  const isRead = opened.isFetchedAfterMount && compose.isFetchedAfterMount && !opened.error && !compose.error;
   const live = useLiveProject(id);
   // The service unfolded in the panel, and the last ones asked to be shown in `compose.yml` and in the panel: shared
   // by the panel's rows and the file's marks. A request is a new object each time, so that the same service asked
