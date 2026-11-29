@@ -6,6 +6,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* The navbar's height: `h-navbar`. */
+@theme {
+  --spacing-navbar: 3.5rem;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
