@@ -114,7 +114,7 @@ export function AppNavbar() {
         One grid for both layouts (a second tree would mount every control twice). `max-content` side tracks keep
         the nav off the search; the centre track is empty, and collapses, between `sm` and `md`.
       */}
-      <div className="relative grid h-navbar grid-cols-[1fr_auto_1fr] items-center gap-2 px-2 sm:grid-cols-[minmax(max-content,1fr)_minmax(0,32rem)_minmax(max-content,1fr)] sm:gap-4 sm:px-4">
+      <div className="relative grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-2 px-2 sm:grid-cols-[minmax(max-content,1fr)_minmax(0,32rem)_minmax(max-content,1fr)] sm:gap-4 sm:px-4">
         <div className="col-start-1 flex h-full items-center justify-start gap-2">
           <Button
             variant="ghost"
