@@ -6,7 +6,7 @@ resolver = "3"
 [workspace.package]
 version = "2.0.0"
 edition = "2024"
-# `rust-version` is set at the first release.
+# No `rust-version`: CI builds on stable, and no minimum supported Rust version is promised.
 repository = "https://github.com/4thlabs/hangar"
 publish = false
 

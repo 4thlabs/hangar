@@ -16,11 +16,14 @@ directory, the same store, the same `.env.global` and the same backups.
 
 - **The users are in `hangar.yml`.** There is no sign-up page and no account in a database: list the users under
   `users` in the store's `hangar.yml`. Each signs in with a password whose hash `hangar user hash` prints, set in
-  Hangar's `.env` as `<NAME>_PASSWORD_HASH` or in `hangar.yml` as `passwordHash`. 1.x's account is not carried over.
-- **Two variables are renamed, one is gone.** `BETTER_AUTH_URL` is now `HANGAR_URL`, and `BETTER_AUTH_SECRET` is now
-  `HANGAR_SECRET`, of 32 bytes at least. Both are required: Hangar does not start without them. `HANGAR_DB_HOST` is
-  gone.
-- **Hangar's `compose.yml` changes.** Replace the two `BETTER_AUTH_*` lines, pass each user's hash under
+  Hangar's `.env` as `<NAME>_PASSWORD_HASH`, single-quoted as compose reads each `$`, or in `hangar.yml` as
+  `passwordHash` ([the users](docs/upgrading.md#the-users)). 1.x's account is not carried over.
+- **Two variables are renamed, one is gone.** `BETTER_AUTH_URL` is now `HANGAR_URL`, the URL you open Hangar at, an
+  origin alone with no path: `https://hangar.example.com`. It must be the address the browser shows: a sign-in or a
+  change sent from another origin is refused. `BETTER_AUTH_SECRET` is now `HANGAR_SECRET`, of 32 bytes at least. Both
+  are required: Hangar does not start without them. `HANGAR_DB_HOST` is gone.
+- **Hangar's `compose.yml` changes.** Set the image's new tag if you pin one (`ghcr.io/4thlabs/hangar:2.0.0`),
+  replace the two `BETTER_AUTH_*` lines, remove a `HANGAR_DB_HOST` line if you set one, pass each user's hash under
   `environment:`, and set `stop_grace_period: 2m`. A healthcheck of your own on `/login` moves to `/api/health`.
 - **Change `.env` and `compose.yml` before you pull 2.0.** Do not upgrade with 1.x's **Mettre à jour Hangar**
   button: 2.0 refuses to start without `HANGAR_URL` and `HANGAR_SECRET`.
@@ -50,13 +53,21 @@ directory, the same store, the same `.env.global` and the same backups.
   Failed sign-ins are limited, and the page says how long to wait (#170).
 - The Apps pages follow Docker's events, so they show a change as it happens instead of reloading every 30 seconds
   (#174).
-- The notifications are one list for every user, pushed to the page as they come instead of polled every 3 seconds
-  (#175).
+- The notifications are one list for every user, pushed to the page as they come instead of polled every 3 seconds.
+  2.0 keeps the last 100, in `app-data/hangar/notifications.json` (#175).
 - The job history is kept in memory: **Settings → Jobs** lists the last 50 runs since the server started (#176).
 - The nightly update skips an app that another command holds, such as a backup, updates the others, and names the
   skipped apps in its notification. A skipped app is updated on a later run (#221).
 - The dashboard's widgets are read only while someone looks at the dashboard, instead of every 30 seconds. Two cards
   that make the same call to a service share it (#178, #220).
+- A widget's default `ttl` is now 30 minutes, where it was 60 seconds. The stock quotes follow it too, where 1.x kept a
+  quote 30 seconds, a company a day and a curve an hour. While a service fails, a widget serves its last answer for 15
+  minutes past its `ttl`, 45 minutes by default. Set `ttl: 60` on a widget in `hangar.yml` to get 1.x's freshness back
+  (#220).
+- The dashboard writes sizes in binary units, as the Apps and Cluster pages do: `700 MiB` in place of `700.0 MB`
+  (#232).
+- Hangar compresses its page's assets itself, so 1.x's `hangar-compress` Traefik middleware is no longer needed
+  (#181).
 - The search palette loads in the background once the page is up, so its first opening is quick (#230).
 - A form shows the server's refusal under the field it names (#205).
 
