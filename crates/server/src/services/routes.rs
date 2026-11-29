@@ -1,10 +1,10 @@
 //! The routes of the group `Services`: each service's parts, read for a placement, and the images they name.
 
 use hangar_api::{
-    ArcaneData, ArcaneRead, BackrestData, BackrestRead, BeszelData, BeszelRead, FinnhubData,
-    FinnhubRead, ForgejoData, ForgejoRead, FrigateData, FrigateRead, GithubData, GithubRead,
-    GluetunData, GluetunRead, JellyfinData, JellyfinRead, MinifluxData, MinifluxRead,
-    ServicesServer, TcgCollectorData, TcgCollectorRead,
+    BackrestData, BackrestRead, BeszelData, BeszelRead, FinnhubData, FinnhubRead, ForgejoData,
+    ForgejoRead, FrigateData, FrigateRead, GithubData, GithubRead, GluetunData, GluetunRead,
+    JellyfinData, JellyfinRead, MinifluxData, MinifluxRead, ServicesServer, TcgCollectorData,
+    TcgCollectorRead,
 };
 use http::header::CACHE_CONTROL;
 use quoll::{Bytes, Response, Result};
@@ -14,30 +14,6 @@ use crate::App;
 use crate::auth::SignedIn;
 
 impl ServicesServer for App {
-    async fn arcane(
-        &self,
-        _: &SignedIn,
-        widget: String,
-        read: ArcaneRead,
-    ) -> Result<Response<ArcaneData>> {
-        let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Arcane(_) = declared else {
-                        return None;
-                    };
-
-                    Some(())
-                },
-                async |locator, ()| services.arcane.read(&locator, read).await,
-            )
-            .await?;
-
-        Ok(Response::new(data))
-    }
-
     async fn backrest(
         &self,
         _: &SignedIn,

@@ -114,7 +114,7 @@ const host: DockerOverview = {
   version: "29.0.1",
   memory: 16 * 1024 ** 3,
   containers: { total: 4, running: 3, stopped: 1 },
-  images: { total: 4, unused: 0, size: 0 },
+  images: { total: 4, unused: 0 },
   volumes: { total: 0, inUse: 0, unused: 0 },
 };
 

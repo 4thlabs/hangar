@@ -149,137 +149,6 @@
           }
         ]
       },
-      "ArcaneActionItem": {
-        "description": "What Arcane says needs attention.",
-        "properties": {
-          "count": {
-            "description": "How many there are.",
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "kind": {
-            "description": "What it is, in snake case, as `image_update`.",
-            "type": "string"
-          },
-          "severity": {
-            "description": "How pressing it is: `critical`, `warning`, or another.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "severity",
-          "count"
-        ],
-        "type": "object"
-      },
-      "ArcaneDashboard": {
-        "description": "The Docker host as Arcane reports it for its first environment.",
-        "properties": {
-          "actionItems": {
-            "description": "What Arcane says needs attention, as images to update.",
-            "items": {
-              "$ref": "#/components/schemas/ArcaneActionItem"
-            },
-            "type": "array"
-          },
-          "containers": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ContainerCounts"
-              }
-            ],
-            "description": "The host's containers."
-          },
-          "images": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ImageCounts"
-              }
-            ],
-            "description": "The host's images."
-          },
-          "version": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ArcaneVersion"
-              }
-            ],
-            "description": "Arcane's version, and its newest."
-          },
-          "volumes": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/VolumeCounts"
-              }
-            ],
-            "description": "The host's volumes."
-          }
-        },
-        "required": [
-          "version",
-          "containers",
-          "images",
-          "volumes",
-          "actionItems"
-        ],
-        "type": "object"
-      },
-      "ArcaneData": {
-        "description": "Arcane's parts, those the read asked for.",
-        "properties": {
-          "dashboard": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ArcaneDashboard"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The dashboard, when the read asked."
-          }
-        },
-        "required": [
-          "dashboard"
-        ],
-        "type": "object"
-      },
-      "ArcaneVersion": {
-        "description": "The version of Arcane, and whether a newer one is out.",
-        "properties": {
-          "current": {
-            "description": "The version it runs, as it shows it.",
-            "type": "string"
-          },
-          "newest": {
-            "description": "The newest version out; `None` when Arcane does not know it, as when its checks are off.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseUrl": {
-            "description": "The page of the newest release, when Arcane gives it.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "updateAvailable": {
-            "description": "Whether `newest` is newer than `current`.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "current",
-          "newest",
-          "updateAvailable",
-          "releaseUrl"
-        ],
-        "type": "object"
-      },
       "BackrestData": {
         "description": "Backrest's parts, those the read asked for.",
         "properties": {
@@ -4023,14 +3892,8 @@
         "type": "object"
       },
       "ImageCounts": {
-        "description": "How many images the host has, and the disk they take.",
+        "description": "How many images the host has.",
         "properties": {
-          "size": {
-            "description": "The bytes their layers take, each layer once.",
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
-          },
           "total": {
             "description": "Every image.",
             "format": "uint64",
@@ -4038,7 +3901,7 @@
             "type": "integer"
           },
           "unused": {
-            "description": "The images no container uses.",
+            "description": "The images no container uses, running or not.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
@@ -4046,8 +3909,7 @@
         },
         "required": [
           "total",
-          "unused",
-          "size"
+          "unused"
         ],
         "type": "object"
       },
@@ -6610,7 +6472,7 @@
         "type": "object"
       },
       "VolumeCounts": {
-        "description": "How many volumes the host has.",
+        "description": "How many volumes of the local driver the host has.",
         "properties": {
           "inUse": {
             "description": "The volumes a container mounts.",
@@ -6687,11 +6549,6 @@
           {
             "const": "docker-general-stats",
             "description": "The usage of the Docker host, which the page reads from the Docker routes: it reads no service.",
-            "type": "string"
-          },
-          {
-            "const": "arcane-general-stats",
-            "description": "Arcane's view of the Docker host.",
             "type": "string"
           },
           {
@@ -8530,61 +8387,6 @@
         "summary": "Starts an update: a relay container, `hangar-self-update`, from the image Hangar runs, pulls Hangar's image, then recreates its compose service alone, apart from the request, and stays once done, for `docker logs`. If the image changed, the server stops soon after the answer. A 409 when Hangar cannot update itself where it runs, or while an update runs.",
         "tags": [
           "SelfUpdate"
-        ]
-      }
-    },
-    "/api/services/arcane/{widget}": {
-      "get": {
-        "operationId": "services_arcane",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "widget",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The dashboard of its first environment, its own host.",
-            "in": "query",
-            "name": "dashboard",
-            "required": false,
-            "schema": {
-              "default": false,
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ArcaneData"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          }
-        ],
-        "summary": "Arcane's dashboard of the Docker host.",
-        "tags": [
-          "Services"
         ]
       }
     },

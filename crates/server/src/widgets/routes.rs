@@ -55,7 +55,6 @@ impl WidgetsState {
         match kind {
             WidgetKind::Clock => WidgetType::Clock,
             WidgetKind::DockerGeneralStats => WidgetType::DockerGeneralStats,
-            WidgetKind::ArcaneGeneralStats { .. } => WidgetType::ArcaneGeneralStats,
             WidgetKind::BackrestSummary { .. } => WidgetType::BackrestSummary,
             WidgetKind::BeszelServerStats { .. } => WidgetType::BeszelServerStats,
             WidgetKind::ForgejoCi { .. } => WidgetType::ForgejoCi,

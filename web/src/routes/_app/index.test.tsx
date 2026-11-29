@@ -20,7 +20,6 @@ import {
   getDockerProjectsMockHandler,
   getJobsListMockHandler,
   getSelfUpdateStatusMockHandler,
-  getServicesArcaneMockHandler,
   getServicesBackrestMockHandler,
   getServicesBeszelMockHandler,
   getServicesFinnhubMockHandler,
@@ -67,7 +66,7 @@ const overview: DockerOverview = {
   version: "29.0.1",
   memory: 16_000_000_000,
   containers: { total: 12, running: 10, stopped: 2 },
-  images: { total: 20, unused: 3, size: 4_509_715_660 },
+  images: { total: 20, unused: 3 },
   volumes: { total: 8, inUse: 6, unused: 2 },
 };
 
@@ -294,7 +293,6 @@ describe("/", () => {
 
     network.use(
       getWidgetsPlacementsMockHandler([
-        { key: "arcane-general-stats-1", type: "arcane-general-stats", column: 1, link: null },
         { key: "backrest-summary-1", type: "backrest-summary", column: 1, link: null },
         { key: "beszel-server-stats-1", type: "beszel-server-stats", column: 2, link: null },
         { key: "forgejo-ci-1", type: "forgejo-ci", column: 2, link: null },
@@ -317,17 +315,6 @@ describe("/", () => {
               isUnread: true,
             },
           ],
-        }),
-      ),
-      getServicesArcaneMockHandler(
-        read({
-          dashboard: {
-            version: { current: "v1.1.0", newest: null, updateAvailable: false, releaseUrl: null },
-            containers: { total: 3, running: 2, stopped: 1 },
-            images: { total: 1, unused: 0, size: 1 },
-            volumes: { total: 0, inUse: 0, unused: 0 },
-            actionItems: [{ kind: "image_update", severity: "warning", count: 4 }],
-          },
         }),
       ),
       getServicesBackrestMockHandler(
@@ -417,7 +404,6 @@ describe("/", () => {
 
     renderAt("/");
 
-    expect(await within(await card("Arcane")).findByText("image_update")).toBeDefined();
     const backrest = await card("Backrest");
 
     expect(within(backrest).getByText("nas")).toBeDefined();
@@ -442,7 +428,6 @@ describe("/", () => {
     expect(within(await card("Frigate")).getByText("2 cameras")).toBeDefined();
     // The limits are the cards' own: five events, eight entries.
     expect(asked.toSorted()).toEqual([
-      "/api/services/arcane/arcane-general-stats-1?dashboard=true",
       "/api/services/backrest/backrest-summary-1?repositories=true",
       "/api/services/beszel/beszel-server-stats-1?systems=true",
       "/api/services/forgejo/forgejo-ci-1?repositories=true&runs=true",
@@ -460,7 +445,9 @@ describe("/", () => {
     const docker = await card("Local");
 
     expect(await within(docker).findByText("Docker 29.0.1")).toBeDefined();
-    expect(within(docker).getByText("3 unused · 4.2 GiB")).toBeDefined();
+    // The images' count alone: their size would take the daemon's disk usage, which walks every volume.
+    expect(within(docker).getByText("3 unused")).toBeDefined();
+    expect(within(docker).queryByText(/GiB|MiB|KiB/)).toBeNull();
   });
 
   it("lists the installed apps the image check found an update for, each linked to its page", async () => {

@@ -42,11 +42,6 @@ pub enum WidgetKind {
     Clock,
     /// `docker-general-stats`.
     DockerGeneralStats,
-    /// `arcane-general-stats`.
-    ArcaneGeneralStats {
-        /// Where Arcane is.
-        service: ServiceOptions,
-    },
     /// `backrest-summary`.
     BackrestSummary {
         /// Where Backrest is.
@@ -156,7 +151,6 @@ impl WidgetKind {
         match self {
             Self::Clock => "clock",
             Self::DockerGeneralStats => "docker-general-stats",
-            Self::ArcaneGeneralStats { .. } => "arcane-general-stats",
             Self::BackrestSummary { .. } => "backrest-summary",
             Self::BeszelServerStats { .. } => "beszel-server-stats",
             Self::ForgejoCi { .. } => "forgejo-ci",
@@ -173,10 +167,9 @@ impl WidgetKind {
 
 impl Widget {
     /// Every `type` a declaration may have, in the order of the Waku version's descriptors.
-    pub(super) const TYPES: [&str; 13] = [
+    pub(super) const TYPES: [&str; 12] = [
         "clock",
         "docker-general-stats",
-        "arcane-general-stats",
         "backrest-summary",
         "beszel-server-stats",
         "forgejo-ci",
@@ -244,9 +237,6 @@ impl Declaration<'_> {
         let kind = match widget_type {
             "clock" => WidgetKind::Clock,
             "docker-general-stats" => WidgetKind::DockerGeneralStats,
-            "arcane-general-stats" => WidgetKind::ArcaneGeneralStats {
-                service: self.service()?,
-            },
             "backrest-summary" => WidgetKind::BackrestSummary {
                 service: self.service()?,
             },
@@ -597,7 +587,6 @@ mod tests {
         let names: Vec<_> = [
             "{ type: clock, column: 1 }",
             "{ type: docker-general-stats, column: 1 }",
-            "{ type: arcane-general-stats, column: 1 }",
             "{ type: backrest-summary, column: 1 }",
             "{ type: beszel-server-stats, column: 1 }",
             "{ type: forgejo-ci, column: 1 }",
@@ -627,6 +616,17 @@ mod tests {
 
         assert!(
             error.starts_with("widgets[0].type: unknown widget type `relases`"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn refuses_arcane_s_widget_as_an_unknown_type() {
+        let error = parse("{ type: arcane-general-stats, column: 1 }")
+            .expect_err("Arcane's widget was removed");
+
+        assert!(
+            error.starts_with("widgets[0].type: unknown widget type `arcane-general-stats`"),
             "{error}"
         );
     }

@@ -45,8 +45,8 @@ Compose files in a git repository you own — and adds what is tedious to do by 
   for what you run, and every night it can pull and recreate the outdated apps for you.
 - **One global environment.** Hangar scans the installed stacks for the `${VARIABLES}` they
   reference and lists the ones still to fill in `.env.global`, which you edit from the UI.
-- **A dashboard.** Widgets for Docker, Arcane, Backrest, Beszel, Frigate, Gluetun, Jellyfin,
-  Miniflux, tcg-collector and GitHub releases, laid out from the store's `hangar.yml`.
+- **A dashboard.** Widgets for Docker, Backrest, Beszel, Frigate, Gluetun, Jellyfin, Miniflux,
+  tcg-collector and GitHub releases, laid out from the store's `hangar.yml`.
 - **Backups.** Each app's data folder can be archived into a zip, on a cron schedule or by hand,
   with include and exclude globs, the app stopped meanwhile if need be. The archives are
   downloaded from the app's page.

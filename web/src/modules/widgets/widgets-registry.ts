@@ -1,5 +1,4 @@
 import type { WidgetType } from "#libs/api";
-import { arcaneWidget } from "#modules/widgets/components/cards/arcane-card.tsx";
 import { backrestWidget } from "#modules/widgets/components/cards/backrest-card.tsx";
 import { beszelWidget } from "#modules/widgets/components/cards/beszel-card.tsx";
 import { clockWidget } from "#modules/widgets/components/cards/clock-card.tsx";
@@ -23,7 +22,6 @@ type Registry = { readonly [Type in WidgetType]: WidgetEntry<Type> };
 const widgets: Registry = {
   clock: clockWidget,
   "docker-general-stats": dockerWidget,
-  "arcane-general-stats": arcaneWidget,
   "backrest-summary": backrestWidget,
   "beszel-server-stats": beszelWidget,
   "forgejo-ci": forgejoWidget,

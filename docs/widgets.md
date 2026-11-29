@@ -49,7 +49,6 @@ it shows; past that time, a card opened anew, on a new visit, shows the error.
 | ----------------------------------------------- | ----------------------------------------------- | ------------------------------------- |
 | [`clock`](#clock)                               | Date and time                                   | —                                     |
 | [`docker-general-stats`](#docker-general-stats) | Containers, images, volumes and apps to update  | —                                     |
-| [`arcane-general-stats`](#arcane-general-stats) | Arcane's view of the Docker host                | `url`, `link`, `ttl`                  |
 | [`backrest-summary`](#backrest-summary)         | Backrest repositories and their last backups    | `url`, `link`, `ttl`                  |
 | [`beszel-server-stats`](#beszel-server-stats)   | CPU, memory and disk of every Beszel system     | `url`, `link`, `ttl`                  |
 | [`forgejo-ci`](#forgejo-ci)                     | What Forgejo Actions runs, repos updated last   | `owners`, `url`, `link`, `ttl`        |
@@ -70,11 +69,6 @@ The date and time, from the visitor's own clock. Loads nothing.
 Running and stopped containers, images, volumes and the installed apps due an image update,
 straight from the Docker daemon Hangar is connected to. It follows the daemon's events, so it has
 no `ttl`.
-
-### `arcane-general-stats`
-
-The same host counts, as [Arcane](https://getarcane.app) reports them for its first environment.
-Key: an Arcane API key in `ARCANE_API_KEY`, sent as `X-API-Key`.
 
 ### `backrest-summary`
 

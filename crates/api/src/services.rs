@@ -7,7 +7,6 @@
 //! a list of repositories, comes from the declaration, never from the request. The images the parts name are relayed
 //! by one route for every service, which takes the id the server wrote, as it wrote it.
 
-mod arcane;
 mod backrest;
 mod beszel;
 mod finnhub;
@@ -26,7 +25,6 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 
-pub use arcane::*;
 pub use backrest::*;
 pub use beszel::*;
 pub use finnhub::*;
@@ -112,9 +110,6 @@ quoll::group! {
     /// a 502 when the service did not answer a part asked.
     #[auth(crate::Session)]
     pub group Services {
-        /// Arcane's dashboard of the Docker host.
-        GET "/services/arcane/{widget}" => arcane(widget: &str, query read: ArcaneRead) -> ArcaneData;
-
         /// Backrest's repositories, and how their backups went.
         GET "/services/backrest/{widget}" => backrest(widget: &str, query read: BackrestRead) -> BackrestData;
 

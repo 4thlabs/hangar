@@ -1,5 +1,4 @@
 import {
-  getServicesArcaneQueryOptions,
   getServicesBackrestQueryOptions,
   getServicesBeszelQueryOptions,
   getServicesFinnhubQueryOptions,
@@ -10,7 +9,6 @@ import {
   getServicesJellyfinQueryOptions,
   getServicesMinifluxQueryOptions,
   getServicesTcgCollectorQueryOptions,
-  type ServicesArcaneParams,
   type ServicesBackrestParams,
   type ServicesBeszelParams,
   type ServicesFinnhubParams,
@@ -33,8 +31,6 @@ const serviceRead = { retry: false } as const;
  * error at once rather than seconds later; one that has data keeps it, as its `QueryRegion` does.
  */
 export const servicesQueries = {
-  arcane: (widget: string, read: ServicesArcaneParams) =>
-    getServicesArcaneQueryOptions(widget, read, { query: serviceRead }),
   backrest: (widget: string, read: ServicesBackrestParams) =>
     getServicesBackrestQueryOptions(widget, read, { query: serviceRead }),
   beszel: (widget: string, read: ServicesBeszelParams) =>

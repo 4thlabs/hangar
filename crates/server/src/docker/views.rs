@@ -184,7 +184,6 @@ impl Views {
             images: ImageCounts {
                 total: images.total,
                 unused: images.unused,
-                size: images.size,
             },
             volumes: VolumeCounts {
                 total: volumes.total,

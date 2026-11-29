@@ -12,8 +12,6 @@ pub enum WidgetType {
     Clock,
     /// The usage of the Docker host, which the page reads from the Docker routes: it reads no service.
     DockerGeneralStats,
-    /// Arcane's view of the Docker host.
-    ArcaneGeneralStats,
     /// Backrest's repositories and their last backups.
     BackrestSummary,
     /// The systems a Beszel hub monitors.
