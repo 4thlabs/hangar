@@ -17,6 +17,7 @@ import {
   getStoreStatusQueryKey,
   getStoreStatusQueryOptions,
   getStoreSyncMutationOptions,
+  type GlobalVariables,
   type StoreStatus,
 } from "#libs/api";
 import { jobsPollDelay } from "#modules/settings/helpers/job-text.ts";
@@ -24,10 +25,17 @@ import { syncPollMs } from "#modules/settings/helpers/store-sync.ts";
 
 /**
  * How a file the page edits is read: anew each time its card opens, as a sync or an install may have changed it since,
- * and shown from that read alone (its card's `QueryRegion` gets `readAfter`); not when the window gets the focus back, nor once the network
- * is back, which would load the file over what is being typed.
+ * and shown from that read alone (its card's `QueryRegion` gets `readAfter`); not when the window gets the focus back,
+ * nor once the network is back, which would load the file over what is being typed. Dropped as its card goes, against
+ * the client's default: it holds secrets, the variables of `.env.global` and the users' hashes of `hangar.yml`, and the
+ * next card reads it anew anyway.
  */
-const editedFile = { staleTime: Infinity, refetchOnMount: "always", refetchOnWindowFocus: false } as const;
+const editedFile = {
+  staleTime: Infinity,
+  gcTime: 0,
+  refetchOnMount: "always",
+  refetchOnWindowFocus: false,
+} as const;
 
 /**
  * How long a read the route's loader warmed is taken as it is, in milliseconds: the card that mounts after it reads
@@ -70,12 +78,15 @@ export const staleAfterSync: readonly QueryKey[] = [
 
 /** The changes of the settings' cards. */
 export const settingsMutations = {
-  /** Saves `.env.global`: the answer is the file as written, which the card starts again from. */
+  /**
+   * Saves `.env.global`: the answer is the file as written, which the card starts again from. Written only over a read
+   * the cache holds: a card left during the save dropped it, and a new entry would keep the file until a reload.
+   */
   saveEnv: () =>
     getEnvSaveMutationOptions({
       mutation: {
         onSuccess: (written, _variables, _onMutateResult, { client }) =>
-          client.setQueryData(getEnvReadQueryKey(), written),
+          client.setQueryData(getEnvReadQueryKey(), (read: GlobalVariables | undefined) => read && written),
       },
     }),
   /**

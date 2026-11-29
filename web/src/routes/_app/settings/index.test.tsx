@@ -1,6 +1,14 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EnvChanges, JobRun, SelfUpdateView, StoreStatus, StoreSync } from "#libs/api";
+import {
+  getConfigReadQueryKey,
+  getEnvReadQueryKey,
+  type EnvChanges,
+  type JobRun,
+  type SelfUpdateView,
+  type StoreStatus,
+  type StoreSync,
+} from "#libs/api";
 import {
   getConfigReadMockHandler,
   getConfigSaveMockHandler,
@@ -413,6 +421,53 @@ describe("/settings tabs", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Configuration" }));
 
     await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("categories: [pulled]"));
+  });
+
+  it("keep no copy of their file once they close, as it holds secrets", async () => {
+    settingsPage();
+    network.use(
+      getEnvReadMockHandler({ variables: { JELLYFIN_API_KEY: "secret" } }),
+      getConfigReadMockHandler({ source: "categories: []\n" }),
+    );
+
+    const { queryClient } = renderAt("/settings#env").options.context;
+
+    expect(await screen.findByLabelText("JELLYFIN_API_KEY")).toBeDefined();
+    fireEvent.click(screen.getByRole("tab", { name: "Configuration" }));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("categories: []"));
+
+    await waitFor(() => expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeUndefined());
+
+    fireEvent.click(screen.getByRole("tab", { name: "Jobs" }));
+
+    await waitFor(() => expect(queryClient.getQueryData(getConfigReadQueryKey())).toBeUndefined());
+  });
+
+  it("keep no copy of .env.global saved once its tab closed during the save", async () => {
+    let answer: () => void = () => {};
+
+    settingsPage();
+    network.use(
+      getEnvReadMockHandler({ variables: { JELLYFIN_API_KEY: "secret" } }),
+      getEnvSaveMockHandler(async () => {
+        await new Promise<void>(resolve => (answer = resolve));
+
+        return { variables: { JELLYFIN_API_KEY: "changed" } };
+      }),
+    );
+
+    const { queryClient } = renderAt("/settings#env").options.context;
+
+    fireEvent.change(await screen.findByLabelText("JELLYFIN_API_KEY"), { target: { value: "changed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(1));
+    fireEvent.click(screen.getByRole("tab", { name: "Jobs" }));
+    await waitFor(() => expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeUndefined());
+
+    answer();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+
+    expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeUndefined();
   });
 
   it("show no copy cached by an earlier visit when their file cannot be read again, but why, and a Retry", async () => {
