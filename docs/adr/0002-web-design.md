@@ -222,6 +222,13 @@ or invalidate a key, open a stream, or write a word that is chosen by a code or 
   `override.query.shouldSplitQueryKey: true` (checked: `["api", "docker", "apps", project]`), so that
   `invalidateQueries({ queryKey: ["api", "docker"] })` matches every Docker read with no predicate.
   `DockerQueries`'s `startsWith` predicate goes.
+- **Kept until a reload, amended by #255 on the maintainer's decision of 2026-11-29.** Server state stays in the
+  tab's cache until the page is reloaded, by the client's default: `createQueryClient` gives every query
+  `gcTime: Infinity`, where Query's own default dropped a read 5 minutes after its last observer left. A page seen once
+  shows its last data at once, never its skeleton again, and reads again behind it as its `staleTime` says. No query
+  restates it. A read that carries a secret still drops it as its last observer goes, with `gcTime: 0`: the swarm's
+  join commands, which hold its tokens. An edited file still shows the read of its own mount alone, through
+  `readAfter`. Nothing is kept across a reload.
 - **One copy only.** Query data is never copied into `useState`. The one exception is a form's working copy, keyed by
   the read it started from (`<EnvForm key={dataUpdatedAt}>`, as today).
 - **After a mutation**, the mutation's options say what it makes stale: `meta: { invalidates: [...] }`, typed through

@@ -50,7 +50,15 @@ export function createQueryClient(onUnauthorized: () => void = () => {}): QueryC
         await Promise.all(stale.map(queryKey => client.invalidateQueries({ queryKey })));
       },
     }),
-    defaultOptions: { queries: { retry: shouldRetry } },
+    defaultOptions: {
+      queries: {
+        retry: shouldRetry,
+        // A read stays in the tab until the page is reloaded, the maintainer's decision (#255): a page seen once shows
+        // its last data at once, never its skeleton again, and reads again behind it as its `staleTime` says. Query's
+        // default dropped a read 5 minutes after its last observer left.
+        gcTime: Infinity,
+      },
+    },
   });
 }
 

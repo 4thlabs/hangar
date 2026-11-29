@@ -22,10 +22,9 @@ import {
   type ServicesMinifluxParams,
   type ServicesTcgCollectorParams,
 } from "#libs/api";
-import { keptUntilReload } from "#modules/widgets/api/widgets-queries.ts";
 
-/** What every read of a service is given: no retry, and kept until the page is reloaded (`keptUntilReload`). */
-const serviceRead = { retry: false, gcTime: keptUntilReload } as const;
+/** What every read of a service is given: no retry. */
+const serviceRead = { retry: false } as const;
 
 /**
  * The reads of the services the widgets show, one per service: each takes the placement's key and the read of its card,

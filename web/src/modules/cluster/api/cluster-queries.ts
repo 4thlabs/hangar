@@ -36,7 +36,10 @@ export const clusterQueries = {
   view: () => getSwarmViewQueryOptions({ query: { staleTime: warmedFor, refetchInterval: swarmPollMs } }),
   /** The tasks of a stack, current and past. */
   tasks: (stack: string) => getSwarmTasksQueryOptions(stack),
-  /** The join commands, read anew each time the dialog opens, and forgotten as it closes. */
+  /**
+   * The join commands, read anew each time the dialog opens, and forgotten as it closes: they carry the swarm's tokens,
+   * so their `gcTime` of 0 overrides the client's, which keeps a read until the page is reloaded.
+   */
   joinCommands: () =>
     getSwarmJoinCommandsQueryOptions({ query: { queryKey: joinCommandsKey, staleTime: 0, gcTime: 0, retry: false } }),
 };
