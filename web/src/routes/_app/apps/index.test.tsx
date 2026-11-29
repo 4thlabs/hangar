@@ -245,7 +245,7 @@ describe("/apps", () => {
     expect(await screen.findByText("The Docker daemon could not be read. See the server's log.")).toBeDefined();
   });
 
-  it("drops its read of the apps 5 minutes after leaving them, without the dashboard", async () => {
+  it("shows the apps at once when opened again past Query's 5 minutes, their read kept meanwhile", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     appsPages();
 
@@ -256,12 +256,15 @@ describe("/apps", () => {
     await screen.findByText("jellyfin");
     await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
 
-    expect(isKept()).toBe(true);
-
-    // Past Query's default `gcTime`, which the apps' pages keep: only the dashboard's reads stay until a reload.
+    // Past Query's default `gcTime`, 5 minutes, with no page showing it.
     await act(() => vi.advanceTimersByTimeAsync(6 * 60_000));
 
-    expect(isKept()).toBe(false);
+    expect(isKept()).toBe(true);
+
+    await act(() => router.navigate({ to: "/apps" }));
+
+    expect(screen.queryByText("Reading Docker…")).toBeNull();
+    expect(screen.getByText("jellyfin")).toBeDefined();
   });
 
   it("reads the apps again when the server says their containers changed", async () => {

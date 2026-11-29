@@ -1,5 +1,5 @@
 import { MutationObserver, QueryObserver, type QueryKey } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api-fetch.ts";
 import { createQueryClient } from "./create-query-client.ts";
 
@@ -30,7 +30,25 @@ const projects = ["api", "docker", "apps"];
 const overview = ["api", "docker", "overview"];
 const config = ["api", "config"];
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("createQueryClient", () => {
+  it("keeps a read with no gcTime of its own past Query's 5 minutes once nothing observes it", async () => {
+    vi.useFakeTimers();
+
+    const client = createQueryClient();
+    const observer = new QueryObserver(client, { queryKey: config, queryFn: async () => "read" });
+    const unsubscribe = observer.subscribe(() => {});
+
+    await vi.waitFor(() => expect(client.getQueryData(config)).toBe("read"));
+    unsubscribe();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+
+    expect(client.getQueryData(config)).toBe("read");
+  });
+
   it("reads again on success what a mutation's meta.invalidates names, the keys under it too, and nothing else", async () => {
     const { client, readsOf } = clientWith([project, projects, overview, config]);
 
