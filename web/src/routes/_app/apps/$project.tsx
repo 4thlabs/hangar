@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { BoxIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon } from "lucide-react";
+import { BoxIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, PencilIcon } from "lucide-react";
 import type { ProjectDetail } from "#libs/api";
 import { BackupsCard } from "#modules/apps/components/backups-card.tsx";
 import { ComposeDialogs } from "#modules/apps/components/compose-operations.tsx";
@@ -20,7 +20,7 @@ import { describeError } from "#modules/common/helpers/error-message.ts";
 import { useDockerChanges } from "#modules/common/hooks/use-docker-changes.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Badge } from "#modules/common/ui/badge.tsx";
-import { Button } from "#modules/common/ui/button.tsx";
+import { Button, buttonVariants } from "#modules/common/ui/button.tsx";
 import {
   Empty,
   EmptyContent,
@@ -131,7 +131,7 @@ function AppNotFound({ project }: { project: string }) {
 /**
  * `/apps/:project`: an installed app as Docker runs it, its services and containers, read again when the server says
  * the daemon changed them, their usage live, its compose commands, the badge of an update the last image check found,
- * and its backups, which show whatever Docker answers. The link to its editor comes with #172.
+ * its backups, which show whatever Docker answers, and the link to its editor, the app's folder in the store.
  */
 function AppDetailPage() {
   const { project } = useParams({ from: "/_app/apps/$project" });
@@ -168,7 +168,13 @@ function AppDetail({ project }: { project: string }) {
       {data && !error && (
         <>
           <AppHeader detail={data} />
-          <ProjectActions compose={compose} project={project} />
+          <ProjectActions compose={compose} project={project}>
+            {/* A link, not a button: a middle click opens the editor in a new tab. */}
+            <Link to="/store/$id/edit" params={{ id: project }} className={buttonVariants({ variant: "outline" })}>
+              <PencilIcon data-icon="inline-start" />
+              {m.apps_detail_edit()}
+            </Link>
+          </ProjectActions>
           <AppLiveStats detail={data} />
         </>
       )}

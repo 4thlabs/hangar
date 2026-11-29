@@ -64,6 +64,7 @@
   "apps_detail_not_found_description": "No installed app is called “{project}”.",
   "apps_detail_back_to_apps": "Back to apps",
   "apps_detail_update_available": "Update available",
+  "apps_detail_edit": "Edit",
   "apps_detail_services": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],

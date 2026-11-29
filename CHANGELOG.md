@@ -5,6 +5,10 @@ All notable changes to Hangar are written in this file. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An app's page links to its editor, beside its compose buttons (#248).
+
 ### Changed
 
 - The navbar stays at the top as the page scrolls, at every width, with its search, its palette, the bell and the
