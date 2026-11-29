@@ -29,11 +29,13 @@ function loadPalette(): ReturnType<typeof importPalette> {
 }
 
 /**
- * Loads the palette before it opens, so that its first opening does not wait for it. A failure is left to that opening,
- * which loads it again and shows its own.
+ * Loads the palette before it opens, then `mount`s it, closed, so that its first opening waits neither for its module
+ * nor for React: mounted only as it opens, the lazy palette suspends, its module loaded or not, and React shows what a
+ * suspended boundary holds no sooner than 300 ms after its fallback. A failure is left to that opening, which loads it
+ * again and shows its own.
  */
-function preloadPalette() {
-  void loadPalette().catch(() => undefined);
+function preloadPalette(mount: () => void) {
+  void loadPalette().then(mount, () => undefined);
 }
 
 const NavbarSpotlightPalette = lazy(async () => {
@@ -44,35 +46,38 @@ const NavbarSpotlightPalette = lazy(async () => {
 
 /**
  * The navbar's search palette, its button and its shortcuts. Mounted once: its shortcuts listen once. Its module is
- * preloaded once the shell has rendered, when the browser is idle, and as the pointer or the focus reaches its button.
+ * preloaded once the shell has rendered, when the browser is idle, and as the pointer or the focus reaches its button,
+ * and the palette mounted, closed, once it is loaded.
  */
 export function NavbarSpotlight() {
   const [state, setState] = useState<SpotlightState>({ open: false, scope: null });
-  // Kept once loaded, so that it closes as it opened, with its animation.
-  const [isLoaded, setLoaded] = useState(false);
+  // Mounted by its preload, else by its first opening, then kept, so that it closes as it opened, with its animation.
+  const [isMounted, setMounted] = useState(false);
 
   const open = (scope: string | null) => {
     setState({ open: true, scope });
-    setLoaded(true);
+    setMounted(true);
   };
 
   useSpotlightShortcuts(spotlightSources, open);
   useEffect(() => {
+    const preload = () => preloadPalette(() => setMounted(true));
+
     if (typeof window.requestIdleCallback !== "function") {
-      const timer = window.setTimeout(preloadPalette, preloadDelayMs);
+      const timer = window.setTimeout(preload, preloadDelayMs);
 
       return () => window.clearTimeout(timer);
     }
 
-    const idle = window.requestIdleCallback(preloadPalette);
+    const idle = window.requestIdleCallback(preload);
 
     return () => window.cancelIdleCallback(idle);
   }, []);
 
   return (
     <>
-      <SpotlightButton onOpen={() => open(null)} onPreload={preloadPalette} />
-      {isLoaded && (
+      <SpotlightButton onOpen={() => open(null)} onPreload={() => preloadPalette(() => setMounted(true))} />
+      {isMounted && (
         // A palette that cannot load, as its chunk gone with a version of Hangar since replaced, takes nothing else
         // down: the frame stays, and the palette is gone until the page is loaded again.
         <CatchBoundary
