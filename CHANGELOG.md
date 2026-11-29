@@ -5,6 +5,8 @@ All notable changes to Hangar are written in this file. The format follows
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-29
+
 ### Added
 
 - An app's page links to its editor, beside its compose buttons (#248).
@@ -108,5 +110,6 @@ directory, the same store, the same `.env.global` and the same backups.
 - A dashboard widget that fails while it renders shows its own error card, instead of taking the whole dashboard down
   (#150).
 
-[unreleased]: https://github.com/4thlabs/hangar/compare/v2.0.0...HEAD
+[unreleased]: https://github.com/4thlabs/hangar/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/4thlabs/hangar/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/4thlabs/hangar/compare/v1.2.2...v2.0.0

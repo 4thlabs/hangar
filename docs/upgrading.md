@@ -74,7 +74,7 @@ Three changes in Hangar's service:
 ```yaml
 services:
   hangar:
-    image: ghcr.io/4thlabs/hangar:2.0.0
+    image: ghcr.io/4thlabs/hangar:2.1.0
     environment:
       # …the other variables, as before
       - HANGAR_URL=${HANGAR_URL:?required} # was BETTER_AUTH_URL
@@ -99,7 +99,7 @@ A healthcheck of your own on `/login` moves to `/api/health`. The image's own on
 2. Print each user's hash, from the 2.0 image:
 
    ```bash
-   docker run --rm -it --entrypoint hangar ghcr.io/4thlabs/hangar:2.0.0 user hash
+   docker run --rm -it --entrypoint hangar ghcr.io/4thlabs/hangar:2.1.0 user hash
    ```
 
 3. In Hangar's `.env`, rename `BETTER_AUTH_URL` to `HANGAR_URL` and `BETTER_AUTH_SECRET` to `HANGAR_SECRET`, remove
