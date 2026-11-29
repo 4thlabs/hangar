@@ -184,6 +184,21 @@ describe("/", () => {
     expect(main.querySelector(":scope > .grid")?.querySelectorAll(":scope > div")).toHaveLength(3);
   });
 
+  it("keeps the place of the columns in the background's colour while the placements load", async () => {
+    // Never answered.
+    network.use(getWidgetsPlacementsMockHandler(() => new Promise<WidgetPlacement[]>(() => {})));
+    renderAt("/");
+
+    const main = await screen.findByRole("main");
+    const place = main.querySelector(":scope > div");
+    const fills = place?.className.split(" ").filter(name => name.startsWith("bg-") || name.startsWith("animate-"));
+
+    // jsdom applies no CSS, so this checks the classes: no fill and no pulse, which would flash before the columns.
+    expect(main.getAttribute("aria-busy")).toBe("true");
+    expect(place?.classList.contains("h-40")).toBe(true);
+    expect(fills).toEqual([]);
+  });
+
   it("shows what each widget loaded, its link to its service and its images relayed by the server", async () => {
     dashboard();
     renderAt("/");

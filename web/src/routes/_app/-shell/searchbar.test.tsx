@@ -89,4 +89,17 @@ describe("the navbar's search", () => {
 
     await waitFor(() => expect(field().disabled).toBe(true));
   });
+
+  it("switches its box's background at once as it turns on, only its border's colour moving", async () => {
+    network.use(emptyStore);
+    renderAt("/store");
+
+    await waitFor(() => expect(field().disabled).toBe(false));
+
+    // jsdom applies no CSS, so this checks the classes: a background faded in would flash at full opacity.
+    const box = field().closest("[data-slot=input-group]");
+    const transitions = box?.className.split(" ").filter(name => name.startsWith("transition")) ?? [];
+
+    expect(transitions).toEqual(["transition-[border-color]"]);
+  });
 });
