@@ -15,8 +15,8 @@ import {
 
 /**
  * How the editor reads an app: anew each time its page opens, as a sync or an install may have changed it since, and
- * shown from that read alone (`isFetchedAfterMount`); not when the window gets the focus back, which would load the file
- * over what is being typed. A file opened from the tree is read with `staleTime: 0`, never from the cache. Dropped as
+ * shown from that read alone (once newer than the `dataUpdatedAt` its page recorded at mount); not when the window gets
+ * the focus back, which would load the file over what is being typed. A file opened from the tree is read with `staleTime: 0`, never from the cache. Dropped as
  * the editor goes, against the client's default: a file may hold secrets, as an app's `.env`, and an editor opened again
  * on a read that fails would show the old copy, which a save would write back.
  */
