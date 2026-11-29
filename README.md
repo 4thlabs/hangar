@@ -68,11 +68,11 @@ services:
     image: ghcr.io/4thlabs/hangar:latest
     container_name: hangar
     environment:
-      - DOMAIN=${DOMAIN?required}
+      - DOMAIN=${DOMAIN:?required}
       - HANGAR_DATA_DIR=${PWD}/.data
-      - HANGAR_STORE_URL=${HANGAR_STORE_URL?required}
-      - HANGAR_URL=${HANGAR_URL?required}
-      - HANGAR_SECRET=${HANGAR_SECRET?required}
+      - HANGAR_STORE_URL=${HANGAR_STORE_URL:?required}
+      - HANGAR_URL=${HANGAR_URL:?required}
+      - HANGAR_SECRET=${HANGAR_SECRET:?required}
     volumes:
       - ${PWD}/.data:/app/data
       - ${PWD}/.data:${PWD}/.data
@@ -102,8 +102,8 @@ case:
 ```dotenv
 DOMAIN=example.com
 HANGAR_STORE_URL=https://github.com/you/your-hangar-store.git
-HANGAR_URL=https://hangar.example.com
-HANGAR_SECRET=   # openssl rand -base64 32
+HANGAR_URL=http://192.168.1.10:3010   # the address you open Hangar at, exactly: https://hangar.example.com behind a proxy
+HANGAR_SECRET=CHANGE-ME               # what `openssl rand -base64 32` prints
 ANA_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
 ```
 
@@ -118,7 +118,8 @@ docker compose up -d
 docker exec hangar hangar store install
 ```
 
-Open `http://<host>:3010` and sign in. The full walkthrough, including the layout of the data directory and the
+Open the address you put in `HANGAR_URL`, and sign in: Hangar refuses a sign-in from any other origin, so
+`HANGAR_URL` must be that exact origin, `http://<host>:3010` without a proxy. The full walkthrough, including the layout of the data directory and the
 reverse proxy, is in [Getting started](docs/getting-started.md). Coming from 1.x? Read
 [Upgrading from 1.x](docs/upgrading.md) first.
 

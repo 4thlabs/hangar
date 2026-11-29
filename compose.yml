@@ -5,11 +5,13 @@ services:
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
-      - DOMAIN=${DOMAIN?required}
+      - DOMAIN=${DOMAIN:?required}
       - HANGAR_DATA_DIR=${PWD}/.data
-      - HANGAR_STORE_URL=${HANGAR_STORE_URL?required}
-      - HANGAR_URL=${HANGAR_URL?required}
-      - HANGAR_SECRET=${HANGAR_SECRET?required}
+      - HANGAR_STORE_URL=${HANGAR_STORE_URL:?required}
+      - HANGAR_URL=${HANGAR_URL:?required}
+      - HANGAR_SECRET=${HANGAR_SECRET:?required}
+      # The users' sign-in variables and the identity provider's HANGAR_OIDC_* are the operator's to add, a line each:
+      # see docs/getting-started.md and docs/store.md.
       # Host terminal; without a value, a key is left out rather than passed empty, which fails validation
       - HANGAR_SSH_HOST=${HANGAR_SSH_HOST:-host.docker.internal}
       - HANGAR_SSH_USER
