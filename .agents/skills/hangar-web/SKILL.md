@@ -164,15 +164,23 @@ export function appsView(projects: readonly DockerProject[], search: AppsSearch,
 export function useDockerChanges() {
   const queryClient = useQueryClient();
   const invalidate = (queryKey: QueryKey) => void queryClient.invalidateQueries({ queryKey });
-  const hasOpened = useRef(false);
+  // Set as the feed is lost or closed for a hidden tab: the first opening of a feed that never failed reads nothing.
+  const mayHaveMissed = useRef(false);
   const { isDown } = useEventFeed<DockerChange>(getDockerChangesUrl(), {
-    // The first opening reads nothing again: the page has just read. A later one, lost or the tab shown again, does.
     onOpen: () => {
-      if (hasOpened.current) {
-        invalidate(allDockerQueries);
+      if (mayHaveMissed.current) {
+        void queryClient.invalidateQueries({ queryKey: allDockerQueries }, { cancelRefetch: false });
       }
 
-      hasOpened.current = true;
+      mayHaveMissed.current = false;
+    },
+    onDown: () => {
+      mayHaveMissed.current = true;
+    },
+    onClose: () => {
+      if (document.hidden) {
+        mayHaveMissed.current = true;
+      }
     },
     onItem: change => staleAfterDockerChange[change].forEach(invalidate),
   });
@@ -362,7 +370,7 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
 - A feed about server state writes the cache: it invalidates, or calls `setQueryData`. It never keeps a copy of its own.
 - The data no query holds (stats frames, log lines, compose output) stays in the hook's state.
 - On open, a feed invalidates everything under its prefix, to catch up on what it missed. Docker's does not at its
-  first opening, as the page has just read: only once it opens again, lost or the tab shown again (#261).
+  first opening, as the page has just read: only once it opens after it was lost or the tab hidden (#261).
 - Terminals (WebSocket) are outside this model and keep their own hook.
 
 ## Errors, toasts and regions
