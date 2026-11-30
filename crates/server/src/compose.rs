@@ -291,7 +291,7 @@ impl ComposeState {
     }
 
     /// Notifies how the batch ended on an app, once the Docker cache holds what it changed: the page that reads it
-    /// again, told by the notification or by the cache's change, reads the new state. Always, as a command that fails
+    /// again, told by the notification, by the end of the batch's output or at its next poll, reads the new state. Always, as a command that fails
     /// half-way leaves containers it started.
     async fn tell(&self, kept: &KeptBatch, outcome: &AppOutcome) {
         self.docker.settle().await;

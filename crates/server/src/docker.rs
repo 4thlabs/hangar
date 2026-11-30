@@ -204,9 +204,19 @@ impl DockerState {
     }
 
     /// Reads the swarm again after a change this server made, and resolves once the cache holds it: a page that reads
-    /// it then is served the change.
+    /// it then is served the change. A failure keeps the last swarm, which the page is served while it may be.
     pub(crate) async fn settle_swarm(&self) {
-        self.swarm.reload().await;
+        let _ = self.read_swarm_again().await;
+    }
+
+    /// Reads the swarm again as [`settle_swarm`](Self::settle_swarm) does, for a caller that must not decide on a swarm
+    /// read before the call.
+    ///
+    /// # Errors
+    ///
+    /// The failure of that read, or of the last one while the wait after it runs: the swarm kept was read before.
+    pub(crate) async fn read_swarm_again(&self) -> Result<(), Arc<LoadError>> {
+        self.swarm.reload().await
     }
 
     /// What the registries served at the image checks, by the last one for each reference.
@@ -265,7 +275,8 @@ impl DockerState {
     /// holds what the daemon runs since: a page that reads them then reads the new state. The overview is left to
     /// the events, as it lists every image, container and volume of the host. Readers keep what is kept meanwhile.
     pub(crate) async fn settle(&self) {
-        self.containers.reload().await;
+        // A failure keeps the last containers, which the cache logs and serves while they may be.
+        let _ = self.containers.reload().await;
     }
 
     /// Keeps what the cache holds warm, read from now as a page would, and follows the daemon's events, which reload

@@ -13,7 +13,7 @@ export type ShownBatch = { action: ComposeAction; apps: readonly string[] };
  * The compose commands of the table and of an app's page, on `apps`: the confirmation, Up's options, the batches the
  * server runs, whichever page started them, whose apps' buttons are disabled, and the output of the batch the panel
  * shows, one this page started or one the server ran already. No toast: the server notifies each app's end, and the
- * page reads the apps again as the daemon's changes come.
+ * page reads the apps again as a batch it shows ends, and at each poll.
  */
 export function useComposeCommand(apps: readonly string[]) {
   const stream = useComposeStream();
