@@ -56,29 +56,35 @@ export const storeQueries = {
 export const storeMutations = {
   /**
    * Installs an app. The list and its counts follow, whatever the outcome, as another process may have made the change
-   * meanwhile, and so do the Docker reads, as a failure may have linked it all the same, and `.env.global`, which an
-   * install seeds with the variables the app references, even one that fails after the seed.
+   * meanwhile, and so does `.env.global`, which an install seeds with the variables the app references, even one that
+   * fails after the seed. The Docker reads follow too, as a failure may have linked it all the same, not awaited: a
+   * daemon down would hold the button through the retries of their reads.
    */
   install: () =>
     getStoreInstallMutationOptions({
       mutation: {
-        onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
-          Promise.all([
+        onSettled: (_data, _error, _variables, _onMutateResult, { client }) => {
+          void client.invalidateQueries({ queryKey: allDockerQueries });
+
+          return Promise.all([
             client.invalidateQueries({ queryKey: getStoreAppsQueryKey() }),
-            client.invalidateQueries({ queryKey: allDockerQueries }),
             client.invalidateQueries({ queryKey: getEnvReadQueryKey() }),
-          ]),
+          ]);
+        },
       },
     }),
-  /** Uninstalls an app. The list and its counts follow, whatever the outcome, and so do the Docker reads. */
+  /**
+   * Uninstalls an app. The list and its counts follow, whatever the outcome, and so do the Docker reads, not awaited,
+   * as for an install.
+   */
   uninstall: () =>
     getStoreUninstallMutationOptions({
       mutation: {
-        onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
-          Promise.all([
-            client.invalidateQueries({ queryKey: getStoreAppsQueryKey() }),
-            client.invalidateQueries({ queryKey: allDockerQueries }),
-          ]),
+        onSettled: (_data, _error, _variables, _onMutateResult, { client }) => {
+          void client.invalidateQueries({ queryKey: allDockerQueries });
+
+          return client.invalidateQueries({ queryKey: getStoreAppsQueryKey() });
+        },
       },
     }),
   /** Adds a new app to the store, which lists it from then on. */

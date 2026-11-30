@@ -79,15 +79,6 @@ impl RegistryDigests {
         self.by_reference.is_empty()
     }
 
-    /// Whether it holds the digests `other` holds, for the same references, whichever checks answered them.
-    pub fn has_same_digests(&self, other: &Self) -> bool {
-        self.by_reference.len() == other.by_reference.len()
-            && self
-                .by_reference
-                .iter()
-                .all(|(reference, served)| other.get(reference) == Some(served.digest.as_str()))
-    }
-
     /// The projects of `running` that run an image the registry has moved past: by the image each container was
     /// created from, never by its reference, which a pull moves before the container is recreated. A container runs
     /// what the registry serves when one of its image's registry digests, or its id, as on containerd's store, is the
@@ -604,7 +595,10 @@ mod tests {
             .await;
 
         assert_eq!(daemon.asked(), ["alpha:1", "beta:1", "gamma:1"]);
-        assert!(served.has_same_digests(&digests(&[("gamma:1", "sha256:gamma")])));
+        assert_eq!(
+            (served.len(), served.get("gamma:1")),
+            (1, Some("sha256:gamma"))
+        );
         assert_eq!(
             served.unanswered,
             BTreeSet::from(["alpha:1".to_owned(), "beta:1".to_owned()])
@@ -703,10 +697,10 @@ mod tests {
         let second = first.refreshed(second_answers, &running);
 
         assert_eq!(first.get("gone:1"), None, "no container runs it");
-        assert!(second.has_same_digests(&digests(&[
-            ("beta:1", "sha256:b1"),
-            ("gamma:1", "sha256:g2"),
-        ])));
+        assert_eq!(
+            (second.len(), second.get("beta:1"), second.get("gamma:1")),
+            (2, Some("sha256:b1"), Some("sha256:g2"))
+        );
         assert_eq!(
             second.outdated(&running),
             BTreeSet::from(["beta".to_owned(), "gamma".to_owned()])

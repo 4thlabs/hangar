@@ -27,7 +27,8 @@ export function useComposeStream() {
   const queryClient = useQueryClient();
   // A batch this page started is listed once its stream opens, for the page to show it again once the panel is closed.
   const readBatchesAgain = () => void queryClient.invalidateQueries({ queryKey: composeQueries.batches().queryKey });
-  // Its end, and what it changed of the apps: the server reads the containers again before the stream ends.
+  // Its end, and what it changed of the apps: the server reads the containers again before the stream ends. Also once
+  // the stream failed or was closed, the batches among them: the batch may have ended, or goes on, and the page shows it.
   const readDockerAgain = () => void queryClient.invalidateQueries({ queryKey: allDockerQueries });
 
   const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyComposeOutput([]), {
@@ -37,6 +38,7 @@ export function useComposeStream() {
     requiresEnd: true,
     onOpen: readBatchesAgain,
     onEnd: readDockerAgain,
+    onFail: readDockerAgain,
   });
 
   const { status, failure } = stream;
@@ -55,7 +57,10 @@ export function useComposeStream() {
       }),
     /** Reads the output of `batch`, which runs already, from its start. */
     follow: (batch: ComposeBatch) => stream.read(getComposeOutputUrl(batch.id), emptyComposeOutput(batch.apps)),
-    /** Stops reading: the batch goes on. */
-    stop: stream.stop,
+    /** Stops reading: the batch goes on, which the Docker reads, read again, show. */
+    stop: () => {
+      stream.stop();
+      readDockerAgain();
+    },
   };
 }

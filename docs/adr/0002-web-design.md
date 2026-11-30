@@ -300,11 +300,12 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   of its review rounds found a hole of the same family, as a value had two sources, a route and a feed, whose errors
   the page had to reconcile. Now one source per value: a page reads its route, which serves a cache the server keeps
   warm from its start (`keep_warm` in `crates/server/src/docker.rs`), and reads again every 10 seconds while the tab is
-  visible, `dockerPollMs` as the `refetchInterval` of `dockerQueries`, `composeQueries.batches` and
-  `clusterQueries.view`. TanStack stops a poll while the tab is hidden, and starts its interval again as the query
+  visible, `dockerPollMs` as the `refetchInterval` of `dockerQueries`, `composeQueries.batches`, `clusterQueries.view`
+  and an open stack's `clusterQueries.tasks`. TanStack stops a poll while the tab is hidden, and starts its interval again as the query
   changes, so the next read comes 10 seconds after the last one ended. Hangar's own commands read again at once: the
-  end of a compose stream, an install, an uninstall, and a save that changed a compose file invalidate
-  `["api", "docker"]`. A change made outside Hangar shows within 10 seconds. A daemon down shows as any failed read,
+  end of a compose stream, or its failure or close, an install, an uninstall, a save of `hangar.yml`, the end of a store
+  sync, and a save that changed a compose file invalidate `["api", "docker"]`, never awaited, so that a daemon down holds
+  no button through the retries of the reads. A change made outside Hangar shows within 10 seconds. A daemon down shows as any failed read,
   the route's 503, once the cache no longer serves its last value, and the recovery at the next read. The route
   `GET /api/docker/changes`, `useDockerChanges` and the "Reconnecting" notice go. The feeds stay for data that flows:
   the stats, the logs, the compose output and the notifications.

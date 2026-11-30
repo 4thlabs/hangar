@@ -417,6 +417,22 @@ describe("/cluster", () => {
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
   });
 
+  it("reads an open stack's tasks again at each poll", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    const calls = countCalls();
+
+    clusterPage();
+    network.use(getSwarmTasksMockHandler([]));
+    renderAt("/cluster");
+    fireEvent.click(await screen.findByRole("button", { name: "Open whoami" }));
+    await waitFor(() => expect(calls("GET /api/docker/swarm/stacks/whoami/tasks")).toBe(1));
+
+    await nextPoll();
+
+    await waitFor(() => expect(calls("GET /api/docker/swarm/stacks/whoami/tasks")).toBe(2));
+  });
+
   it("deletes a stack once asked to confirm, then closes its sheet", async () => {
     const calls = countCalls();
 

@@ -9,7 +9,7 @@ import {
   getStoreUninstallMockHandler,
 } from "#libs/api/mock";
 import { countCalls, network, problem } from "#mock/network.ts";
-import { dockerQueries } from "#modules/common/api/docker-queries.ts";
+import { allDockerQueries, dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { storeMutations, storeQueries } from "#modules/store/api/store-queries.ts";
 
 /** A client whose apps a page shows, once read, and the calls made: its `stop` ends the page's poll. */
@@ -44,12 +44,12 @@ describe("storeQueries", () => {
 });
 
 describe("storeMutations", () => {
-  it("reads Docker again at once after an install, even one refused", async () => {
+  it("reads Docker again after an install, even one refused, without waiting for it", async () => {
     const { calls, client, stop } = await dockerShown();
 
     network.use(getStoreInstallMockHandler());
     await new MutationObserver(client, storeMutations.install()).mutate({ id: "alpha" });
-    expect(calls("GET /api/docker/apps")).toBe(2);
+    await vi.waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
 
     network.use(
       getStoreInstallMockHandler(() => {
@@ -58,17 +58,40 @@ describe("storeMutations", () => {
     );
 
     await expect(new MutationObserver(client, storeMutations.install()).mutate({ id: "alpha" })).rejects.toThrow();
-    expect(calls("GET /api/docker/apps")).toBe(3);
+    await vi.waitFor(() => expect(calls("GET /api/docker/apps")).toBe(3));
     stop();
   });
 
-  it("reads Docker again at once after an uninstall", async () => {
+  it("ends an install without waiting for the Docker reads", async () => {
+    const { client, stop } = await dockerShown();
+    let answer = () => {};
+    const answered = new Promise<void>(resolve => (answer = resolve));
+
+    // Held until the install has ended, as a daemon down through its retries.
+    network.use(
+      getStoreInstallMockHandler(),
+      getDockerProjectsMockHandler(async () => {
+        await answered;
+
+        return [];
+      }),
+    );
+
+    await new MutationObserver(client, storeMutations.install()).mutate({ id: "alpha" });
+
+    expect(client.isFetching({ queryKey: allDockerQueries })).toBe(1);
+    answer();
+    await vi.waitFor(() => expect(client.isFetching({ queryKey: allDockerQueries })).toBe(0));
+    stop();
+  });
+
+  it("reads Docker again after an uninstall, without waiting for it", async () => {
     const { calls, client, stop } = await dockerShown();
 
     network.use(getStoreUninstallMockHandler());
     await new MutationObserver(client, storeMutations.uninstall()).mutate({ id: "alpha" });
 
-    expect(calls("GET /api/docker/apps")).toBe(2);
+    await vi.waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
     stop();
   });
 
