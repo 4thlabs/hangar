@@ -527,8 +527,8 @@ describe("/", () => {
     expect(await screen.findByText("Stocks is unavailable")).toBeDefined();
 
     isBroken = false;
-    // Past the client's `staleTime`: a read of less than a second is not read again as the tab gets the focus.
-    vi.setSystemTime(Date.now() + 1_000);
+    // Past the client's `staleTime`: a read of less than 15 seconds is not read again as the tab gets the focus.
+    vi.setSystemTime(Date.now() + 15_000);
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -553,8 +553,8 @@ describe("/", () => {
     await screen.findByText("Your VPN is connected!");
 
     isGluetunDown = true;
-    // Past the client's `staleTime`: a read of less than a second is not read again as the tab gets the focus.
-    vi.setSystemTime(Date.now() + 1_000);
+    // Past the client's `staleTime`: a read of less than 15 seconds is not read again as the tab gets the focus.
+    vi.setSystemTime(Date.now() + 15_000);
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);

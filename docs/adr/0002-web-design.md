@@ -18,7 +18,7 @@
   page calls the modules' hooks, and a module's words show on another section's page when the route composes its
   component. By #261 on the maintainer's decision of 2026-11-30, [decisions 2](#decision-2-state-each-kind-in-one-place)
   and [3](#decision-3-one-model-for-quoll-events), and [rule 15](#rule-15-route-preloading): the Docker feed's first
-  opening reads nothing again, and the client's default `staleTime` is a second.
+  opening reads nothing again, and the client's default `staleTime` is 15 seconds.
 - **Deciders:** Thomas
 - **Study:** read-only, on `origin/main` at `d4eeec5` (#176 merged since, at `e37fd06`), and the web changes of
   `4thlabs/issue-176` and `4thlabs/issue-178`. The rewrite of two modules was made in a scratch worktree. Its patch
@@ -287,7 +287,7 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   hidden tab, and cleared as it opens. That invalidation keeps a read already running (`cancelRefetch: false`), as the
   focus's when the tab is shown, rather than make it again. A gap is accepted: a read made before the feed opens, the
   page's first read or the focus's read kept on a tab shown again, may miss a change that lands before the opening.
-  The page then shows it at the next change, the next focus or mount after a second, or a reload. No version, no wait,
+  The page then shows it at the next change, the next focus or mount after 15 seconds, or a reload. No version, no wait,
   and no tracking of the reads in flight. A dashboard that places the Docker card twice opens two feeds, which is accepted too.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
@@ -1262,9 +1262,11 @@ the jobs) and `/store/new` (the template) have one:
   click that follows a hover, as `defaultPreloadStaleTime: 0` runs the loader again (counted by `settings.test.tsx`).
   `useSuspenseQuery` hid it: it takes a read as fresh for a second at least. The dashboard's placements and the
   store's apps have no loader.
-- **Amended by #261 on the maintainer's decision of 2026-11-30:** the second is the client's default,
-  `staleTime: 1_000` in `createQueryClient`, and no module restates it. A read that keeps another value says so in its
-  options: the template's `Infinity`, the session's `freshness`, and the 0 of `freshFile` and of the join commands.
+- **Amended by #261 on the maintainer's decision of 2026-11-30:** the client's default is 15 seconds,
+  `staleTime: 15_000` in `createQueryClient`, and no module restates it. A loader's prefetch is not read again as its
+  card mounts, and a page seen again within 15 seconds is not read again. A mutation's `meta.invalidates` and the
+  Docker feed still make their reads stale at once. A read that keeps another value says so in its options: the
+  template's `Infinity`, the session's `freshness`, and the 0 of `freshFile` and of the join commands.
 
 ### Rule 16: client global state
 
