@@ -133,7 +133,8 @@ impl DockerState {
 
                     async move { docker.overview().await }
                 },
-                Self::notifier(&changes, DockerChange::Overview),
+                // Nothing in the server follows its changes: the pages poll it.
+                || {},
             )
         };
 
@@ -148,7 +149,8 @@ impl DockerState {
 
                     async move { docker.swarm().await }
                 },
-                Self::notifier(&changes, DockerChange::Swarm),
+                // Nothing in the server follows its changes: the pages poll it.
+                || {},
             )
         };
 
@@ -355,10 +357,6 @@ impl DockerState {
 pub(crate) enum DockerChange {
     /// The containers, their images, or which apps are installed.
     Containers,
-    /// The usage of the whole host.
-    Overview,
-    /// The swarm.
-    Swarm,
 }
 
 /// What changed of what the server keeps of Docker, for what follows it in the server: sent by the cache, and by the

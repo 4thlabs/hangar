@@ -562,9 +562,14 @@ async fn reads_the_containers_once_then_again_when_an_event_says_they_changed() 
     let api = server.api();
 
     api.docker().projects().await?;
-    // Followed once the containers are kept: its connection reloads them, as nothing was followed before it.
+    // Followed once the containers are kept: its connection reloads them, as nothing was followed before it, and so
+    // may the first tick that keeps them warm. Both are over once the connection's batch of a quarter of a second has.
     app.start().await;
     daemon.listed(2).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let settled = daemon.lists();
+
     daemon.set_state(&alpha_id(), "exited");
 
     let kept = api.docker().projects().await?;
@@ -574,7 +579,7 @@ async fn reads_the_containers_once_then_again_when_an_event_says_they_changed() 
         ProjectStatus::Running,
         "no event said the containers changed"
     );
-    assert_eq!(daemon.lists(), 2, "the containers are kept");
+    assert_eq!(daemon.lists(), settled, "the containers are kept");
 
     events
         .send(json!({
@@ -585,7 +590,7 @@ async fn reads_the_containers_once_then_again_when_an_event_says_they_changed() 
         .expect("the daemon follows");
 
     projects_until(&api, |apps| apps[0].status == ProjectStatus::Stopped).await?;
-    assert_eq!(daemon.lists(), 3);
+    assert_eq!(daemon.lists(), settled + 1);
     Ok(())
 }
 

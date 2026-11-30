@@ -79,7 +79,6 @@ impl InstalledStats {
         loop {
             match self.changes.try_recv() {
                 Ok(DockerChange::Containers) | Err(TryRecvError::Lagged(_)) => has_changed = true,
-                Ok(DockerChange::Overview | DockerChange::Swarm) => {}
                 Err(TryRecvError::Empty | TryRecvError::Closed) => return has_changed,
             }
         }

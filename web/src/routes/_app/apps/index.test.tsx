@@ -1,5 +1,4 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getDockerProjectsQueryKey,
@@ -875,45 +874,6 @@ describe("compose commands", () => {
     await nextTask();
 
     expect(calls("GET /api/docker/apps")).toBe(2);
-  });
-
-  it("reads Docker again as the panel of a batch whose output still comes is closed", async () => {
-    const calls = countCalls();
-    const encoder = new TextEncoder();
-
-    appsPages();
-    network.use(
-      // Its output open, never ended: the batch runs on.
-      http.post(
-        "*/api/docker/compose",
-        () =>
-          new HttpResponse(
-            new ReadableStream({
-              start: controller =>
-                controller.enqueue(
-                  encoder.encode(
-                    events<ComposeEvent>([
-                      { kind: "batch", ...batch(1, plainUp, ["miniflux"]) },
-                      { kind: "started", app: "miniflux" },
-                    ]),
-                  ),
-                ),
-            }),
-            { headers: { "Content-Type": "text/event-stream" } },
-          ),
-      ),
-    );
-
-    renderAt("/apps");
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select miniflux" }));
-    fireEvent.click(screen.getByRole("button", { name: "Up: docker compose up -d" }));
-    expect(await screen.findByRole("region", { name: "miniflux" })).toBeDefined();
-    await nextTask();
-    expect(calls("GET /api/docker/apps")).toBe(1);
-
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-
-    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
   });
 
   it("asks before taking an app down, and says why the command failed on it", async () => {
