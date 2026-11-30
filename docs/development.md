@@ -211,17 +211,20 @@ app's page read the containers of the compose projects, and `GET /api/docker/ove
 requests that wait for it, served as it is for a minute, then served while it is read again; the overview, which lists
 every image, container and volume, for five minutes. A failed read is not kept, and a failed reread keeps the last
 value; after a failure, the daemon is not asked again before a wait, from 2 seconds doubled up to a minute, and a failed
-read is tried again once its wait has passed. The server loads these values at its start, with no reader, and reads
-each again as a page would, every minute, every five minutes for the overview, and the swarm every minute: a page
-never waits on the daemon, at the start or after a quiet spell. It follows the daemon's events from its start too, and
+read is tried again once its wait has passed. The server loads these values at its start, with no reader, and asks
+for each as a page would, every minute, every five minutes for the overview: a value is read again once stale, so
+every two minutes at most, every ten for the overview, and the swarm every minute. A page never waits on the daemon,
+at the start or after a quiet spell. A value that cannot be read is logged once as it starts failing, then at debug
+until it loads again. It follows the daemon's events from its start too, and
 reads again what they make stale, whatever that wait, the events of a quarter of a second gathered, two seconds for
 the overview; when the events are followed again after the daemon went away, everything is read again, and when the
 daemon refuses them for good, its reads keep each value as fresh as its policy says.
 
 The Docker pages read their routes again every 10 seconds while the tab is visible, and nothing while it is hidden: a
 change made outside Hangar shows within 10 seconds. Hangar's own commands read them again at once: the end of a
-compose batch, which the server's containers have settled before, an install, an uninstall, and a save of a compose
-file. A daemon down shows once the cache no longer serves its last value, as a failed read with its Retry, and the
+compose batch, which the server's containers have settled before, its output cut short or closed, an install, an
+uninstall, a save of `hangar.yml`, the end of a store sync, and a save of a compose file. An open stack's tasks are
+read again every 10 seconds too. A daemon down shows once the cache no longer serves its last value, as a failed read with its Retry, and the
 apps come back at the next read once it answers. The stats of the installed apps' containers, a frame a second, and the log of a
 container, its last 200 lines then followed, are streamed from the daemon, never kept; a log ends with an `end` event
 once its container stops, and an app Hangar did not install, or an id that is not one of a container of the app, is a 404. A daemon that does not answer is a 503, `docker.unavailable`. An app the last image check found an update for has

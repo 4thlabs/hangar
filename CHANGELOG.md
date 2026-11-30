@@ -13,11 +13,12 @@ All notable changes to Hangar are written in this file. The format follows
 - The pages read Docker once per load rather than twice. A read of less than 15 seconds is taken as it is by the page
   that shows it, rather than read again: a page seen again within 15 seconds reads nothing again, while a change saved
   is still read at once (#261).
-- The server loads what it keeps of Docker at its start and keeps it warm, read again every minute (the overview every
-  five), so that a page never waits on the daemon, at the start or after a quiet spell (#264). The Docker pages read
-  their routes again every 10 seconds while the tab is visible, and at once after Hangar's own commands: the end of a
-  compose batch, an install, an uninstall, a save of a compose file. A change made outside Hangar shows within 10
-  seconds. An uninstall reads the swarm again before it decides whether the app has a stack (#265).
+- The server loads what it keeps of Docker at its start and keeps it warm, read again every two minutes at most (the
+  overview every ten, the swarm every minute), so that a page never waits on the daemon, at the start or after a quiet
+  spell (#264). The Docker pages read their routes again every 10 seconds while the tab is visible, an open stack's
+  tasks too, and at once after Hangar's own commands: the end of a compose batch, an install, an uninstall, a save of
+  `hangar.yml` or of a compose file, the end of a store sync. A change made outside Hangar shows within 10 seconds. An
+  uninstall reads the swarm again before it decides whether the app has a stack (#265).
 
 ### Removed
 

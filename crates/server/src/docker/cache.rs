@@ -286,13 +286,29 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
                         (failure.wait * 2).min(Self::LONGEST_WAIT)
                     });
 
-                    if state.value.is_some() {
-                        tracing::warn!(
+                    // Once as it starts failing, then at debug until it loads again: the server reads every value
+                    // with no page open, and a daemon down would otherwise log each one at every wait.
+                    let error_chain = Failure::chain(&**error);
+
+                    match (&state.failure, &state.value) {
+                        (None, Some(_)) => tracing::warn!(
                             value = self.name,
-                            error = %Failure::chain(&**error),
+                            error = %error_chain,
                             ?wait,
                             "could not reload a value of the Docker daemon: the last one is kept"
-                        );
+                        ),
+                        (None, None) => tracing::warn!(
+                            value = self.name,
+                            error = %error_chain,
+                            ?wait,
+                            "could not read a value of the Docker daemon"
+                        ),
+                        (Some(_), _) => tracing::debug!(
+                            value = self.name,
+                            error = %error_chain,
+                            ?wait,
+                            "a value of the Docker daemon still cannot be read"
+                        ),
                     }
 
                     let at = Instant::now() + wait;
@@ -606,6 +622,80 @@ mod tests {
         cached.settled().await;
 
         assert_eq!((value(&cached).await, source.changes()), (2, 1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn logs_a_failure_at_warn_as_it_starts_and_its_repeats_at_debug_until_it_loads_again() {
+        let log = Captured::default();
+        let writer = log.clone();
+        let _subscriber = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_writer(move || writer.clone())
+                .with_ansi(false)
+                .with_max_level(tracing::Level::DEBUG)
+                .finish(),
+        );
+        let source = Source::new(
+            [
+                Answer::Gives(1),
+                Answer::Fails,
+                Answer::Fails,
+                Answer::Fails,
+                Answer::Gives(2),
+                Answer::Fails,
+            ],
+            OPEN,
+        );
+        let cached = source.cached();
+
+        assert_eq!(value(&cached).await, 1);
+
+        cached.refresh();
+
+        // The failure, then its two retries, 2 and 4 seconds on, which fail, and the third, 8 seconds on, which loads.
+        for (loads, wait) in [(2, 2), (3, 4), (4, 8), (5, 0)] {
+            while source.loads() < loads {
+                tokio::task::yield_now().await;
+            }
+
+            cached.settled().await;
+            tokio::time::advance(Duration::from_secs(wait)).await;
+        }
+
+        assert_eq!(value(&cached).await, 2);
+
+        cached.refresh();
+
+        while source.loads() < 6 {
+            tokio::task::yield_now().await;
+        }
+
+        cached.settled().await;
+
+        let written = log.text();
+        let count = |level: &str| written.lines().filter(|line| line.contains(level)).count();
+
+        assert_eq!((count(" WARN "), count(" DEBUG ")), (2, 2), "{written}");
+    }
+
+    /// What a test's subscriber writes.
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Captured {
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().expect("written").clone()).expect("UTF-8")
+        }
+    }
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("one writer at a time").write(bytes)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
     #[tokio::test(start_paused = true)]

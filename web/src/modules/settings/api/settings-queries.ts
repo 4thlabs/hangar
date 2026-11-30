@@ -20,6 +20,7 @@ import {
   type GlobalVariables,
   type StoreStatus,
 } from "#libs/api";
+import { allDockerQueries } from "#modules/common/api/docker-queries.ts";
 import { jobsPollDelay } from "#modules/settings/helpers/job-text.ts";
 import { syncPollMs } from "#modules/settings/helpers/store-sync.ts";
 
@@ -62,9 +63,13 @@ export const settingsQueries = {
   selfUpdate: () => getSelfUpdateStatusQueryOptions(),
 };
 
-/** What a sync that ended may have changed: the apps it linked, the hangar.yml it brought, the .env.global it seeded. */
+/**
+ * What a sync that ended may have changed: the apps it linked, which the Docker pages list, the hangar.yml it brought,
+ * the .env.global it seeded.
+ */
 export const staleAfterSync: readonly QueryKey[] = [
   getStoreAppsQueryKey(),
+  allDockerQueries,
   getConfigReadQueryKey(),
   getEnvReadQueryKey(),
 ];
@@ -84,11 +89,17 @@ export const settingsMutations = {
     }),
   /**
    * Saves `hangar.yml`: the file as written, and the apps it links, are read again, and the save stays pending until
-   * they are, so that the editor, which takes no typing meanwhile, opens on what was saved.
+   * they are, so that the editor, which takes no typing meanwhile, opens on what was saved. The Docker pages, which
+   * list the apps it links in their categories, are read again too, not awaited: a daemon down would hold the save
+   * through the retries of their reads.
    */
   saveConfig: () =>
     getConfigSaveMutationOptions({
-      mutation: { meta: { invalidates: [getConfigReadQueryKey(), getStoreAppsQueryKey()] } },
+      mutation: {
+        meta: { invalidates: [getConfigReadQueryKey(), getStoreAppsQueryKey()] },
+        onSuccess: (_data, _variables, _onMutateResult, { client }) =>
+          void client.invalidateQueries({ queryKey: allDockerQueries }),
+      },
     }),
   /** Starts a sync of the store: the answer is the sync as it starts, which the status holds from then on. */
   syncStore: () =>

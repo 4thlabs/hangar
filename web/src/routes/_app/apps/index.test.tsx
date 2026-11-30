@@ -851,6 +851,29 @@ describe("compose commands", () => {
     await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
   });
 
+  it("reads Docker again once a batch's output is cut short, then once its panel is closed", async () => {
+    const calls = countCalls();
+
+    appsPages();
+    network.use(
+      // Cut before its end: the batch goes on on the server.
+      getComposeRunMockHandler(() =>
+        events<ComposeEvent>([{ kind: "batch", ...batch(1, plainUp, ["miniflux"]) }, ...ran("miniflux")]),
+      ),
+    );
+
+    renderAt("/apps");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select miniflux" }));
+    fireEvent.click(screen.getByRole("button", { name: "Up: docker compose up -d" }));
+
+    expect(await screen.findByText("The output was cut short: the command goes on on the server.")).toBeDefined();
+    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(3));
+  });
+
   it("asks before taking an app down, and says why the command failed on it", async () => {
     const error = {
       code: "compose.failed",

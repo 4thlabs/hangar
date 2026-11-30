@@ -26,8 +26,8 @@ const staleAfterSwarmChange: readonly QueryKey[] = [getSwarmViewQueryKey()];
 export const clusterQueries = {
   /** The swarm as the server's node sees it, polled as the Docker reads are. Warmed. */
   view: () => getSwarmViewQueryOptions({ query: { refetchInterval: dockerPollMs } }),
-  /** The tasks of a stack, current and past. */
-  tasks: (stack: string) => getSwarmTasksQueryOptions(stack),
+  /** The tasks of a stack, current and past, polled as the Docker reads are while its sheet is open. */
+  tasks: (stack: string) => getSwarmTasksQueryOptions(stack, { query: { refetchInterval: dockerPollMs } }),
   /**
    * The join commands, read anew each time the dialog opens, and forgotten as it closes: they carry the swarm's tokens,
    * so their `gcTime` of 0 overrides the client's, which keeps a read until the page is reloaded.
