@@ -227,6 +227,8 @@ describe("the notifications' bell", () => {
   });
 
   it("keeps what the stream brought over a read of the list that was in flight", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+
     let reads = 0;
     let answerLate: (list: RecentNotifications) => void = () => {};
 
@@ -238,6 +240,8 @@ describe("the notifications' bell", () => {
 
     renderAt("/apps");
     await waitFor(() => expect(stream.urls).toEqual(["/api/notifications/events?since=2&epoch=first"]));
+    // Past the client's `staleTime`: a read of less than a second is not read again as the tab gets the focus.
+    vi.setSystemTime(Date.now() + 1_000);
 
     // The tab comes back: the list is read again, and its answer, read before what the stream brings, comes after.
     act(() => {

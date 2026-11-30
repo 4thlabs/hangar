@@ -159,10 +159,22 @@ async function source(url: string): Promise<FakeEventSource> {
   return found as FakeEventSource;
 }
 
+/** Says the tab is hidden, or shown, as the browser does. */
+function setHidden(isHidden: boolean) {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => isHidden });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+/** A task later: what a promise the page did not await, as a read, has started by then. */
+async function nextTask() {
+  await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  setHidden(false);
 });
 
 describe("/apps", () => {
@@ -267,27 +279,43 @@ describe("/apps", () => {
     expect(screen.getByText("jellyfin")).toBeDefined();
   });
 
+  it("makes each Docker read once as the page loads, its changes' first opening reading nothing again", async () => {
+    // The fake `EventSource`, which the test opens: the page has opened its changes by the reads counted.
+    stubEventSource();
+    appsPages();
+
+    const calls = countCalls();
+
+    renderAt("/apps");
+    await screen.findByText("jellyfin");
+
+    const changes = await source("/api/docker/changes");
+
+    act(() => changes.open());
+    await nextTask();
+
+    expect(calls("GET /api/docker/apps")).toBe(1);
+    expect(calls("GET /api/docker/compose")).toBe(1);
+  });
+
   it("reads the apps again when the server says their containers changed", async () => {
     let status: ProjectStatus = "running";
-    let openChanges: () => void = () => {};
     const calls = countCalls();
-    const { changes } = appsPages({ changesOpened: new Promise(resolve => (openChanges = resolve)) });
+    const { changes } = appsPages();
 
     network.use(getDockerProjectsMockHandler(() => [project("jellyfin", status)]));
     renderAt("/apps");
     await screen.findByText("Running");
-    // The changes open once the apps are read: what they missed is read again.
-    openChanges();
-    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
+    await waitFor(() => expect(changes.urls).toHaveLength(1));
 
     status = "stopped";
     act(() => changes.send("containers"));
 
     expect(await screen.findByText("Stopped")).toBeDefined();
-    expect(calls("GET /api/docker/apps")).toBe(3);
+    expect(calls("GET /api/docker/apps")).toBe(2);
   });
 
-  it("reads the apps again each time the changes open, then after a wait once they are lost, saying so meanwhile", async () => {
+  it("reads the apps again once the changes open again after they were lost, saying so meanwhile", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     // A stream lost, then connected again: the fake `EventSource`, which the test opens and fails.
     stubEventSource();
@@ -302,9 +330,9 @@ describe("/apps", () => {
     const lost = await source("/api/docker/changes");
 
     act(() => lost.open());
-
-    // A change before the stream opened is not in it.
-    await waitFor(() => expect(reads()).toBe(2));
+    await nextTask();
+    // The first opening reads nothing again: the page has just read.
+    expect(reads()).toBe(1);
 
     act(() => lost.fail());
 
@@ -320,8 +348,26 @@ describe("/apps", () => {
 
     act(() => back.open());
 
-    await waitFor(() => expect(reads()).toBe(3));
+    // What changed while it was lost is not in it.
+    await waitFor(() => expect(reads()).toBe(2));
     expect(screen.queryByText(notice)).toBeNull();
+  });
+
+  it("reads Docker again once the tab is shown again, as its changes were closed meanwhile", async () => {
+    const calls = countCalls();
+    const { changes } = appsPages();
+
+    renderAt("/apps");
+    await screen.findByText("jellyfin");
+    await waitFor(() => expect(changes.urls).toHaveLength(1));
+
+    act(() => setHidden(true));
+    act(() => setHidden(false));
+
+    await waitFor(() => expect(changes.urls).toHaveLength(2));
+    // Read again by the feed's opening alone: a read of less than a second is not read again as the tab is shown.
+    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
+    expect(calls("GET /api/docker/compose")).toBe(2);
   });
 
   it("clears the live usage while its stream is lost", async () => {

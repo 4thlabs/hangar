@@ -16,7 +16,9 @@
   root, as the widgets' registry. By #188 on the maintainer's decision of 2026-11-28,
   [decisions 1](#decision-1-layers-and-what-each-may-import) and [5](#decision-5-where-the-english-words-live): a
   page calls the modules' hooks, and a module's words show on another section's page when the route composes its
-  component.
+  component. By #261 on the maintainer's decision of 2026-11-30, [decisions 2](#decision-2-state-each-kind-in-one-place)
+  and [3](#decision-3-one-model-for-quoll-events), and [rule 15](#rule-15-route-preloading): the Docker feed's first
+  opening reads nothing again, and the client's default `staleTime` is a second.
 - **Deciders:** Thomas
 - **Study:** read-only, on `origin/main` at `d4eeec5` (#176 merged since, at `e37fd06`), and the web changes of
   `4thlabs/issue-176` and `4thlabs/issue-178`. The rewrite of two modules was made in a scratch worktree. Its patch
@@ -241,7 +243,8 @@ or invalidate a key, open a stream, or write a word that is chosen by a code or 
   stays pending until the reads are done. The test "takes no typing while a save runs" passes on it. When the answer
   is the new state, `setQueryData` is used instead (env save, sync started).
 - **After a stream event**, a map from event to keys sits next to the queries (`staleAfterDockerChange`), and
-  everything under the feed's prefix is invalidated when the feed opens, to catch up.
+  everything under the feed's prefix is invalidated when the feed opens again, to catch up. **Amended by #261 on the
+  maintainer's decision of 2026-11-30:** not at its first opening, which reads nothing again (decision 3).
 - **URL state**: search params validated by the route's `validateSearch`, on the module's root functions
   (`validateAppsSearch`); the settings tab is the hash. It is read, never mirrored into state.
 - **Local UI state** lives in the component or hook that owns it.
@@ -276,6 +279,13 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   cursor from the first list read, kept in state, and its changes are chained in order. As every feed, it closes
   while the tab is hidden, which it did not before, and resumes from that cursor once shown: what was filed meanwhile
   comes then, and the list holds each once.
+- **Docker's feed, amended by #261 on the maintainer's decision of 2026-11-30:** a page reads its data, then follows
+  `/api/docker/changes` for the updates. The feed's first opening reads nothing again: the page has just read, and each
+  Docker read was made twice on every load. Only a later opening, once the feed was lost or the tab shown again, makes
+  every Docker read stale, as what changed meanwhile is not in the feed. `useDockerChanges` keeps whether the feed
+  opened once in a ref, for as long as its component is mounted. A change between the page's read and the first
+  opening is missed, and accepted: the page reads it when it mounts again. No version, no wait, and no tracking of the
+  reads in flight. A dashboard that places the Docker card twice opens two feeds, which is accepted too.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
   feeds was not chosen either: it changes the contract for no gain at this size.
@@ -1249,6 +1259,9 @@ the jobs) and `/store/new` (the template) have one:
   click that follows a hover, as `defaultPreloadStaleTime: 0` runs the loader again (counted by `settings.test.tsx`).
   `useSuspenseQuery` hid it: it takes a read as fresh for a second at least. The dashboard's placements and the
   store's apps have no loader.
+- **Amended by #261 on the maintainer's decision of 2026-11-30:** the second is the client's default,
+  `staleTime: 1_000` in `createQueryClient`, and no module restates it. A read that keeps another value says so in its
+  options: the template's `Infinity`, the session's `freshness`, and the 0 of `freshFile` and of the join commands.
 
 ### Rule 16: client global state
 

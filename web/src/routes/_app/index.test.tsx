@@ -512,6 +512,8 @@ describe("/", () => {
   });
 
   it("shows a card that threw once again, when its data is read again and renders", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+
     let isBroken = true;
 
     network.use(
@@ -525,6 +527,8 @@ describe("/", () => {
     expect(await screen.findByText("Stocks is unavailable")).toBeDefined();
 
     isBroken = false;
+    // Past the client's `staleTime`: a read of less than a second is not read again as the tab gets the focus.
+    vi.setSystemTime(Date.now() + 1_000);
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -536,6 +540,8 @@ describe("/", () => {
   });
 
   it("keeps a card's data when reading it again fails", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+
     let isGluetunDown = false;
     const calls = countCalls();
 
@@ -547,6 +553,8 @@ describe("/", () => {
     await screen.findByText("Your VPN is connected!");
 
     isGluetunDown = true;
+    // Past the client's `staleTime`: a read of less than a second is not read again as the tab gets the focus.
+    vi.setSystemTime(Date.now() + 1_000);
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -564,7 +572,7 @@ describe("/", () => {
     act(() => focusManager.setFocused(undefined));
   });
 
-  it("reads Docker's host again as the daemon's changes come", async () => {
+  it("reads again only what each of the daemon's changes makes stale", async () => {
     const calls = countCalls();
     const { changes } = dashboard();
 
@@ -572,19 +580,18 @@ describe("/", () => {
     await card("Local");
     await waitFor(() => expect(changes.urls).toHaveLength(1));
 
-    const read = calls("GET /api/docker/overview");
-
     act(() => changes.send("overview"));
+    await waitFor(() => expect(calls("GET /api/docker/overview")).toBe(2));
+    expect(calls("GET /api/docker/apps")).toBe(1);
 
-    await waitFor(() => expect(calls("GET /api/docker/overview")).toBeGreaterThan(read));
+    act(() => changes.send("containers"));
+    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
+    expect(calls("GET /api/docker/overview")).toBe(2);
   });
 
   it("shows the Docker card again once the daemon's changes say its host changed, after it failed", async () => {
     let isDaemonDown = true;
-    // Opened once the page asks for it: the test holds it until the first read of the host failed.
-    let openFeed: () => void = () => {};
-    const isOpened = new Promise<void>(resolve => (openFeed = resolve));
-    const changes = feed<DockerChange>("/api/docker/changes", isOpened);
+    const changes = feed<DockerChange>("/api/docker/changes");
     const calls = countCalls();
 
     network.use(
@@ -604,16 +611,13 @@ describe("/", () => {
     renderAt("/");
 
     expect(await screen.findByText("Local is unavailable")).toBeDefined();
-
-    // The feed opens while the daemon is still down: its catch-up read fails again.
-    openFeed();
-    await waitFor(() => expect(calls("GET /api/docker/overview")).toBe(2));
+    await waitFor(() => expect(changes.urls).toHaveLength(1));
 
     isDaemonDown = false;
     act(() => changes.send("overview"));
 
     expect(await screen.findByText("Docker 29.0.1")).toBeDefined();
-    expect(calls("GET /api/docker/overview")).toBe(3);
+    expect(calls("GET /api/docker/overview")).toBe(2);
   });
 
   it("reads the installed apps of the Docker card along with its host, not after it", async () => {
