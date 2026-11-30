@@ -20,7 +20,6 @@ use hangar_core::{
     Runtime, Store, StoreApp, SwarmView,
 };
 use tokio::sync::broadcast;
-use tokio::time::MissedTickBehavior;
 
 use crate::Settings;
 use crate::failure::Failure;
@@ -74,7 +73,8 @@ impl DockerState {
         stale: Duration::from_secs(60),
     };
 
-    /// How often the server reads the swarm with no reader: a page that reads it more often keeps it fresher.
+    /// How often the server reads the swarm with no reader, each time, as it goes stale sooner: a page that reads it
+    /// more often keeps it fresher.
     const SWARM_WARM: Duration = Duration::from_secs(60);
 
     /// How long the events of the containers gather before they reload them: the first opens the batch, which the
@@ -204,19 +204,9 @@ impl DockerState {
     }
 
     /// Reads the swarm again after a change this server made, and resolves once the cache holds it: a page that reads
-    /// it then is served the change. A failure keeps the last swarm, which the page is served while it may be.
+    /// it then is served the change.
     pub(crate) async fn settle_swarm(&self) {
-        let _ = self.read_swarm_again().await;
-    }
-
-    /// Reads the swarm again as [`settle_swarm`](Self::settle_swarm) does, for a caller that must not decide on a swarm
-    /// read before the call.
-    ///
-    /// # Errors
-    ///
-    /// The failure of that read, or of the last one while the wait after it runs: the swarm kept was read before.
-    pub(crate) async fn read_swarm_again(&self) -> Result<(), Arc<LoadError>> {
-        self.swarm.reload().await
+        self.swarm.reload().await;
     }
 
     /// What the registries served at the image checks, by the last one for each reference.
@@ -275,22 +265,21 @@ impl DockerState {
     /// holds what the daemon runs since: a page that reads them then reads the new state. The overview is left to
     /// the events, as it lists every image, container and volume of the host. Readers keep what is kept meanwhile.
     pub(crate) async fn settle(&self) {
-        // A failure keeps the last containers, which the cache logs and serves while they may be.
-        let _ = self.containers.reload().await;
+        self.containers.reload().await;
     }
 
-    /// Keeps what the cache holds warm, read from now as a page would, and follows the daemon's events, which reload
-    /// what they make stale, until the server stops; once, however many times it is called. When the daemon refuses
-    /// its events for good, as with a 403, the reads keep each value as fresh as its policy says.
+    /// Keeps what the cache holds warm from now, each value never older than its `fresh`, and follows the daemon's
+    /// events, which reload what they make stale, until the server stops; once, however many times it is called. When
+    /// the daemon refuses its events for good, as with a 403, the values are still kept warm.
     pub(crate) fn follow(self: &Arc<Self>) {
         if self.is_following.swap(true, Ordering::SeqCst) {
             return;
         }
 
-        Self::keep_warm(&self.containers, Self::CONTAINERS.fresh);
-        Self::keep_warm(&self.images, Self::CONTAINERS.fresh);
-        Self::keep_warm(&self.overview, Self::OVERVIEW.fresh);
-        Self::keep_warm(&self.swarm, Self::SWARM_WARM);
+        self.containers.keep_warm(Self::CONTAINERS.fresh);
+        self.images.keep_warm(Self::CONTAINERS.fresh);
+        self.overview.keep_warm(Self::OVERVIEW.fresh);
+        self.swarm.keep_warm(Self::SWARM_WARM);
 
         let this = Arc::clone(self);
 
@@ -306,25 +295,6 @@ impl DockerState {
                          as it goes stale"
                     ),
                 }
-            }
-        });
-    }
-
-    /// Reads `cached` every `period` from now until the server stops, the first at once, as a page would: it is loaded
-    /// at the start, and reloaded behind its readers as it goes stale, the daemon left alone during the wait after a
-    /// failure. A page then never waits on the daemon for it, at the server's start or after a quiet spell. The cache
-    /// logs a failure.
-    fn keep_warm<T: PartialEq + Send + Sync + 'static>(cached: &Arc<Cached<T>>, period: Duration) {
-        let cached = Arc::clone(cached);
-
-        tokio::spawn(async move {
-            let mut ticks = tokio::time::interval(period);
-
-            ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-
-            loop {
-                ticks.tick().await;
-                drop(cached.get().await);
             }
         });
     }
