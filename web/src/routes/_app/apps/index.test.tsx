@@ -502,6 +502,26 @@ describe("/apps/:project", () => {
     expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
   });
 
+  it("reads an app that is not installed no more at each poll", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    const calls = countCalls();
+
+    appsPages();
+    network.use(
+      getDockerProjectMockHandler(() => {
+        throw notInstalled("beta");
+      }),
+    );
+
+    renderAt("/apps/beta");
+    expect(await screen.findByText("App not found")).toBeDefined();
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+    expect(calls("GET /api/docker/apps/beta")).toBe(1);
+  });
+
   it("tells a 404 of no such code by why it failed, with a Retry, not as an app not found", async () => {
     appsPages();
     network.use(

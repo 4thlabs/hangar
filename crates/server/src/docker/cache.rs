@@ -81,6 +81,8 @@ struct LoadFailure {
     /// How long the daemon is left alone after it.
     wait: Duration,
     retry_at: Instant,
+    /// Whether the log said that nothing can be served while the value fails: none was kept, or the last is too old.
+    is_unservable_told: bool,
 }
 
 impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
@@ -180,19 +182,30 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
 
     /// Reloads the value as [`refresh`](Self::refresh) does, and resolves once a load that started after the call has
     /// ended, for a caller that changed what the daemon runs and is about to tell a page, which reads it again.
-    /// Readers keep the current value meanwhile; a value never asked for is left alone, and resolves at once. So does
-    /// one whose last load failed while its wait runs: the daemon is not asked again before, and a caller that reloads
-    /// once per app would otherwise wait out a failure for each.
-    pub(crate) async fn reload(self: &Arc<Self>) {
+    /// Readers keep the current value meanwhile; a value never asked for is left alone, and resolves at once, as its
+    /// first read loads it. So does one whose last load failed while its wait runs: the daemon is not asked again
+    /// before, and a caller that reloads once per app would otherwise wait out a failure for each.
+    ///
+    /// # Errors
+    ///
+    /// The error of the load awaited, or of the last load while its wait runs: what the cache serves meanwhile, the last
+    /// value while it may be served, was read before the call.
+    pub(crate) async fn reload(self: &Arc<Self>) -> Result<(), Arc<LoadError>> {
         let (running, is_queued) = {
             let mut state = self.lock();
-            let is_waiting = state
+            let waiting = state
                 .failure
                 .as_ref()
-                .is_some_and(|failure| Instant::now() < failure.retry_at);
+                .filter(|failure| Instant::now() < failure.retry_at)
+                .map(|failure| Arc::clone(&failure.error));
+
+            if state.loading.is_none()
+                && let Some(error) = waiting
+            {
+                return Err(error);
+            }
 
             match &state.loading {
-                None if is_waiting => return,
                 Some(loading) => {
                     let running = loading.clone();
 
@@ -203,22 +216,28 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
                 None if state.value.is_some() || state.failure.is_some() => {
                     (self.loading(&mut state), false)
                 }
-                None => return,
+                None => return Ok(()),
             }
         };
 
         // The load running may have read the daemon before the change: the one queued after it, which it starts as
         // it ends, did not.
-        let _ = running.await;
+        let ran = running.await;
 
         if !is_queued {
-            return;
+            return ran.map(drop);
         }
 
         let queued = self.lock().loading.clone();
 
-        if let Some(queued) = queued {
-            let _ = queued.await;
+        match queued {
+            Some(queued) => queued.await.map(drop),
+            // Ended already: its outcome is the state's.
+            None => self
+                .lock()
+                .failure
+                .as_ref()
+                .map_or(Ok(()), |failure| Err(Arc::clone(&failure.error))),
         }
     }
 
@@ -286,22 +305,36 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
                         (failure.wait * 2).min(Self::LONGEST_WAIT)
                     });
 
-                    // Once as it starts failing, then at debug until it loads again: the server reads every value
-                    // with no page open, and a daemon down would otherwise log each one at every wait.
+                    // At warn as it starts failing, and once more when it finds nothing left to serve, as the routes
+                    // then answer a 503; at debug otherwise, until it loads again: the server reads every value with
+                    // no page open, and a daemon down would otherwise log each one at every wait.
                     let error_chain = Failure::chain(&**error);
+                    let is_servable = state.value.as_ref().is_some_and(|(_, loaded_at)| {
+                        loaded_at.elapsed() < self.policy.fresh + self.policy.stale
+                    });
+                    let was_unservable_told = state
+                        .failure
+                        .as_ref()
+                        .map(|failure| failure.is_unservable_told);
 
-                    match (&state.failure, &state.value) {
-                        (None, Some(_)) => tracing::warn!(
+                    match (was_unservable_told, is_servable) {
+                        (None, true) => tracing::warn!(
                             value = self.name,
                             error = %error_chain,
                             ?wait,
                             "could not reload a value of the Docker daemon: the last one is kept"
                         ),
-                        (None, None) => tracing::warn!(
+                        (None, false) => tracing::warn!(
                             value = self.name,
                             error = %error_chain,
                             ?wait,
-                            "could not read a value of the Docker daemon"
+                            "could not read a value of the Docker daemon: none can be served"
+                        ),
+                        (Some(false), false) => tracing::warn!(
+                            value = self.name,
+                            error = %error_chain,
+                            ?wait,
+                            "a value of the Docker daemon still cannot be read, and its last one is too old to serve"
                         ),
                         (Some(_), _) => tracing::debug!(
                             value = self.name,
@@ -318,6 +351,7 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
                         error: Arc::clone(error),
                         wait,
                         retry_at: at,
+                        is_unservable_told: !is_servable,
                     });
 
                     false
@@ -625,7 +659,8 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn logs_a_failure_at_warn_as_it_starts_and_its_repeats_at_debug_until_it_loads_again() {
+    async fn logs_a_failure_at_warn_as_it_starts_and_once_none_can_be_served_and_its_repeats_at_debug()
+     {
         let log = Captured::default();
         let writer = log.clone();
         let _subscriber = tracing::subscriber::set_default(
@@ -641,6 +676,9 @@ mod tests {
                 Answer::Fails,
                 Answer::Fails,
                 Answer::Fails,
+                Answer::Fails,
+                Answer::Fails,
+                Answer::Fails,
                 Answer::Gives(2),
                 Answer::Fails,
             ],
@@ -652,8 +690,9 @@ mod tests {
 
         cached.refresh();
 
-        // The failure, then its two retries, 2 and 4 seconds on, which fail, and the third, 8 seconds on, which loads.
-        for (loads, wait) in [(2, 2), (3, 4), (4, 8), (5, 0)] {
+        // The failure at 0 s, its retries at 2, 6 and 14 s, while the value may be served, until 20 s; at 30 s, past
+        // it, and at 62 s; then at 122 s, which loads.
+        for (loads, wait) in [(2, 2), (3, 4), (4, 8), (5, 16), (6, 32), (7, 60), (8, 0)] {
             while source.loads() < loads {
                 tokio::task::yield_now().await;
             }
@@ -666,16 +705,65 @@ mod tests {
 
         cached.refresh();
 
-        while source.loads() < 6 {
+        while source.loads() < 9 {
             tokio::task::yield_now().await;
         }
 
         cached.settled().await;
 
         let written = log.text();
-        let count = |level: &str| written.lines().filter(|line| line.contains(level)).count();
+        let lines = |level: &str| {
+            written
+                .lines()
+                .filter(|line| line.contains(level))
+                .map(|line| {
+                    let message = line
+                        .split_once("cache: ")
+                        .map_or(line, |(_, message)| message);
 
-        assert_eq!((count(" WARN "), count(" DEBUG ")), (2, 2), "{written}");
+                    message
+                        .split(" value=")
+                        .next()
+                        .unwrap_or(message)
+                        .to_owned()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            lines(" WARN "),
+            [
+                "could not reload a value of the Docker daemon: the last one is kept",
+                "a value of the Docker daemon still cannot be read, and its last one is too old to serve",
+                "could not reload a value of the Docker daemon: the last one is kept",
+            ],
+            "{written}"
+        );
+        assert_eq!(lines(" DEBUG ").len(), 4, "{written}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn logs_a_first_read_that_fails_as_none_can_be_served() {
+        let log = Captured::default();
+        let writer = log.clone();
+        let _subscriber = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_writer(move || writer.clone())
+                .with_ansi(false)
+                .finish(),
+        );
+        let source = Source::new([Answer::Fails], OPEN);
+        let cached = source.cached();
+
+        assert!(cached.get().await.is_err());
+
+        let written = log.text();
+
+        assert!(
+            written.contains("could not read a value of the Docker daemon: none can be served"),
+            "{written}"
+        );
+        assert!(!written.contains("the last one is kept"), "{written}");
     }
 
     /// What a test's subscriber writes.
@@ -724,7 +812,7 @@ mod tests {
         assert_eq!(value(&cached).await, 2);
 
         source.gate.add_permits(1);
-        reload.await;
+        reload.await.expect("read again");
 
         assert_eq!(value(&cached).await, 3);
     }
@@ -734,12 +822,12 @@ mod tests {
         let source = Source::new([Answer::Gives(1), Answer::Gives(2)], OPEN);
         let cached = source.cached();
 
-        cached.reload().await;
+        cached.reload().await.expect("its first read will load it");
 
         assert_eq!(source.loads(), 0, "a value never asked for is left alone");
         assert_eq!(value(&cached).await, 1);
 
-        cached.reload().await;
+        cached.reload().await.expect("read again");
 
         assert_eq!((source.loads(), value(&cached).await), (2, 2));
     }
@@ -751,9 +839,12 @@ mod tests {
 
         assert_eq!(value(&cached).await, 1);
 
-        cached.reload().await;
-        cached.reload().await;
-
+        assert!(cached.reload().await.is_err(), "its read again failed");
+        assert!(
+            cached.reload().await.is_err(),
+            "not read again: the first's wait runs"
+        );
+        assert_eq!(value(&cached).await, 1, "the last value is still served");
         assert_eq!(source.loads(), 2, "the second waits for the first's wait");
 
         tokio::time::advance(Duration::from_secs(2)).await;

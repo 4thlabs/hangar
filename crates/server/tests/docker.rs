@@ -52,8 +52,8 @@ struct FakeDaemon {
     events: Mutex<Option<mpsc::UnboundedReceiver<Value>>>,
     /// The lists of the compose containers, which the server keeps: not the overview's, of every container.
     lists: AtomicUsize,
-    /// The reads of the daemon's info, which the overview is made of.
-    infos: AtomicUsize,
+    /// The lists of the volumes, which only the overview reads.
+    volume_lists: AtomicUsize,
     listed: Notify,
     /// Held by a test, the lists wait until it lets go.
     gate: tokio::sync::Mutex<()>,
@@ -141,8 +141,8 @@ impl FakeDaemon {
         self.lists.load(Ordering::SeqCst)
     }
 
-    fn infos(&self) -> usize {
-        self.infos.load(Ordering::SeqCst)
+    fn volume_lists(&self) -> usize {
+        self.volume_lists.load(Ordering::SeqCst)
     }
 
     /// Once the daemon has listed the compose containers `count` times.
@@ -150,7 +150,7 @@ impl FakeDaemon {
         self.answered(|daemon| daemon.lists() >= count).await;
     }
 
-    /// Once `done` holds of the daemon, as it answers a list or its info.
+    /// Once `done` holds of the daemon, as it answers a list of its containers or of its volumes.
     async fn answered(&self, done: impl Fn(&Self) -> bool) {
         within("the daemon's answers", async {
             while !done(self) {
@@ -249,9 +249,6 @@ impl FakeDaemon {
             return Self::down();
         }
 
-        daemon.infos.fetch_add(1, Ordering::SeqCst);
-        daemon.listed.notify_waiters();
-
         Json(json!({
             "ServerVersion": "29.0.1",
             "Containers": 3,
@@ -268,7 +265,10 @@ impl FakeDaemon {
     }
 
     /// The volumes of the local driver, the one no container mounts alone when `filters` asks the dangling ones.
-    async fn volumes(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
+    async fn volumes(
+        State(daemon): State<Arc<Self>>,
+        Query(query): Query<HashMap<String, String>>,
+    ) -> Json<Value> {
         let filters: HashMap<String, Vec<String>> =
             serde_json::from_str(&query["filters"]).expect("the filters are JSON");
 
@@ -279,6 +279,9 @@ impl FakeDaemon {
             None => json!([{ "Name": "data" }, { "Name": "cache" }]),
             Some(_) => panic!("an unexpected filter: {filters:?}"),
         };
+
+        daemon.volume_lists.fetch_add(1, Ordering::SeqCst);
+        daemon.listed.notify_waiters();
 
         Json(json!({ "Volumes": volumes, "Warnings": null }))
     }
@@ -812,12 +815,12 @@ async fn loads_the_docker_values_at_the_start_with_no_reader() {
     let (_server, app) = fixture.serve(docker(&docker_host)).await;
     let clock = advancing_clock();
 
-    assert_eq!((daemon.lists(), daemon.infos()), (0, 0));
+    assert_eq!((daemon.lists(), daemon.volume_lists()), (0, 0));
 
     app.start().await;
-    // The containers, and the overview.
+    // The containers, and the overview, which alone lists the volumes.
     daemon
-        .answered(|daemon| daemon.lists() >= 1 && daemon.infos() >= 1)
+        .answered(|daemon| daemon.lists() >= 1 && daemon.volume_lists() >= 1)
         .await;
     clock.abort();
 }

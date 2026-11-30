@@ -221,11 +221,13 @@ the overview; when the events are followed again after the daemon went away, eve
 daemon refuses them for good, its reads keep each value as fresh as its policy says.
 
 The Docker pages read their routes again every 10 seconds while the tab is visible, and nothing while it is hidden: a
-change made outside Hangar shows within 10 seconds. Hangar's own commands read them again at once: the end of a
-compose batch, which the server's containers have settled before, its output cut short or closed, an install, an
-uninstall, a save of `hangar.yml`, the end of a store sync, and a save of a compose file. An open stack's tasks are
-read again every 10 seconds too. A daemon down shows once the cache no longer serves its last value, as a failed read with its Retry, and the
-apps come back at the next read once it answers. The stats of the installed apps' containers, a frame a second, and the log of a
+change made outside Hangar shows within 10 seconds. Hangar's own commands read them again at once: the end of a compose
+batch, which the server's containers have settled before, its output cut short or closed, an install, an uninstall, a
+save of `hangar.yml`, the end of a store sync, and a save of a compose file. An open stack's tasks are read again every
+10 seconds too. A read that answered a 404, an app no longer installed or a stack removed, is no longer polled. A daemon
+down shows once the cache no longer serves its last value, as a failed read with its Retry, and the apps come back at
+the next read once it answers.
+The stats of the installed apps' containers, a frame a second, and the log of a
 container, its last 200 lines then followed, are streamed from the daemon, never kept; a log ends with an `end` event
 once its container stops, and an app Hangar did not install, or an id that is not one of a container of the app, is a 404. A daemon that does not answer is a 503, `docker.unavailable`. An app the last image check found an update for has
 the badge **Update**, and the filter **Update** keeps those apps or the others (see [Jobs](#jobs)). An app's page shows its
