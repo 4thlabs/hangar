@@ -12,6 +12,7 @@ import {
   getStoreUninstallMutationOptions,
   type AppFilter,
 } from "#libs/api";
+import { allDockerQueries } from "#modules/common/api/docker-queries.ts";
 
 /**
  * How the editor reads an app: anew each time its page opens, as a sync or an install may have changed it since, and
@@ -55,8 +56,8 @@ export const storeQueries = {
 export const storeMutations = {
   /**
    * Installs an app. The list and its counts follow, whatever the outcome, as another process may have made the change
-   * meanwhile, and so does `.env.global`, which an install seeds with the variables the app references, even one that
-   * fails after the seed.
+   * meanwhile, and so do the Docker reads, as a failure may have linked it all the same, and `.env.global`, which an
+   * install seeds with the variables the app references, even one that fails after the seed.
    */
   install: () =>
     getStoreInstallMutationOptions({
@@ -64,24 +65,28 @@ export const storeMutations = {
         onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
           Promise.all([
             client.invalidateQueries({ queryKey: getStoreAppsQueryKey() }),
+            client.invalidateQueries({ queryKey: allDockerQueries }),
             client.invalidateQueries({ queryKey: getEnvReadQueryKey() }),
           ]),
       },
     }),
-  /** Uninstalls an app. The list and its counts follow, whatever the outcome. */
+  /** Uninstalls an app. The list and its counts follow, whatever the outcome, and so do the Docker reads. */
   uninstall: () =>
     getStoreUninstallMutationOptions({
       mutation: {
         onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
-          client.invalidateQueries({ queryKey: getStoreAppsQueryKey() }),
+          Promise.all([
+            client.invalidateQueries({ queryKey: getStoreAppsQueryKey() }),
+            client.invalidateQueries({ queryKey: allDockerQueries }),
+          ]),
       },
     }),
   /** Adds a new app to the store, which lists it from then on. */
   createApp: () => getEditorCreateAppMutationOptions({ mutation: { meta: { invalidates: [getStoreAppsQueryKey()] } } }),
   /**
-   * Writes a file of an app. A compose file may rename the app or change its icon, which the editor and the store show:
-   * the server says so, as a symlink or another case may lead to it, and the store's apps are read again, the app's
-   * files under them. The drafts stay, as the editor is keyed on the app alone.
+   * Writes a file of an app. A compose file may rename the app or change its icon, which the editor, the store and the
+   * apps' pages show: the server says so, as a symlink or another case may lead to it, and the store's apps are read
+   * again, the app's files under them, and the Docker reads. The drafts stay, as the editor is keyed on the app alone.
    */
   writeFile: () =>
     getEditorWriteMutationOptions({
@@ -89,6 +94,7 @@ export const storeMutations = {
         onSuccess: ({ composeChanged }, _variables, _onMutateResult, { client }) => {
           if (composeChanged) {
             void client.invalidateQueries({ queryKey: getStoreAppsQueryKey() });
+            void client.invalidateQueries({ queryKey: allDockerQueries });
           }
         },
       },

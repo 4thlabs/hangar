@@ -1,34 +1,22 @@
 import type { QueryKey } from "@tanstack/react-query";
-import {
-  getComposeBatchesQueryKey,
-  getDockerOverviewQueryKey,
-  getDockerOverviewQueryOptions,
-  getDockerProjectQueryOptions,
-  getDockerProjectsQueryKey,
-  getDockerProjectsQueryOptions,
-  getSwarmViewQueryKey,
-  type DockerChange,
-} from "#libs/api";
+import { getDockerOverviewQueryOptions, getDockerProjectQueryOptions, getDockerProjectsQueryOptions } from "#libs/api";
 
-/** The reads of the Docker routes, which the apps' pages and the dashboard's Docker card share. */
+/**
+ * How often a Docker read is made again while the tab is visible, in milliseconds (#265): the server keeps what it
+ * serves warm, so a change made outside Hangar shows within this. TanStack stops while the tab is hidden. Hangar's own
+ * commands read again at once.
+ */
+export const dockerPollMs = 10_000;
+
+/** The reads of the Docker routes, which the apps' pages and the dashboard's Docker card share, each polled. */
 export const dockerQueries = {
   /** Every installed app, by name. */
-  projects: () => getDockerProjectsQueryOptions(),
+  projects: () => getDockerProjectsQueryOptions({ query: { refetchInterval: dockerPollMs } }),
   /** One installed app, its services and containers; a 404 for one that is not installed. */
-  project: (project: string) => getDockerProjectQueryOptions(project),
+  project: (project: string) => getDockerProjectQueryOptions(project, { query: { refetchInterval: dockerPollMs } }),
   /** The daemon's version, its containers, images and volumes, and the host's memory. */
-  overview: () => getDockerOverviewQueryOptions(),
+  overview: () => getDockerOverviewQueryOptions({ query: { refetchInterval: dockerPollMs } }),
 };
 
-/** Every read of the Docker routes, the compose batches included: the start of their keys. */
+/** Every read of the Docker routes, the compose batches and the swarm included: the start of their keys. */
 export const allDockerQueries: QueryKey = ["api", "docker"];
-
-/** The reads each change of the daemon makes stale. */
-export const staleAfterDockerChange: Readonly<Record<DockerChange, readonly QueryKey[]>> = {
-  // The projects, each project's detail under them, and the compose batches, as one starts or ends.
-  containers: [getDockerProjectsQueryKey(), getComposeBatchesQueryKey()],
-  overview: [getDockerOverviewQueryKey()],
-  // The swarm, and the tasks of its stacks under it. The join commands are not under it: they carry the tokens, and
-  // sit under a key of their own (cluster-queries.ts), which no change of the swarm reads again.
-  swarm: [getSwarmViewQueryKey()],
-};

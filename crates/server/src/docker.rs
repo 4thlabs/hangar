@@ -1,8 +1,8 @@
-//! Docker, read through a cache that the daemon's events keep fresh: the containers of the compose projects, which
-//! the projects and each project's detail are made of, the registry digests of the images on the host, the usage of
-//! the whole host, and the swarm. What the registries served at the last image check tells which apps have an update.
-//! A page follows what changed, once the cache holds it, or once the store installed or uninstalled an app, and reads
-//! it again. The logs and the stats are streams of the daemon's, never kept.
+//! Docker, read through a cache that the server keeps warm from its start and that the daemon's events keep fresh: the
+//! containers of the compose projects, which the projects and each project's detail are made of, the registry digests
+//! of the images on the host, the usage of the whole host, and the swarm. What the registries served at the last image
+//! check tells which apps have an update. A page reads its route again every so often, and after the server's own
+//! commands. The logs and the stats are streams of the daemon's, never kept.
 
 mod cache;
 mod routes;
@@ -15,12 +15,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures::StreamExt;
-use hangar_api::DockerChange;
 use hangar_core::{
     ComposeContainers, Docker, DockerOverview, ImageDigests, RegistryDigests, RunningImage,
     Runtime, Store, StoreApp, SwarmView,
 };
 use tokio::sync::broadcast;
+use tokio::time::MissedTickBehavior;
 
 use crate::Settings;
 use crate::failure::Failure;
@@ -74,6 +74,9 @@ impl DockerState {
         stale: Duration::from_secs(60),
     };
 
+    /// How often the server reads the swarm with no reader: a page that reads it more often keeps it fresher.
+    const SWARM_WARM: Duration = Duration::from_secs(60);
+
     /// How long the events of the containers gather before they reload them: the first opens the batch, which the
     /// others join, so that a steady trickle cannot put the reload off as a debounce would.
     const CONTAINERS_BATCH: Duration = Duration::from_millis(250);
@@ -83,7 +86,7 @@ impl DockerState {
     const OVERVIEW_BATCH: Duration = Duration::from_secs(2);
 
     /// The state of `docker`, the store of the server's settings telling what is installed, and what changes sent to
-    /// the pages that follow them.
+    /// what follows them in the server.
     pub(crate) fn new(
         settings: &Settings,
         runtime: Runtime,
@@ -170,7 +173,7 @@ impl DockerState {
         })
     }
 
-    /// What tells the pages that follow the changes that `change` happened.
+    /// What tells what follows the changes that `change` happened.
     fn notifier(
         changes: &DockerChanges,
         change: DockerChange,
@@ -211,14 +214,9 @@ impl DockerState {
         Arc::clone(&self.registry())
     }
 
-    /// Keeps what the registries served at an image check, and tells the pages that follow the changes when a digest
-    /// changed, which may change which apps have an update.
+    /// Keeps what the registries served at an image check: the next read of the apps says which have an update.
     pub(crate) fn keep_registry_digests(&self, digests: RegistryDigests) {
-        let previous = std::mem::replace(&mut *self.registry(), Arc::new(digests));
-
-        if !previous.has_same_digests(&self.registry()) {
-            self.changes.send(DockerChange::Containers);
-        }
+        *self.registry() = Arc::new(digests);
     }
 
     /// The installed `apps` that one of `containers` runs an image of that the registry has moved past, at the last
@@ -264,19 +262,24 @@ impl DockerState {
     }
 
     /// Reads the containers again after a change this server made, as a compose command, and resolves once the cache
-    /// holds what the daemon runs since: a page told of the change then reads the new state. The overview is left to
+    /// holds what the daemon runs since: a page that reads them then reads the new state. The overview is left to
     /// the events, as it lists every image, container and volume of the host. Readers keep what is kept meanwhile.
     pub(crate) async fn settle(&self) {
         self.containers.reload().await;
     }
 
-    /// Follows the daemon's events, which reload what they make stale, until the server stops; once, however many
-    /// times it is called. When the daemon refuses them for good, as with a 403, what is kept is reloaded each time it
-    /// goes stale instead.
+    /// Keeps what the cache holds warm, read from now as a page would, and follows the daemon's events, which reload
+    /// what they make stale, until the server stops; once, however many times it is called. When the daemon refuses
+    /// its events for good, as with a 403, the reads keep each value as fresh as its policy says.
     pub(crate) fn follow(self: &Arc<Self>) {
         if self.is_following.swap(true, Ordering::SeqCst) {
             return;
         }
+
+        Self::keep_warm(&self.containers, Self::CONTAINERS.fresh);
+        Self::keep_warm(&self.images, Self::CONTAINERS.fresh);
+        Self::keep_warm(&self.overview, Self::OVERVIEW.fresh);
+        Self::keep_warm(&self.swarm, Self::SWARM_WARM);
 
         let this = Arc::clone(self);
 
@@ -289,16 +292,29 @@ impl DockerState {
                     Err(error) => tracing::error!(
                         error = %Failure::chain(&error),
                         "the Docker events are no longer followed: what the server keeps of the daemon is reloaded \
-                         each time it goes stale"
+                         as it goes stale"
                     ),
                 }
             }
+        });
+    }
 
-            // The events no longer say what changed: the pages, which follow what the cache changes, would wait forever.
-            this.containers.poll();
-            this.images.poll();
-            this.overview.poll();
-            this.swarm.poll();
+    /// Reads `cached` every `period` from now until the server stops, the first at once, as a page would: it is loaded
+    /// at the start, and reloaded behind its readers as it goes stale, the daemon left alone during the wait after a
+    /// failure. A page then never waits on the daemon for it, at the server's start or after a quiet spell. The cache
+    /// logs a failure.
+    fn keep_warm<T: PartialEq + Send + Sync + 'static>(cached: &Arc<Cached<T>>, period: Duration) {
+        let cached = Arc::clone(cached);
+
+        tokio::spawn(async move {
+            let mut ticks = tokio::time::interval(period);
+
+            ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+            loop {
+                ticks.tick().await;
+                drop(cached.get().await);
+            }
         });
     }
 
@@ -346,33 +362,40 @@ impl DockerState {
         });
     }
 
-    /// Tells the pages that follow the changes that `change` happened, as a compose batch that starts or ends.
-    pub(crate) fn tell(&self, change: DockerChange) {
-        self.changes.send(change);
-    }
-
     /// The changes from now on.
     pub(crate) fn subscribe(&self) -> broadcast::Receiver<DockerChange> {
         self.changes.subscribe()
     }
 }
 
-/// What changed of what the Docker routes give, for the pages that follow it: sent by the cache, and by the store when
-/// what is installed changed. Its clones send to the same pages.
+/// What changed of what the server keeps of Docker, for what follows it in the server, as the stats feed, which reads
+/// the installed containers again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DockerChange {
+    /// The containers, their images, or which apps are installed.
+    Containers,
+    /// The usage of the whole host.
+    Overview,
+    /// The swarm.
+    Swarm,
+}
+
+/// What changed of what the server keeps of Docker, for what follows it in the server: sent by the cache, and by the
+/// store when what is installed changed. Its clones send to the same followers.
 #[derive(Debug, Clone)]
 pub(crate) struct DockerChanges(broadcast::Sender<DockerChange>);
 
 impl DockerChanges {
-    /// How many changes a page that reads slowly may fall behind before it reads everything again.
+    /// How many changes a follower that reads slowly may fall behind before it reads everything again.
     const BACKLOG: usize = 16;
 
     pub(crate) fn new() -> Self {
         Self(broadcast::channel(Self::BACKLOG).0)
     }
 
-    /// Tells the pages that follow the changes that `change` happened.
+    /// Tells what follows the changes that `change` happened.
     pub(crate) fn send(&self, change: DockerChange) {
-        // An error says no page follows the changes, which is no failure.
+        // An error says nothing follows the changes, which is no failure.
         let _ = self.0.send(change);
     }
 

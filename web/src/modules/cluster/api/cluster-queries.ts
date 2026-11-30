@@ -11,16 +11,11 @@ import {
   getSwarmViewQueryKey,
   getSwarmViewQueryOptions,
 } from "#libs/api";
-
-/**
- * How often the swarm is read again while the page is open, in milliseconds, as the server keeps it: the daemon sends no
- * event for a task, and only time moves the counts of the stacks' tasks.
- */
-const swarmPollMs = 10_000;
+import { dockerPollMs } from "#modules/common/api/docker-queries.ts";
 
 /**
  * The key of the join commands, outside the Docker reads: they carry the tokens, and are read when the dialog asks for
- * them alone, never again by a change of the swarm, nor by the Docker changes feed as it opens.
+ * them alone, never again by a change of the swarm, nor by a read again of every Docker read.
  */
 const joinCommandsKey: QueryKey = ["swarm-join-commands"];
 
@@ -29,8 +24,8 @@ const staleAfterSwarmChange: readonly QueryKey[] = [getSwarmViewQueryKey()];
 
 /** The reads of `/cluster`. */
 export const clusterQueries = {
-  /** The swarm as the server's node sees it, read again every 10 seconds. Warmed. */
-  view: () => getSwarmViewQueryOptions({ query: { refetchInterval: swarmPollMs } }),
+  /** The swarm as the server's node sees it, polled as the Docker reads are. Warmed. */
+  view: () => getSwarmViewQueryOptions({ query: { refetchInterval: dockerPollMs } }),
   /** The tasks of a stack, current and past. */
   tasks: (stack: string) => getSwarmTasksQueryOptions(stack),
   /**

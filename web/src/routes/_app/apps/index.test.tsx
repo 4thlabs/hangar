@@ -9,7 +9,6 @@ import {
   type ComposeReport,
   type ComposeRequest,
   type ContainerMetrics,
-  type DockerChange,
   type DockerOverview,
   type JobRun,
   type LogEvent,
@@ -127,11 +126,9 @@ const notInstalled = (project: string) =>
 
 /**
  * What the apps' pages call: `projects` as the apps, `alpha` as the page of any of them, with no backup, Docker's host,
- * no compose batch, and the Docker changes, opened once `changesOpened` resolves, and the containers' usage: two feeds
- * the test sends on. A test's own handlers, added after, win.
+ * no compose batch, and the containers' usage, a feed the test sends on. A test's own handlers, added after, win.
  */
-function appsPages({ changesOpened }: { changesOpened?: Promise<void> } = {}) {
-  const changes = feed<DockerChange>("/api/docker/changes", changesOpened);
+function appsPages() {
   const stats = feed<StatsFrame>("/api/docker/stats");
 
   network.use(
@@ -140,11 +137,15 @@ function appsPages({ changesOpened }: { changesOpened?: Promise<void> } = {}) {
     getDockerOverviewMockHandler(host),
     getComposeBatchesMockHandler([]),
     getBackupsStatusMockHandler(noBackups),
-    changes.handler,
     stats.handler,
   );
 
-  return { changes, stats };
+  return { stats };
+}
+
+/** The Docker reads' poll, its 10 seconds passed on timers the test fakes. */
+async function nextPoll() {
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
 }
 
 /** The source of `url` the page holds open, once it does, in a test that drives a lost stream. */
@@ -162,6 +163,12 @@ async function source(url: string): Promise<FakeEventSource> {
 /** Says the tab is hidden, or shown, as the browser does. */
 function setHidden(isHidden: boolean) {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => isHidden });
+  // What TanStack Query's focus manager reads, which stops a poll while the tab is hidden.
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => (isHidden ? "hidden" : "visible"),
+  });
+
   // It bubbles, as the browser's does, up to the window, where TanStack Query's focus manager listens.
   document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
 }
@@ -280,173 +287,102 @@ describe("/apps", () => {
     expect(screen.getByText("jellyfin")).toBeDefined();
   });
 
-  it("makes each Docker read once as the page loads, its changes' first opening reading nothing again", async () => {
-    // The fake `EventSource`, which the test opens: the page has opened its changes by the reads counted.
-    stubEventSource();
+  it("makes each Docker read once as the page loads", async () => {
     appsPages();
 
     const calls = countCalls();
 
     renderAt("/apps");
     await screen.findByText("jellyfin");
-
-    const changes = await source("/api/docker/changes");
-
-    act(() => changes.open());
     await nextTask();
 
     expect(calls("GET /api/docker/apps")).toBe(1);
     expect(calls("GET /api/docker/compose")).toBe(1);
   });
 
-  it("reads the apps again when the server says their containers changed", async () => {
+  it("shows a change made outside Hangar at the next poll, 10 seconds on", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     let status: ProjectStatus = "running";
     const calls = countCalls();
-    const { changes } = appsPages();
 
+    appsPages();
     network.use(getDockerProjectsMockHandler(() => [project("jellyfin", status)]));
     renderAt("/apps");
     await screen.findByText("Running");
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
 
     status = "stopped";
-    act(() => changes.send("containers"));
+    await act(() => vi.advanceTimersByTimeAsync(9_000));
+    expect(calls("GET /api/docker/apps")).toBe(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
 
     expect(await screen.findByText("Stopped")).toBeDefined();
     expect(calls("GET /api/docker/apps")).toBe(2);
   });
 
-  it("reads the apps again once the changes open again after they were lost, saying so meanwhile", async () => {
+  it("keeps the apps' read through a 503, saying why with a Retry, and shows them again at the following poll", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    // A stream lost, then connected again: the fake `EventSource`, which the test opens and fails.
-    stubEventSource();
+
+    let isDown = false;
+    let status: ProjectStatus = "running";
+
     appsPages();
-
-    const calls = countCalls();
-    const reads = () => calls("GET /api/docker/apps");
-
-    renderAt("/apps");
-    await screen.findByText("jellyfin");
-
-    const lost = await source("/api/docker/changes");
-
-    act(() => lost.open());
-    await nextTask();
-    // The first opening reads nothing again: the page has just read.
-    expect(reads()).toBe(1);
-
-    act(() => lost.fail());
-
-    const notice = "Reconnecting to the server: what this page shows may be out of date.";
-
-    expect(await screen.findByText(notice)).toBeDefined();
-
-    await act(() => vi.advanceTimersByTimeAsync(1_000));
-
-    const back = await source("/api/docker/changes");
-
-    expect(back).not.toBe(lost);
-
-    act(() => back.open());
-
-    // What changed while it was lost is not in it.
-    await waitFor(() => expect(reads()).toBe(2));
-    expect(screen.queryByText(notice)).toBeNull();
-  });
-
-  it("reads Docker again once the tab is shown again, as its changes were closed meanwhile", async () => {
-    // The clock pinned: the reads stay less than 15 seconds old, so that the tab shown again reads none of them itself.
-    vi.useFakeTimers({ toFake: ["Date"] });
-
-    const calls = countCalls();
-    const { changes } = appsPages();
-
-    renderAt("/apps");
-    await screen.findByText("jellyfin");
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
-
-    act(() => setHidden(true));
-    act(() => setHidden(false));
-
-    await waitFor(() => expect(changes.urls).toHaveLength(2));
-    // Read again by the feed's opening alone: a read of less than 15 seconds is not read again as the tab is shown.
-    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
-    expect(calls("GET /api/docker/compose")).toBe(2);
-  });
-
-  it("reads Docker again once its changes open after their first connection failed", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    // A first connection that fails, as a 502 while Hangar restarts: the fake `EventSource`, which the test fails.
-    stubEventSource();
-    appsPages();
-
-    const calls = countCalls();
-
-    renderAt("/apps");
-    await screen.findByText("jellyfin");
-
-    const failed = await source("/api/docker/changes");
-
-    act(() => failed.fail());
-    await act(() => vi.advanceTimersByTimeAsync(1_000));
-
-    const back = await source("/api/docker/changes");
-
-    expect(back).not.toBe(failed);
-
-    act(() => back.open());
-
-    // What changed while it was down is not in it.
-    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
-    await waitFor(() => expect(calls("GET /api/docker/compose")).toBe(2));
-  });
-
-  it("reads Docker once as the tab is shown again past 15 seconds, its changes' opening keeping the focus's read", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
-    // The fake `EventSource`, which the test opens while the focus's reads run.
-    stubEventSource();
-    appsPages();
-
-    const calls = countCalls();
-
-    renderAt("/apps");
-    await screen.findByText("jellyfin");
-
-    const first = await source("/api/docker/changes");
-
-    act(() => first.open());
-
-    // The reads of the tab shown again wait until the changes have opened again.
-    let answer = () => {};
-    const answered = new Promise<void>(resolve => (answer = resolve));
-
     network.use(
-      getDockerProjectsMockHandler(async () => {
-        await answered;
+      getDockerProjectsMockHandler(() => {
+        if (isDown) {
+          throw coded(503, {
+            code: "docker.unavailable",
+            message: "the Docker daemon could not be read. See the server's log.",
+          });
+        }
 
-        return projects;
-      }),
-      getComposeBatchesMockHandler(async () => {
-        await answered;
-
-        return [];
+        return [project("jellyfin", status)];
       }),
     );
 
+    const { queryClient } = renderAt("/apps").options.context;
+
+    await screen.findByText("Running");
+
+    isDown = true;
+    // The poll, then the query's three retries, a second, two and four apart.
+    await act(() => vi.advanceTimersByTimeAsync(10_000 + 8_000));
+
+    expect(await screen.findByText("Could not read the apps")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+    // Kept, though the page shows why alone.
+    expect(queryClient.getQueryData(getDockerProjectsQueryKey())).toEqual([project("jellyfin", "running")]);
+
+    isDown = false;
+    status = "stopped";
+    // The next poll, 10 seconds after the failure: TanStack starts its interval again as the query changes.
+    await nextPoll();
+
+    expect(await screen.findByText("Stopped")).toBeDefined();
+    expect(screen.queryByText("Could not read the apps")).toBeNull();
+  });
+
+  it("reads nothing while the tab is hidden, and polls again once it is shown", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    appsPages();
+
+    const calls = countCalls();
+
+    renderAt("/apps");
+    await screen.findByText("jellyfin");
+
     act(() => setHidden(true));
-    vi.setSystemTime(Date.now() + 15_000);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+    expect(calls("GET /api/docker/apps")).toBe(1);
+    expect(calls("GET /api/docker/compose")).toBe(1);
+
     act(() => setHidden(false));
+    await nextPoll();
+
     await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
-
-    const back = await source("/api/docker/changes");
-
-    expect(back).not.toBe(first);
-
-    act(() => back.open());
-    answer();
-    await nextTask();
-
-    expect(calls("GET /api/docker/apps")).toBe(2);
     expect(calls("GET /api/docker/compose")).toBe(2);
   });
 
@@ -525,8 +461,11 @@ describe("/apps/:project", () => {
   });
 
   it("shows only why a read again failed, not the app as it was", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     let isInstalled = true;
-    const { changes } = appsPages();
+
+    appsPages();
 
     network.use(
       getDockerProjectMockHandler(() => {
@@ -540,10 +479,9 @@ describe("/apps/:project", () => {
 
     renderAt("/apps/alpha");
     await screen.findByRole("heading", { name: "alpha" });
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
 
     isInstalled = false;
-    act(() => changes.send("containers"));
+    await nextPoll();
 
     expect(await screen.findByText("App not found")).toBeDefined();
     expect(screen.queryByRole("heading", { name: "alpha" })).toBeNull();
@@ -888,6 +826,31 @@ describe("compose commands", () => {
     ).toBeDefined();
   });
 
+  it("reads Docker again at once as a batch it started ends", async () => {
+    const calls = countCalls();
+
+    appsPages();
+    network.use(
+      getComposeRunMockHandler(() =>
+        events<ComposeEvent>([
+          { kind: "batch", ...batch(1, plainUp, ["miniflux"]) },
+          ...ran("miniflux"),
+          { kind: "end", apps: [{ app: "miniflux", status: "succeeded", error: null }] },
+        ]),
+      ),
+    );
+
+    renderAt("/apps");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select miniflux" }));
+    expect(calls("GET /api/docker/apps")).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Up: docker compose up -d" }));
+
+    expect(await screen.findByText("Done")).toBeDefined();
+    // The apps as the batch left them, the server's containers settled before its end.
+    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
+  });
+
   it("asks before taking an app down, and says why the command failed on it", async () => {
     const error = {
       code: "compose.failed",
@@ -998,8 +961,11 @@ describe("compose commands", () => {
   });
 
   it("closes a confirmation whose selection was emptied", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     let listed = projects;
-    const { changes } = appsPages();
+
+    appsPages();
 
     network.use(getDockerProjectsMockHandler(() => listed));
     renderAt("/apps");
@@ -1009,9 +975,8 @@ describe("compose commands", () => {
     expect(await screen.findByText("Restart miniflux?")).toBeDefined();
 
     // Uninstalled meanwhile: the apps read again drop it from the selection.
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
     listed = projects.filter(project => project.name !== "miniflux");
-    act(() => changes.send("containers"));
+    await nextPoll();
 
     await waitFor(() => expect(screen.queryByText("Restart miniflux?")).toBeNull());
   });
@@ -1020,7 +985,8 @@ describe("compose commands", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
 
     let isReadable = true;
-    const { changes } = appsPages();
+
+    appsPages();
 
     network.use(
       getDockerProjectMockHandler(() => {
@@ -1042,10 +1008,9 @@ describe("compose commands", () => {
     renderAt("/apps/alpha");
     fireEvent.click(await screen.findByRole("button", { name: "Show output" }));
     expect(await screen.findByRole("region", { name: "alpha" })).toBeDefined();
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
 
     isReadable = false;
-    act(() => changes.send("containers"));
+    await nextPoll();
     // The query's three retries, a second, two and four apart.
     await act(() => vi.advanceTimersByTimeAsync(8_000));
 
@@ -1053,25 +1018,30 @@ describe("compose commands", () => {
     expect(screen.getByRole("region", { name: "alpha" })).toBeDefined();
   });
 
-  it("lists a batch another page started once the server says the containers changed", async () => {
+  it("lists a batch another page started at the next poll", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     let listed: ComposeBatch[] = [];
-    const { changes } = appsPages();
+
+    appsPages();
 
     network.use(getComposeBatchesMockHandler(() => listed));
     renderAt("/apps/alpha");
     await screen.findByRole("heading", { name: "alpha" });
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
 
     listed = [batch(5, plainUp, ["alpha"])];
-    act(() => changes.send("containers"));
+    await nextPoll();
 
     expect(await screen.findByText(/Up runs on alpha/)).toBeDefined();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Down" }).disabled).toBe(true);
   });
 
   it("keeps the panel when the apps read again leave no row to the filter", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     let status: ProjectStatus = "running";
-    const { changes } = appsPages();
+
+    appsPages();
 
     network.use(
       getDockerProjectsMockHandler(() => [project("jellyfin", status)]),
@@ -1088,10 +1058,9 @@ describe("compose commands", () => {
     fireEvent.click(screen.getByRole("button", { name: "Down" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
     expect(await screen.findByRole("region", { name: "jellyfin" })).toBeDefined();
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
 
     status = "stopped";
-    act(() => changes.send("containers"));
+    await nextPoll();
 
     expect(await screen.findByText("No results")).toBeDefined();
     expect(screen.getByRole("region", { name: "jellyfin" })).toBeDefined();

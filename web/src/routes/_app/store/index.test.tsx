@@ -11,7 +11,7 @@ import {
   getStoreNewAppMockHandler,
   getStoreUninstallMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, feed, network, problem } from "#mock/network.ts";
+import { coded, countCalls, network, problem } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 /** An app of the store. */
@@ -39,7 +39,6 @@ function openedEditor() {
         message: "no app my-app is installed",
       });
     }),
-    feed("/api/docker/changes").handler,
   ];
 }
 

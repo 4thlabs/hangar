@@ -6,12 +6,12 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use futures::{Stream, StreamExt, stream};
-use hangar_api::{DockerChange, StatsFrame};
+use hangar_api::StatsFrame;
 use hangar_core::DockerError;
 use tokio::sync::broadcast::{self, error::TryRecvError};
 
-use super::DockerState;
 use super::views::Views;
+use super::{DockerChange, DockerState};
 
 /// The frames of the daemon, as the core samples them.
 type Frames = Pin<Box<dyn Stream<Item = Result<hangar_core::StatsFrame, DockerError>> + Send>>;

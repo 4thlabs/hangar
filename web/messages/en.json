@@ -149,7 +149,6 @@
   "apps_logs_button": "Logs",
   "apps_logs_title": "Logs of {name}",
   "apps_logs_tail": "last 200 lines, then followed live",
-  "apps_feed_reconnecting": "Reconnecting to the server: what this page shows may be out of date.",
   "apps_backups_title": "Backups",
   "apps_backups_read_failed": "Could not read the backups",
   "apps_backups_undeclared": "hangar.yml no longer declares a backup for this app.",

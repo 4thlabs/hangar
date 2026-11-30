@@ -1,5 +1,5 @@
 //! The routes of the group `Docker`: the projects and a project's detail, read from the cache, the usage of the host,
-//! the logs and the stats streamed from the daemon, and what changed in the cache.
+//! and the logs and the stats streamed from the daemon.
 
 use std::collections::HashSet;
 use std::error::Error as StdError;
@@ -7,12 +7,10 @@ use std::sync::Arc;
 
 use futures::{StreamExt, stream};
 use hangar_api::{
-    DockerChange, DockerOverview, DockerServer, ErrorCode, LogEvent, ProjectDetail, ProjectSummary,
-    StatsFrame,
+    DockerOverview, DockerServer, ErrorCode, LogEvent, ProjectDetail, ProjectSummary, StatsFrame,
 };
 use hangar_core::DockerError;
 use quoll::{Error, Events, Response, Result};
-use tokio::sync::broadcast::error::RecvError;
 
 use super::DockerState;
 use super::stats::InstalledStats;
@@ -152,27 +150,6 @@ impl DockerState {
 
         Ok(Events::try_new(InstalledStats::follow(self, frames).await?))
     }
-
-    /// What changes in the cache from now on. A page that falls too far behind reads everything again.
-    fn changes(&self) -> Events<DockerChange> {
-        let changes = stream::unfold(self.subscribe(), |mut changes| async move {
-            match changes.recv().await {
-                Ok(change) => Some((vec![change], changes)),
-                Err(RecvError::Lagged(_)) => Some((
-                    vec![
-                        DockerChange::Containers,
-                        DockerChange::Overview,
-                        DockerChange::Swarm,
-                    ],
-                    changes,
-                )),
-                Err(RecvError::Closed) => None,
-            }
-        })
-        .flat_map(stream::iter);
-
-        Events::new(changes)
-    }
 }
 
 impl DockerServer for App {
@@ -205,9 +182,5 @@ impl DockerServer for App {
             .map_err(|error| DockerState::unavailable(&error))?;
 
         Ok(Response::new(Views::overview(&overview)))
-    }
-
-    async fn changes(&self, _: &SignedIn) -> Result<Response<Events<DockerChange>>> {
-        Ok(Response::new(self.docker.changes()))
     }
 }

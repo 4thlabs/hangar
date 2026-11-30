@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import type { DockerOverview, ProjectSummary } from "#libs/api";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { QueryRegion } from "#modules/common/components/region.tsx";
-import { useDockerChanges } from "#modules/common/hooks/use-docker-changes.ts";
 import { WidgetFailure, WidgetSkeleton } from "#modules/widgets/components/widget-states.tsx";
 import {
   WidgetCard,
@@ -28,17 +27,14 @@ export const dockerWidget = defineWidget("docker-general-stats", {
 
 /**
  * The containers, images and volumes of the Docker host Hangar runs on, and the installed apps the image check found
- * behind their registry, from the Docker routes, in its own region: the card follows the daemon's changes, and reads
- * them again as they change. The card never asks a registry itself.
+ * behind their registry, from the Docker routes, in its own region, read again every 10 seconds while the tab is
+ * visible. The card never asks a registry itself.
  */
 export function DockerCard() {
   const look = widgetLook(dockerWidget);
   // Read together, above the region: the updates show once read, and none while they are not.
   const overview = useQuery(dockerQueries.overview());
   const { data: projects } = useQuery(dockerQueries.projects());
-
-  // Followed while the host is read too, or failed: a change meanwhile reads it again.
-  useDockerChanges();
 
   return (
     <QueryRegion

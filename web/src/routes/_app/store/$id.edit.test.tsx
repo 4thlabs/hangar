@@ -9,7 +9,6 @@ import {
   getStoreAppsQueryKey,
   type AppFile,
   type AppFileList,
-  type DockerChange,
   type FileSource,
   type ProjectDetail,
   type StatsFrame,
@@ -99,16 +98,14 @@ type EditorOptions = {
 };
 
 /**
- * What alpha's editor reads: its file list, `list`, each of `sources`, by path, alpha as `docker` answers it, the
- * Docker changes and the usage of the containers, two feeds the test sends on.
+ * What alpha's editor reads: its file list, `list`, each of `sources`, by path, alpha as `docker` answers it, and the
+ * usage of the containers, a feed the test sends on.
  */
 function editor({ list = alpha, sources = files, docker = () => running }: EditorOptions = {}) {
-  const changes = feed<DockerChange>("/api/docker/changes");
   const stats = feed<StatsFrame>("/api/docker/stats");
 
   network.use(
     getDockerProjectMockHandler(docker),
-    changes.handler,
     stats.handler,
     getEditorFilesMockHandler(list),
     getEditorReadMockHandler(({ request }): AppFile => {
@@ -123,7 +120,7 @@ function editor({ list = alpha, sources = files, docker = () => running }: Edito
     }),
   );
 
-  return { changes, stats };
+  return { stats };
 }
 
 /** The server's answer for alpha when it is not installed: a 404 of the code `docker.unknown_project`. */
@@ -640,7 +637,7 @@ describe("/store/$id/edit", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let isDown = false;
 
-    const { changes } = editor({
+    editor({
       docker: () => {
         if (isDown) {
           throw coded(503, { code: "docker.unavailable", message: "the Docker daemon could not be read" });
@@ -655,34 +652,55 @@ describe("/store/$id/edit", () => {
     const panel = await servicesPanel();
 
     await panel.findByText("web");
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
 
     isDown = true;
-    act(() => changes.send("containers"));
-    await vi.advanceTimersByTimeAsync(8_000);
+    // The next poll, then its retries.
+    await act(() => vi.advanceTimersByTimeAsync(10_000 + 8_000));
 
     expect(await panel.findByText("Could not read the services")).toBeDefined();
     expect(panel.queryByText("web")).toBeNull();
   });
 
-  it("reads the services again when the server says the containers changed", async () => {
+  it("reads the services again at the next poll, 10 seconds on", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     let detail = neverStarted;
     const calls = countCalls();
-    const { changes } = editor({ docker: () => detail });
 
+    editor({ docker: () => detail });
     renderAt("/store/alpha/edit");
 
     const panel = await servicesPanel();
 
     await panel.findByText("No containers: the app is not started.");
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
-    // The read again of the feed's opening, settled: what changed before it opened is not in it.
-    await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBeGreaterThan(0));
 
     const before = calls("GET /api/docker/apps/alpha");
 
     detail = running;
-    act(() => changes.send("containers"));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    expect(await panel.findByText("web")).toBeDefined();
+    expect(calls("GET /api/docker/apps/alpha")).toBe(before + 1);
+  });
+
+  it("reads the services again at once when a save changed a compose file", async () => {
+    let detail = neverStarted;
+    const calls = countCalls();
+
+    editor({ docker: () => detail });
+    network.use(getEditorWriteMockHandler({ composeChanged: true }));
+    renderAt("/store/alpha/edit");
+
+    const panel = await servicesPanel();
+
+    await panel.findByText("No containers: the app is not started.");
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+
+    const before = calls("GET /api/docker/apps/alpha");
+
+    detail = running;
+    typeInEditor("# draft\n");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await panel.findByText("web")).toBeDefined();
     expect(calls("GET /api/docker/apps/alpha")).toBe(before + 1);

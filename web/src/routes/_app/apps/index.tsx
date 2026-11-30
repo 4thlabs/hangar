@@ -6,7 +6,6 @@ import type { ProjectSummary } from "#libs/api";
 import { AppsFilterMenus } from "#modules/apps/components/apps-filter-menus.tsx";
 import { AppsTable } from "#modules/apps/components/apps-table.tsx";
 import { ComposeDialogs, ComposeOperationButtons } from "#modules/apps/components/compose-operations.tsx";
-import { ReconnectingNotice } from "#modules/apps/components/reconnecting-notice.tsx";
 import { RunningBatches } from "#modules/apps/components/running-batches.tsx";
 import { StatCard } from "#modules/apps/components/stat-card.tsx";
 import {
@@ -25,7 +24,6 @@ import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { composeSubject } from "#modules/common/helpers/compose-actions.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { nextSort, serializeSort } from "#modules/common/helpers/table-sort.ts";
-import { useDockerChanges } from "#modules/common/hooks/use-docker-changes.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#modules/common/ui/empty.tsx";
@@ -129,8 +127,6 @@ function AppsPage() {
     });
   };
 
-  const { isReconnecting } = useDockerChanges();
-
   // Held by the page, not the table, which goes as a filter or a read again leaves no row: the panel stays.
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const selected = visible.map(project => project.name).filter(name => selection.has(name));
@@ -151,7 +147,6 @@ function AppsPage() {
           <AppsFilterMenus projects={projects} />
         </div>
       </div>
-      <ReconnectingNotice isReconnecting={isReconnecting} />
       {error && (
         <Alert variant="destructive">
           <AlertTitle>{m.apps_list_read_failed()}</AlertTitle>

@@ -5,7 +5,6 @@ import type { ProjectDetail } from "#libs/api";
 import { BackupsCard } from "#modules/apps/components/backups-card.tsx";
 import { ComposeDialogs } from "#modules/apps/components/compose-operations.tsx";
 import { ProjectActions } from "#modules/apps/components/project-actions.tsx";
-import { ReconnectingNotice } from "#modules/apps/components/reconnecting-notice.tsx";
 import { ServiceCard } from "#modules/apps/components/service-card.tsx";
 import { StatCard } from "#modules/apps/components/stat-card.tsx";
 import { appsLabels } from "#modules/apps/helpers/apps-labels.ts";
@@ -17,7 +16,6 @@ import { useComposeCommand } from "#modules/apps/hooks/use-compose-command.ts";
 import { useDockerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
-import { useDockerChanges } from "#modules/common/hooks/use-docker-changes.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Badge } from "#modules/common/ui/badge.tsx";
 import { Button, buttonVariants } from "#modules/common/ui/button.tsx";
@@ -145,13 +143,11 @@ function AppDetail({ project }: { project: string }) {
   const { data, error, refetch, isPending, isRefetching } = useQuery(dockerQueries.project(project));
   const compose = useComposeCommand([project]);
   const isNotFound = isUnknownProject(error);
-  const { isReconnecting } = useDockerChanges();
 
   return (
     <main>
       <title>{m.apps_detail_document_title({ project })}</title>
       <Button variant="link" className="w-fit px-0" render={<Link to="/apps">{m.apps_detail_all_apps()}</Link>} />
-      <ReconnectingNotice isReconnecting={isReconnecting} />
       {isNotFound && <AppNotFound project={project} />}
       {error && !isNotFound && (
         <Alert variant="destructive">

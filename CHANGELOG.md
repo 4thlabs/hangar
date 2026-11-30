@@ -10,13 +10,20 @@ All notable changes to Hangar are written in this file. The format follows
 - The Docker card no longer shows the images' size, only how many no container uses, and `GET /api/docker/overview`
   no longer returns `images.size`. The server no longer asks the daemon's disk usage, which walked every volume and
   could wake the host's disks. It counts the images, containers and volumes from their lists instead (#256).
-- The pages read Docker once per load rather than twice. The Docker changes feed no longer reads every Docker read
-  again when it first opens, only when it opens again, once lost or once the tab is shown again. A read of less than 15
-  seconds is taken as it is by the page that shows it, rather than read again: a page seen again within 15 seconds
-  reads nothing again, while a change saved or reported by the Docker feed is still read at once (#261).
+- The pages read Docker once per load rather than twice. A read of less than 15 seconds is taken as it is by the page
+  that shows it, rather than read again: a page seen again within 15 seconds reads nothing again, while a change saved
+  is still read at once (#261).
+- The server loads what it keeps of Docker at its start and keeps it warm, read again every minute (the overview every
+  five), so that a page never waits on the daemon, at the start or after a quiet spell (#264). The Docker pages read
+  their routes again every 10 seconds while the tab is visible, and at once after Hangar's own commands: the end of a
+  compose batch, an install, an uninstall, a save of a compose file. A change made outside Hangar shows within 10
+  seconds. An uninstall reads the swarm again before it decides whether the app has a stack (#265).
 
 ### Removed
 
+- **Breaking for API clients:** `GET /api/docker/changes` and its `DockerChange` are removed, and the "Reconnecting"
+  notice of the Docker pages with them (#265). A tab opened before the update fails to reconnect to it until it is
+  reloaded.
 - The Arcane widget, `arcane-general-stats`, and its route, `GET /api/services/arcane/{widget}` (#256). **Before you
   update**, remove every `arcane-general-stats` widget from the store's `hangar.yml`. Hangar now refuses a
   `hangar.yml` that still declares one, as an unknown widget type, and refuses it as a whole: the dashboard and the

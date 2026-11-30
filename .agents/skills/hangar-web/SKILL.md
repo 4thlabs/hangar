@@ -58,7 +58,7 @@ src/paraglide/                     what Paraglide compiles from messages/en.json
 - orval's `use*` hooks are never imported outside `#libs/api`. Call `useQuery(xQueries.y())` and
   `useMutation(xMutations.z())`.
 - Modules by domain, pages by route. **A module never imports another**: the route files compose them. What two
-  modules really share goes down into `common` (the compose vocabulary, the Docker changes feed), and only then.
+  modules really share goes down into `common` (the compose vocabulary, the Docker queries), and only then.
 - No barrel. Tests sit next to their code; a page's beside its route file (`routes/_app/apps/index.test.tsx`).
 - No file sits directly under `modules/`: ESLint refuses it. A file may sit at a module's root for what several of its
   levels use, as `modules/widgets/widgets-registry.ts` and `define-widget.ts` (#220); the level folders hold the rest.
@@ -100,16 +100,14 @@ site:
 
 ```ts
 // common/api/docker-queries.ts: common's, as the apps' pages and the dashboard's Docker card both read Docker
+// polled every 10 s while the tab is visible, from the cache the server keeps warm (#265)
+export const dockerPollMs = 10_000;
 export const dockerQueries = {
-  projects: () => getDockerProjectsQueryOptions(),
-  project: (project: string) => getDockerProjectQueryOptions(project),
-  overview: () => getDockerOverviewQueryOptions(),
+  projects: () => getDockerProjectsQueryOptions({ query: { refetchInterval: dockerPollMs } }),
+  project: (project: string) => getDockerProjectQueryOptions(project, { query: { refetchInterval: dockerPollMs } }),
+  overview: () => getDockerOverviewQueryOptions({ query: { refetchInterval: dockerPollMs } }),
 };
 export const allDockerQueries: QueryKey = ["api", "docker"];
-export const staleAfterDockerChange: Readonly<Record<DockerChange, readonly QueryKey[]>> = {
-  containers: [getDockerProjectsQueryKey(), getComposeBatchesQueryKey()],
-  overview: [getDockerOverviewQueryKey()],
-};
 
 // settings/api/settings-queries.ts
 export const settingsQueries = {
@@ -160,32 +158,22 @@ export function appsView(projects: readonly DockerProject[], search: AppsSearch,
 ### `hooks/`: queries, feeds and state machines composed
 
 ```ts
-// common/hooks/use-docker-changes.ts
-export function useDockerChanges() {
+// apps/hooks/use-compose-stream.ts
+export function useComposeStream() {
   const queryClient = useQueryClient();
-  const invalidate = (queryKey: QueryKey) => void queryClient.invalidateQueries({ queryKey });
-  // Set as the feed is lost or closed for a hidden tab: the first opening of a feed that never failed reads nothing.
-  const mayHaveMissed = useRef(false);
-  const { isDown } = useEventFeed<DockerChange>(getDockerChangesUrl(), {
-    onOpen: () => {
-      if (mayHaveMissed.current) {
-        void queryClient.invalidateQueries({ queryKey: allDockerQueries }, { cancelRefetch: false });
-      }
+  // A batch this page started is listed once its stream opens.
+  const readBatchesAgain = () => void queryClient.invalidateQueries({ queryKey: composeQueries.batches().queryKey });
+  // Its end, and what it changed of the apps: the server reads the containers again before the stream ends.
+  const readDockerAgain = () => void queryClient.invalidateQueries({ queryKey: allDockerQueries });
 
-      mayHaveMissed.current = false;
-    },
-    onDown: () => {
-      mayHaveMissed.current = true;
-    },
-    onClose: () => {
-      if (document.hidden) {
-        mayHaveMissed.current = true;
-      }
-    },
-    onItem: change => staleAfterDockerChange[change].forEach(invalidate),
+  const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyComposeOutput([]), {
+    fold: applyComposeEvents,
+    isEnd: event => event.kind === "end",
+    requiresEnd: true,
+    onOpen: readBatchesAgain,
+    onEnd: readDockerAgain,
   });
-
-  return { isReconnecting: isDown };
+  // ...
 }
 ```
 
@@ -195,7 +183,6 @@ A helper that one hook uses, and that needs what the hook has, is a closure of t
 
 ```tsx
 const { data, error, isPending } = useQuery(dockerQueries.projects());
-const { isReconnecting } = useDockerChanges();
 const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
 const view = appsView(data ?? [], search, selection);
 // ... {view.selected.length === 0 ? m.apps_list_no_selection() : m.apps_list_selected({ count: view.selected.length })}
@@ -237,7 +224,8 @@ loader: ({ context }) => {
 - A warmed read keeps a `staleTime` at least the warm one, so that the loader and the card's `useQuery` both take
   it: the client's default, 15 seconds (`createQueryClient`, #261), which no module restates, or `Infinity` in its
   options for a read that does not change. A page seen again within 15 seconds is not read again either; a mutation's
-  `meta.invalidates` and the Docker feed still make their reads stale at once. With 0, the card reads again what the loader just read, and the click that
+  `meta.invalidates` still makes its reads stale at once, and a poll reads again whatever the `staleTime`. With 0, the
+  card reads again what the loader just read, and the click that
   follows a hover reads it a third time (`defaultPreloadStaleTime: 0` runs the loader again). ADR 0002, rule 15, as
   #203 and #261 amended it.
 
@@ -313,7 +301,9 @@ loader: ({ context }) => {
 - **Local UI state** is in the component or hook that owns it. **A form's values** are in the form.
 - **No client store library** (jotai goes). A shared value that no server or URL holds is an instance created in
   `createPage`, like `Preferences`.
-- **Polling** only where no event exists: the store sync and the jobs.
+- **Polling** where no event exists, the store sync and the jobs, and for the Docker reads, every 10 seconds from the
+  server's warm cache, read again at once after Hangar's own commands (#265). A feed is for data that flows: stats,
+  logs, compose output, notifications.
 
 ## `createPage`, `Session`, `Preferences`
 
@@ -370,8 +360,7 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
 
 - A feed about server state writes the cache: it invalidates, or calls `setQueryData`. It never keeps a copy of its own.
 - The data no query holds (stats frames, log lines, compose output) stays in the hook's state.
-- On open, a feed invalidates everything under its prefix, to catch up on what it missed. Docker's does not at its
-  first opening, as the page has just read: only once it opens after it was lost or the tab hidden (#261).
+- On open, a feed invalidates everything under its prefix, to catch up on what it missed.
 - Terminals (WebSocket) are outside this model and keep their own hook.
 
 ## Errors, toasts and regions
@@ -415,8 +404,6 @@ export function DockerCard() {
   const look = widgetLook(dockerWidget);
   const overview = useQuery(dockerQueries.overview());
   const { data: projects } = useQuery(dockerQueries.projects());
-
-  useDockerChanges();
 
   return (
     <QueryRegion
