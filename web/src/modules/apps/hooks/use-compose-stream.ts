@@ -12,6 +12,7 @@ import {
   emptyComposeOutput,
   type ComposeOutputState,
 } from "#modules/apps/helpers/compose-output.ts";
+import { allDockerQueries } from "#modules/common/api/docker-queries.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { useEventStream } from "#modules/common/hooks/use-event-stream.ts";
 import { m } from "#paraglide/messages.js";
@@ -24,9 +25,10 @@ import { m } from "#paraglide/messages.js";
  */
 export function useComposeStream() {
   const queryClient = useQueryClient();
-  // A batch this page started is listed once its stream opens, for the page to show it again once the panel is closed,
-  // and its end once it ends.
+  // A batch this page started is listed once its stream opens, for the page to show it again once the panel is closed.
   const readBatchesAgain = () => void queryClient.invalidateQueries({ queryKey: composeQueries.batches().queryKey });
+  // Its end, and what it changed of the apps: the server reads the containers again before the stream ends.
+  const readDockerAgain = () => void queryClient.invalidateQueries({ queryKey: allDockerQueries });
 
   const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyComposeOutput([]), {
     // The lines come in bursts, as an image's layers are pulled, and the output keeps a bounded number of them.
@@ -34,7 +36,7 @@ export function useComposeStream() {
     isEnd: event => event.kind === "end",
     requiresEnd: true,
     onOpen: readBatchesAgain,
-    onEnd: readBatchesAgain,
+    onEnd: readDockerAgain,
   });
 
   const { status, failure } = stream;

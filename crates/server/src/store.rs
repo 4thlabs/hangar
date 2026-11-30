@@ -12,13 +12,13 @@ mod sync;
 
 use std::sync::Arc;
 
-use hangar_api::{DockerChange, ErrorCode, StoreSync};
+use hangar_api::{ErrorCode, StoreSync};
 use hangar_core::{Compose, Runtime, Store};
 use tokio::sync::{Mutex, watch};
 
 use crate::Settings;
 use crate::app_locks::AppLocks;
-use crate::docker::DockerChanges;
+use crate::docker::{DockerChange, DockerChanges};
 use crate::notifications::Notifier;
 use crate::swarm::SwarmState;
 pub(crate) use command_log::CommandLog;
@@ -52,7 +52,7 @@ pub(crate) struct StoreState {
 
 impl StoreState {
     /// The store of the server's settings, its commands, `git` and `docker compose`, run by `runtime`; what it installs
-    /// or uninstalls is told to the Docker pages through `docker_changes`, the end of a sync filed with `notifier`, and
+    /// or uninstalls is told to the stats feed through `docker_changes`, the end of a sync filed with `notifier`, and
     /// an install or an uninstall holds its app in `locks`.
     pub(crate) fn new(
         settings: &Settings,
@@ -105,7 +105,7 @@ impl StoreState {
         self.config_changes.subscribe()
     }
 
-    /// Tells the Docker pages that the installed apps may have changed: they read them again.
+    /// Tells the stats feed that the installed apps may have changed: it reads their containers again.
     pub(crate) fn installed_changed(&self) {
         self.docker_changes.send(DockerChange::Containers);
     }

@@ -15,7 +15,6 @@ import { clusterView } from "#modules/cluster/helpers/cluster-view.ts";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { nextSort, serializeSort } from "#modules/common/helpers/table-sort.ts";
-import { useDockerChanges } from "#modules/common/hooks/use-docker-changes.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { m } from "#paraglide/messages.js";
@@ -32,16 +31,14 @@ export const Route = createFileRoute("/_app/cluster/")({
 
 /**
  * `/cluster`: the swarm's nodes and stacks on a manager, what a node that cannot describe it knows otherwise, and the
- * forms that create or join one on a node in none. Read again every 10 seconds, as no event tells of a task, and when
- * the server says the daemon changed its nodes or services.
+ * forms that create or join one on a node in none. Read again every 10 seconds while the tab is visible, and after
+ * the page's own changes.
  */
 function ClusterPage() {
   const search = useSearch({ from: "/_app/cluster/" });
   const navigate = useNavigate({ from: "/cluster/" });
   const { data, error, isPending, refetch, isRefetching } = useQuery(clusterQueries.view());
   const [openStack, setOpenStack] = useState<string | null>(null);
-
-  useDockerChanges();
 
   const view = data ? clusterView(data, search, openStack) : null;
   const cluster = view?.cluster ?? null;

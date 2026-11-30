@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { sse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Credentials } from "#libs/api";
 import {
@@ -14,12 +13,8 @@ import {
 import { ana, coded, network, problem, unauthorized } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
-/** What `/apps` calls: no app, no compose run, and the Docker changes feed, quiet. */
-const appsPage = [
-  getDockerProjectsMockHandler([]),
-  getComposeBatchesMockHandler([]),
-  sse("*/api/docker/changes", () => {}),
-];
+/** What `/apps` calls: no app, and no compose run. */
+const appsPage = [getDockerProjectsMockHandler([]), getComposeBatchesMockHandler([])];
 
 /** What `/` calls: a dashboard with no widget. */
 const dashboard = [getWidgetsPlacementsMockHandler([])];
@@ -65,10 +60,7 @@ describe("the shell", () => {
   });
 
   it("lights the section of the page shown", async () => {
-    network.use(
-      getSwarmViewMockHandler({ state: "inactive" }),
-      sse("*/api/docker/changes", () => {}),
-    );
+    network.use(getSwarmViewMockHandler({ state: "inactive" }));
 
     renderAt("/cluster");
 

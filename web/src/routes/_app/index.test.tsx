@@ -6,7 +6,6 @@ import {
   getDockerProjectsQueryKey,
   getServicesGluetunQueryKey,
   getWidgetsPlacementsQueryKey,
-  type DockerChange,
   type DockerOverview,
   type FinnhubData,
   type FrigateData,
@@ -33,7 +32,7 @@ import {
   getStoreStatusMockHandler,
   getWidgetsPlacementsMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, feed, network } from "#mock/network.ts";
+import { coded, countCalls, network } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 const placements: WidgetPlacement[] = [
@@ -110,17 +109,12 @@ function minifluxDown(): never {
   });
 }
 
-/**
- * What the dashboard of `shown` calls: its widgets' data, Docker's host and its apps, none installed, and the Docker
- * changes feed, `changes`.
- */
+/** What the dashboard of `shown` calls: its widgets' data, and Docker's host and its apps, none installed. */
 function dashboard({
   shown = placements,
   isGluetunDown = () => false,
   apps = [],
 }: { shown?: WidgetPlacement[]; isGluetunDown?: () => boolean; apps?: ProjectSummary[] } = {}) {
-  const changes = feed<DockerChange>("/api/docker/changes");
-
   network.use(
     getWidgetsPlacementsMockHandler(shown),
     getServicesGluetunMockHandler(() => gluetunAnswer(isGluetunDown())),
@@ -128,10 +122,7 @@ function dashboard({
     getServicesMinifluxMockHandler(minifluxDown),
     getDockerOverviewMockHandler(overview),
     getDockerProjectsMockHandler(apps),
-    changes.handler,
   );
-
-  return { changes };
 }
 
 /** The card whose header says `title`, once loaded: its skeleton says the same. */
@@ -572,26 +563,25 @@ describe("/", () => {
     act(() => focusManager.setFocused(undefined));
   });
 
-  it("reads again only what each of the daemon's changes makes stale", async () => {
-    const calls = countCalls();
-    const { changes } = dashboard();
+  it("reads the Docker card's host and apps again every 10 seconds", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 
+    const calls = countCalls();
+
+    dashboard();
     renderAt("/");
     await card("Local");
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
+    expect([calls("GET /api/docker/overview"), calls("GET /api/docker/apps")]).toEqual([1, 1]);
 
-    act(() => changes.send("overview"));
-    await waitFor(() => expect(calls("GET /api/docker/overview")).toBe(2));
-    expect(calls("GET /api/docker/apps")).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
 
-    act(() => changes.send("containers"));
-    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
-    expect(calls("GET /api/docker/overview")).toBe(2);
+    await waitFor(() => expect([calls("GET /api/docker/overview"), calls("GET /api/docker/apps")]).toEqual([2, 2]));
   });
 
-  it("shows the Docker card again once the daemon's changes say its host changed, after it failed", async () => {
+  it("shows the Docker card again at the next poll, after it failed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     let isDaemonDown = true;
-    const changes = feed<DockerChange>("/api/docker/changes");
     const calls = countCalls();
 
     network.use(
@@ -605,16 +595,14 @@ describe("/", () => {
         return overview;
       }),
       getDockerProjectsMockHandler([]),
-      changes.handler,
     );
 
     renderAt("/");
 
     expect(await screen.findByText("Local is unavailable")).toBeDefined();
-    await waitFor(() => expect(changes.urls).toHaveLength(1));
 
     isDaemonDown = false;
-    act(() => changes.send("overview"));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
 
     expect(await screen.findByText("Docker 29.0.1")).toBeDefined();
     expect(calls("GET /api/docker/overview")).toBe(2);
@@ -628,7 +616,6 @@ describe("/", () => {
       // Never answered.
       getDockerOverviewMockHandler(() => new Promise<DockerOverview>(() => {})),
       getDockerProjectsMockHandler([]),
-      feed<DockerChange>("/api/docker/changes").handler,
     );
 
     renderAt("/");
@@ -695,10 +682,10 @@ describe("/", () => {
     expect(within(main).getByText("Docker 29.0.1")).toBeDefined();
   });
 
-  it("follows no change of the daemon without a Docker card", async () => {
+  it("reads no Docker route without a Docker card", async () => {
     const calls = countCalls();
 
-    const { changes } = dashboard({
+    dashboard({
       shown: placements.filter(placement => placement.type !== "docker-general-stats"),
     });
 
@@ -706,7 +693,6 @@ describe("/", () => {
 
     await card("Frigate");
 
-    expect(changes.urls).toEqual([]);
     expect(calls("GET /api/docker/overview")).toBe(0);
   });
 });

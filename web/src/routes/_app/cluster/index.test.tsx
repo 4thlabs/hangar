@@ -1,8 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
-  DockerChange,
   NodeChange,
   NodeLabelChanges,
   StackDeployEvent,
@@ -24,7 +23,7 @@ import {
   getSwarmTasksMockHandler,
   getSwarmViewMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, events, feed, network } from "#mock/network.ts";
+import { coded, countCalls, events, network } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 /** A ready, active node `id`, of `role`. */
@@ -88,13 +87,14 @@ const cluster: SwarmCluster = {
 
 const manager: SwarmView = { state: "manager", ...cluster };
 
-/** What `/cluster` calls: the swarm as `view`, and the Docker changes, a feed the test sends on. */
+/** What `/cluster` calls: the swarm as `view`. */
 function clusterPage(view: SwarmView = manager) {
-  const changes = feed<DockerChange>("/api/docker/changes");
+  network.use(getSwarmViewMockHandler(view));
+}
 
-  network.use(getSwarmViewMockHandler(view), changes.handler);
-
-  return { changes };
+/** The swarm's poll, its 10 seconds passed on timers the test fakes. */
+async function nextPoll() {
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
 }
 
 /** The names of the stacks the table lists, in its order. */
@@ -109,6 +109,7 @@ function stackRows(): string[] {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 describe("/cluster", () => {
@@ -289,9 +290,12 @@ describe("/cluster", () => {
     expect(saved).toEqual([{ set: { gpu: "nvidia" }, remove: [] }]);
   });
 
-  it("reads the join commands when asked, again each time the dialog opens, and never on a change of the swarm", async () => {
+  it("reads the join commands when asked, again each time the dialog opens, and never as the swarm is polled", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     const calls = countCalls();
-    const { changes } = clusterPage();
+
+    clusterPage();
 
     network.use(
       getSwarmJoinCommandsMockHandler({
@@ -310,7 +314,7 @@ describe("/cluster", () => {
 
     const reads = calls("GET /api/docker/swarm");
 
-    changes.send("swarm");
+    await nextPoll();
     await waitFor(() => expect(calls("GET /api/docker/swarm")).toBeGreaterThan(reads));
     expect(calls("GET /api/docker/swarm/join-commands")).toBe(1);
 
@@ -588,7 +592,8 @@ describe("/cluster", () => {
       ),
     };
 
-    const { changes } = clusterPage();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    clusterPage();
 
     network.use(
       getSwarmChangeLabelsMockHandler(async ({ request }) => {
@@ -602,9 +607,9 @@ describe("/cluster", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a label" }));
     fireEvent.change(screen.getAllByLabelText("Key").at(-1)!, { target: { value: "gpu" } });
 
-    // Another operator adds `zone` meanwhile: the swarm is read again under the open dialog.
+    // Another operator adds `zone` meanwhile: the swarm is polled under the open dialog.
     network.use(getSwarmViewMockHandler(relabelled));
-    changes.send("swarm");
+    await nextPoll();
     await screen.findByText("zone=attic");
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

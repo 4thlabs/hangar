@@ -23,7 +23,7 @@ export function useComposeCommand(apps: readonly string[]) {
   // forced recreate never carries over to the next Up.
   const [flags, setFlags] = useState<ReadonlySet<UpFlag>>(() => new Set());
 
-  // Read again as a batch starts or ends, whichever page started it, which the server says on its Docker changes.
+  // Polled, whichever page started a batch, and read again as one this page started opens and ends.
   const { data: batches } = useQuery(composeQueries.batches());
 
   const running = (batches ?? []).filter(batch => batch.report === null);

@@ -154,13 +154,16 @@ Do not retry these, all verified here:
   as a closure it would be a dependency of each effect, which `exhaustive-deps` asks to wrap in a `useCallback`.
 
   ```ts
-  export function useDockerChanges() {
+  export function useComposeStream() {
     const queryClient = useQueryClient();
-    const invalidate = (queryKey: QueryKey) => void queryClient.invalidateQueries({ queryKey });
+    const readBatchesAgain = () => void queryClient.invalidateQueries({ queryKey: composeQueries.batches().queryKey });
+    const readDockerAgain = () => void queryClient.invalidateQueries({ queryKey: allDockerQueries });
 
-    const { isDown } = useEventFeed<DockerChange>(getDockerChangesUrl(), {
-      onOpen: () => invalidate(allDockerQueries),
-      onItem: change => staleAfterDockerChange[change].forEach(invalidate),
+    const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyComposeOutput([]), {
+      fold: applyComposeEvents,
+      isEnd: event => event.kind === "end",
+      onOpen: readBatchesAgain,
+      onEnd: readDockerAgain,
     });
     // ...
   }

@@ -1,5 +1,5 @@
 //! Docker: the installed apps as the daemon runs them, compose projects of services and containers, their logs and
-//! their resource usage, the usage of the whole host, and what changed, for the page to read again.
+//! their resource usage, and the usage of the whole host.
 
 use std::collections::BTreeMap;
 
@@ -243,23 +243,9 @@ pub struct DockerOverview {
     pub volumes: VolumeCounts,
 }
 
-/// What the daemon changed, which a page that shows it reads again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum DockerChange {
-    /// The apps: their containers, or which of them are installed, and how `hangar.yml` files them, the compose
-    /// batches that run on them, as one starts or ends, and which have an update, as an image check ends or the images
-    /// change. The projects, each project's detail, and the batches.
-    Containers,
-    /// The usage of the whole host.
-    Overview,
-    /// The swarm: its nodes, its stacks and their tasks, as a node or a service changes, a stack is deployed or
-    /// removed, or a while has passed, as no event tells of a task.
-    Swarm,
-}
-
 quoll::group! {
-    /// The installed apps as the daemon runs them, read from the server's cache, which the daemon's events keep fresh.
+    /// The installed apps as the daemon runs them, read from the server's cache, which it keeps warm from its start and
+    /// which the daemon's events keep fresh.
     #[auth(crate::Session)]
     pub group Docker {
         /// Every installed app, by name, with no container yet or not: one never started is stopped.
@@ -280,9 +266,5 @@ quoll::group! {
 
         /// The usage of the whole host.
         GET "/docker/overview" => overview() -> DockerOverview;
-
-        /// What the daemon changed, once the server's cache holds it: a page reads again what it shows. What changed
-        /// before the stream opened is not in it, so a page reads everything again once it is open. It does not end.
-        GET "/docker/changes" => changes() -> Events<DockerChange>;
     }
 }

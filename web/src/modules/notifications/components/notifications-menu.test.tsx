@@ -60,7 +60,6 @@ function bell(list: () => RecentNotifications | Promise<RecentNotifications>) {
     stream.handler,
     getDockerProjectsMockHandler([]),
     getComposeBatchesMockHandler([]),
-    feed("/api/docker/changes").handler,
   );
 
   return { stream, seen };

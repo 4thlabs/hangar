@@ -14,8 +14,8 @@ use axum::routing::get;
 use cookie::Cookie;
 use futures::{Stream, StreamExt};
 use hangar_api::{
-    Api, ApiClient, Docker as _, DockerChange, ErrorCode, Job, JobQueue, Jobs as _,
-    NotificationEvent, NotificationMessage, Notifications as _, Session,
+    Api, ApiClient, Docker as _, ErrorCode, Job, JobQueue, Jobs as _, NotificationEvent,
+    NotificationMessage, Notifications as _, Session,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -236,7 +236,7 @@ async fn the_jobs_routes_take_a_session() {
 }
 
 #[tokio::test]
-async fn checks_the_images_as_its_jobs_start_and_tells_the_pages_which_apps_have_an_update()
+async fn checks_the_images_as_its_jobs_start_and_says_which_apps_have_an_update()
 -> quoll::Result<()> {
     let fixture = Fixture::new();
     let (server, app) = fixture.serve(&daemon().await).await;
@@ -252,7 +252,6 @@ async fn checks_the_images_as_its_jobs_start_and_tells_the_pages_which_apps_have
         "no app has an update before a check"
     );
 
-    let mut changes = api.docker().changes().await?;
     let mut notifications = api.notifications().events(None, None).await?;
 
     app.start_jobs();
@@ -264,11 +263,22 @@ async fn checks_the_images_as_its_jobs_start_and_tells_the_pages_which_apps_have
         (runs[0].job.clone(), runs[0].queue),
         (Job::ImageCheck, JobQueue::Default)
     );
+
+    let NotificationEvent::Opened { .. } = next("the epoch", &mut notifications).await? else {
+        panic!("the stream opens with the epoch");
+    };
+    let NotificationEvent::Filed { notification } =
+        next("the notification", &mut notifications).await?
+    else {
+        panic!("a notification is filed");
+    };
+
     assert_eq!(
-        next("the change", &mut changes).await?,
-        DockerChange::Containers
+        notification.message,
+        NotificationMessage::UpdatesAvailable { count: 1 }
     );
 
+    // Filed once the check kept what the registries served.
     let updates: Vec<(String, bool)> = api
         .docker()
         .projects()
@@ -287,20 +297,6 @@ async fn checks_the_images_as_its_jobs_start_and_tells_the_pages_which_apps_have
             .await?
             .summary
             .update_available
-    );
-
-    let NotificationEvent::Opened { .. } = next("the epoch", &mut notifications).await? else {
-        panic!("the stream opens with the epoch");
-    };
-    let NotificationEvent::Filed { notification } =
-        next("the notification", &mut notifications).await?
-    else {
-        panic!("a notification is filed");
-    };
-
-    assert_eq!(
-        notification.message,
-        NotificationMessage::UpdatesAvailable { count: 1 }
     );
     Ok(())
 }

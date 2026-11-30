@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,7 +21,7 @@ use cookie::Cookie;
 use futures::{Stream, StreamExt, stream};
 use hangar_api::Docker as _;
 use hangar_api::{
-    Api, ApiClient, ContainerHealth, DockerChange, ErrorCode, LogEvent, ProjectStatus, Session,
+    Api, ApiClient, ContainerHealth, ErrorCode, LogEvent, ProjectStatus, ProjectSummary, Session,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -50,8 +50,15 @@ fn beta_id() -> String {
 struct FakeDaemon {
     containers: Mutex<Vec<Value>>,
     events: Mutex<Option<mpsc::UnboundedReceiver<Value>>>,
+    /// The lists of the compose containers, which the server keeps: not the overview's, of every container.
     lists: AtomicUsize,
+    /// The reads of the daemon's info, which the overview is made of.
+    infos: AtomicUsize,
     listed: Notify,
+    /// Held by a test, the lists wait until it lets go.
+    gate: tokio::sync::Mutex<()>,
+    /// Set, the lists and the info answer a 500, as a daemon that went down.
+    is_down: AtomicBool,
 }
 
 impl FakeDaemon {
@@ -116,14 +123,37 @@ impl FakeDaemon {
         }
     }
 
+    /// Makes the lists and the info fail, or answer again.
+    fn set_down(&self, is_down: bool) {
+        self.is_down.store(is_down, Ordering::SeqCst);
+    }
+
+    /// The answer of a daemon that went down.
+    fn down() -> Response {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "message": "the daemon is down" })),
+        )
+            .into_response()
+    }
+
     fn lists(&self) -> usize {
         self.lists.load(Ordering::SeqCst)
     }
 
-    /// Once the daemon has listed its containers `count` times.
+    fn infos(&self) -> usize {
+        self.infos.load(Ordering::SeqCst)
+    }
+
+    /// Once the daemon has listed the compose containers `count` times.
     async fn listed(&self, count: usize) {
-        within("the lists", async {
-            while self.lists() < count {
+        self.answered(|daemon| daemon.lists() >= count).await;
+    }
+
+    /// Once `done` holds of the daemon, as it answers a list or its info.
+    async fn answered(&self, done: impl Fn(&Self) -> bool) {
+        within("the daemon's answers", async {
+            while !done(self) {
                 self.listed.notified().await;
             }
         })
@@ -134,7 +164,13 @@ impl FakeDaemon {
     async fn list(
         State(daemon): State<Arc<Self>>,
         Query(query): Query<HashMap<String, String>>,
-    ) -> Json<Vec<Value>> {
+    ) -> Response {
+        drop(daemon.gate.lock().await);
+
+        if daemon.is_down.load(Ordering::SeqCst) {
+            return Self::down();
+        }
+
         let filters: HashMap<String, Vec<String>> =
             serde_json::from_str(&query["filters"]).expect("the filters are JSON");
         let all = query["all"] == "true";
@@ -157,10 +193,13 @@ impl FakeDaemon {
             .collect();
 
         // Counted once answered, which is what a test that awaits a list waits for.
-        daemon.lists.fetch_add(1, Ordering::SeqCst);
+        if filters.contains_key("label") {
+            daemon.lists.fetch_add(1, Ordering::SeqCst);
+        }
+
         daemon.listed.notify_waiters();
 
-        Json(kept)
+        Json::<Vec<Value>>(kept).into_response()
     }
 
     async fn inspect(Path(_): Path<String>) -> Json<Value> {
@@ -205,7 +244,14 @@ impl FakeDaemon {
             .into_response()
     }
 
-    async fn info() -> Json<Value> {
+    async fn info(State(daemon): State<Arc<Self>>) -> Response {
+        if daemon.is_down.load(Ordering::SeqCst) {
+            return Self::down();
+        }
+
+        daemon.infos.fetch_add(1, Ordering::SeqCst);
+        daemon.listed.notify_waiters();
+
         Json(json!({
             "ServerVersion": "29.0.1",
             "Containers": 3,
@@ -213,6 +259,7 @@ impl FakeDaemon {
             "ContainersStopped": 1,
             "MemTotal": 16_000,
         }))
+        .into_response()
     }
 
     /// The image the containers run, and one no container uses.
@@ -372,6 +419,25 @@ async fn next<S: Stream + Unpin>(what: &str, stream: &mut S) -> S::Item {
         .unwrap_or_else(|| panic!("the stream ended before {what}"))
 }
 
+/// The apps, read again until `done` holds of them, within [`PATIENCE`].
+async fn projects_until(
+    api: &ApiClient,
+    done: impl Fn(&[ProjectSummary]) -> bool,
+) -> quoll::Result<Vec<ProjectSummary>> {
+    within("the apps", async {
+        loop {
+            let apps = api.docker().projects().await?;
+
+            if done(&apps) {
+                return Ok(apps);
+            }
+
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+}
+
 fn docker(docker_host: &str) -> Docker {
     Docker::with_host(docker_host).expect("a client")
 }
@@ -387,7 +453,6 @@ async fn the_docker_routes_take_a_session() {
         "/api/docker/apps/alpha",
         "/api/docker/stats",
         "/api/docker/overview",
-        "/api/docker/changes",
     ] {
         let response = reqwest::get(format!("{}{path}", server.url))
             .await
@@ -497,9 +562,6 @@ async fn reads_the_containers_once_then_again_when_an_event_says_they_changed() 
     // Followed once the containers are kept: its connection reloads them, as nothing was followed before it.
     app.start().await;
     daemon.listed(2).await;
-
-    let mut changes = api.docker().changes().await?;
-
     daemon.set_state(&alpha_id(), "exited");
 
     let kept = api.docker().projects().await?;
@@ -519,14 +581,7 @@ async fn reads_the_containers_once_then_again_when_an_event_says_they_changed() 
         }))
         .expect("the daemon follows");
 
-    assert_eq!(
-        next("the change", &mut changes).await?,
-        DockerChange::Containers
-    );
-    assert_eq!(
-        api.docker().projects().await?[0].status,
-        ProjectStatus::Stopped
-    );
+    projects_until(&api, |apps| apps[0].status == ProjectStatus::Stopped).await?;
     assert_eq!(daemon.lists(), 3);
     Ok(())
 }
@@ -717,12 +772,13 @@ async fn answers_404_for_the_log_of_a_container_of_an_app_not_installed() {
 }
 
 #[tokio::test]
-async fn tells_the_pages_that_an_app_was_installed() -> quoll::Result<()> {
+async fn lists_an_app_installed_at_once() -> quoll::Result<()> {
     let fixture = Fixture::new();
     let (_, docker_host, _events) = FakeDaemon::serve().await;
     let (server, _) = fixture.serve(docker(&docker_host)).await;
     let api = server.api();
-    let mut changes = api.docker().changes().await?;
+
+    assert_eq!(api.docker().projects().await?.len(), 1);
 
     let installed = reqwest::Client::new()
         .post(format!("{}/api/store/apps/beta/install", server.url))
@@ -733,10 +789,93 @@ async fn tells_the_pages_that_an_app_was_installed() -> quoll::Result<()> {
         .expect("the server answers");
 
     assert_eq!(installed.status(), StatusCode::OK);
-    assert_eq!(
-        next("the change", &mut changes).await?,
-        DockerChange::Containers
-    );
     assert_eq!(api.docker().projects().await?.len(), 2);
     Ok(())
+}
+
+/// A timer every second, until aborted: a paused clock moves on as the runtime idles, to its nearest timer, so a second
+/// at most while a test waits on the network, rather than to its timeout at once.
+fn advancing_clock() -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async {
+        let mut ticks = tokio::time::interval(Duration::from_secs(1));
+
+        loop {
+            ticks.tick().await;
+        }
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn loads_the_docker_values_at_the_start_with_no_reader() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (_server, app) = fixture.serve(docker(&docker_host)).await;
+    let clock = advancing_clock();
+
+    assert_eq!((daemon.lists(), daemon.infos()), (0, 0));
+
+    app.start().await;
+    // The containers, and the overview.
+    daemon
+        .answered(|daemon| daemon.lists() >= 1 && daemon.infos() >= 1)
+        .await;
+    clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn serves_the_apps_at_once_after_two_hours_with_no_event_nor_read() -> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock();
+
+    app.start().await;
+    daemon.listed(1).await;
+    tokio::time::sleep(Duration::from_secs(2 * 3600)).await;
+
+    // The daemon now holds every list: a read that waited on it would wait for good.
+    let gate = daemon.gate.lock().await;
+    let apps = tokio::time::timeout(Duration::from_secs(30), api.docker().projects())
+        .await
+        .expect("served at once")?;
+
+    assert_eq!(apps[0].name, "alpha");
+    drop(gate);
+    clock.abort();
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn serves_the_last_apps_of_a_daemon_down_until_fresh_and_stale_then_says_it_is_unavailable() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock();
+
+    app.start().await;
+    daemon.listed(1).await;
+    daemon.set_down(true);
+
+    let down = tokio::time::Instant::now();
+
+    // Read again by the server as it goes stale, and failing: the last value is served.
+    tokio::time::sleep(Duration::from_secs(60)).await;
+
+    assert!(api.docker().projects().await.is_ok(), "still served");
+
+    // Past the containers' fresh and stale, 3 minutes, and a retry.
+    tokio::time::sleep_until(down + Duration::from_secs(240)).await;
+
+    let refused = tokio::time::timeout(Duration::from_secs(30), api.docker().projects())
+        .await
+        .expect("answered at once")
+        .expect_err("unavailable");
+
+    assert_eq!(
+        ErrorCode::read(&refused),
+        Some(ErrorCode::DockerUnavailable)
+    );
+    clock.abort();
 }

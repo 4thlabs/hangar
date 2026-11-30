@@ -147,8 +147,8 @@ answers the one held as Stay, as does the editor going away while it asks. The d
 asked; a save that ends while it asks, leaving nothing unsaved, lets the navigation go. A session found expired, a 401
 of any other call, goes to `/login` through the router, which the editor asks about too, and once there `forgetUser`'s
 rule drops what the user read.
-Under the tree, the app's services as Docker runs them, from `GET /api/docker/apps/<app>` and read again on
-`/api/docker/changes`: each one unfolds into its containers, their state, CPU, memory and logs. An app with no
+Under the tree, the app's services as Docker runs them, from `GET /api/docker/apps/<app>`, read again every 10 seconds
+and at once after a save that changed a compose file: each one unfolds into its containers, their state, CPU, memory and logs. An app with no
 container says it is not started; one that is not installed, the 404 `docker.unknown_project`, says so; any other failure
 says why, with a Retry. Each service's line of `compose.yml` ends with its status and its count of containers running,
 their CPU and memory from `/api/docker/stats`, or `not created` for a service Docker has no container of; no mark while
@@ -211,15 +211,18 @@ app's page read the containers of the compose projects, and `GET /api/docker/ove
 requests that wait for it, served as it is for a minute, then served while it is read again; the overview, which lists
 every image, container and volume, for five minutes. A failed read is not kept, and a failed reread keeps the last
 value; after a failure, the daemon is not asked again before a wait, from 2 seconds doubled up to a minute, and a failed
-read is tried again once its wait has passed. The server follows the daemon's events from its start, and reads again
-what they make stale, whatever that wait, the events of a quarter of a second gathered, two seconds for the overview;
-when the events are followed again after the daemon went away, everything is read again, and when the daemon refuses
-them for good, each value is read again as it goes stale.
+read is tried again once its wait has passed. The server loads these values at its start, with no reader, and reads
+each again as a page would, every minute, every five minutes for the overview, and the swarm every minute: a page
+never waits on the daemon, at the start or after a quiet spell. It follows the daemon's events from its start too, and
+reads again what they make stale, whatever that wait, the events of a quarter of a second gathered, two seconds for
+the overview; when the events are followed again after the daemon went away, everything is read again, and when the
+daemon refuses them for good, its reads keep each value as fresh as its policy says.
 
-A reread that changes what the cache holds is pushed to the page on `GET /api/docker/changes`, as are an install, an
-uninstall, a saved `hangar.yml`, the end of a store sync, and the start and the end of a compose batch, which change the apps listed; the page reads again what it
-shows, and no longer reloads every 30 seconds. When that stream is lost, the page says so and connects again, after a
-wait from a second doubled up to 30 seconds, then reads everything again. The stats of the installed apps' containers, a frame a second, and the log of a
+The Docker pages read their routes again every 10 seconds while the tab is visible, and nothing while it is hidden: a
+change made outside Hangar shows within 10 seconds. Hangar's own commands read them again at once: the end of a
+compose batch, which the server's containers have settled before, an install, an uninstall, and a save of a compose
+file. A daemon down shows once the cache no longer serves its last value, as a failed read with its Retry, and the
+apps come back at the next read once it answers. The stats of the installed apps' containers, a frame a second, and the log of a
 container, its last 200 lines then followed, are streamed from the daemon, never kept; a log ends with an `end` event
 once its container stops, and an app Hangar did not install, or an id that is not one of a container of the app, is a 404. A daemon that does not answer is a 503, `docker.unavailable`. An app the last image check found an update for has
 the badge **Update**, and the filter **Update** keeps those apps or the others (see [Jobs](#jobs)). An app's page shows its
@@ -277,7 +280,7 @@ which the daemon's info names, an image built on the host has a registry digest 
 `build` tells it. The answers are kept in memory. An app has an update when one of its containers runs an image whose
 registry digests, or its id, as on containerd's store, are not the digest the registry serves. The server compares
 the image the container was created from, never its tag, as a pull moves the tag before the container is recreated.
-The Docker pages show it as `updateAvailable`, and are told on `GET /api/docker/changes` when it changes. The check
+The Docker pages show it as `updateAvailable`, from their next read. The check
 notifies `updatesAvailable` when apps have an update, in place of its notification of before.
 
 The update of the apps checks the images again, then runs `docker compose up -d --pull always` on each app the

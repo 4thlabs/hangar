@@ -980,26 +980,6 @@
         ],
         "type": "object"
       },
-      "DockerChange": {
-        "description": "What the daemon changed, which a page that shows it reads again.",
-        "oneOf": [
-          {
-            "const": "containers",
-            "description": "The apps: their containers, or which of them are installed, and how `hangar.yml` files them, the compose\nbatches that run on them, as one starts or ends, and which have an update, as an image check ends or the images\nchange. The projects, each project's detail, and the batches.",
-            "type": "string"
-          },
-          {
-            "const": "overview",
-            "description": "The usage of the whole host.",
-            "type": "string"
-          },
-          {
-            "const": "swarm",
-            "description": "The swarm: its nodes, its stacks and their tasks, as a node or a service changes, a stack is deployed or\nremoved, or a while has passed, as no event tells of a task.",
-            "type": "string"
-          }
-        ]
-      },
       "DockerOverview": {
         "description": "The usage of the whole host: every container, image and volume of the daemon, not only those of Hangar's apps.",
         "properties": {
@@ -7208,44 +7188,6 @@
         ]
       }
     },
-    "/api/docker/changes": {
-      "get": {
-        "operationId": "docker_changes",
-        "responses": {
-          "200": {
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                },
-                "x-item": {
-                  "$ref": "#/components/schemas/DockerChange"
-                }
-              }
-            },
-            "description": "Server-sent events, the data of each the JSON of an item, whose schema is `x-item`. A failure ends the stream with an event `problem`, whose data is a `Problem`."
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          }
-        ],
-        "summary": "What the daemon changed, once the server's cache holds it: a page reads again what it shows. What changed before the stream opened is not in it, so a page reads everything again once it is open. It does not end.",
-        "tags": [
-          "Docker"
-        ]
-      }
-    },
     "/api/docker/compose": {
       "get": {
         "operationId": "compose_batches",
@@ -9643,7 +9585,7 @@
       "name": "Env"
     },
     {
-      "description": "The installed apps as the daemon runs them, read from the server's cache, which the daemon's events keep fresh.",
+      "description": "The installed apps as the daemon runs them, read from the server's cache, which it keeps warm from its start and\nwhich the daemon's events keep fresh.",
       "name": "Docker"
     },
     {

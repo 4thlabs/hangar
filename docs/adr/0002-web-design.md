@@ -18,7 +18,10 @@
   page calls the modules' hooks, and a module's words show on another section's page when the route composes its
   component. By #261 on the maintainer's decision of 2026-11-30, [decisions 2](#decision-2-state-each-kind-in-one-place)
   and [3](#decision-3-one-model-for-quoll-events), and [rule 15](#rule-15-route-preloading): the Docker feed's first
-  opening reads nothing again, and the client's default `staleTime` is 15 seconds.
+  opening reads nothing again, and the client's default `staleTime` is 15 seconds. By #265 on the maintainer's decision
+  of 2026-11-30, [decisions 2](#decision-2-state-each-kind-in-one-place) and
+  [3](#decision-3-one-model-for-quoll-events), and [rule 15](#rule-15-route-preloading): the Docker reads are polled
+  every 10 seconds from the server's warm cache, and read again after Hangar's own commands; the Docker feed goes.
 - **Deciders:** Thomas
 - **Study:** read-only, on `origin/main` at `d4eeec5` (#176 merged since, at `e37fd06`), and the web changes of
   `4thlabs/issue-176` and `4thlabs/issue-178`. The rewrite of two modules was made in a scratch worktree. Its patch
@@ -244,14 +247,17 @@ or invalidate a key, open a stream, or write a word that is chosen by a code or 
   is the new state, `setQueryData` is used instead (env save, sync started).
 - **After a stream event**, a map from event to keys sits next to the queries (`staleAfterDockerChange`), and
   everything under the feed's prefix is invalidated when the feed opens again, to catch up. **Amended by #261 on the
-  maintainer's decision of 2026-11-30:** not at its first opening, which reads nothing again (decision 3).
+  maintainer's decision of 2026-11-30:** not at its first opening, which reads nothing again (decision 3). **Amended by
+  #265 on the maintainer's decision of 2026-11-30:** the Docker feed and its map go. A feed is for data that flows
+  (stats, logs, compose output, notifications), not for a value a route serves.
 - **URL state**: search params validated by the route's `validateSearch`, on the module's root functions
   (`validateAppsSearch`); the settings tab is the hash. It is read, never mirrored into state.
 - **Local UI state** lives in the component or hook that owns it.
 - **Preferences** stay as they are: cookies read once in `main.tsx`, jotai atoms for the theme. Rule 16 of the
   addendum replaces this: jotai goes, and the preferences become a `Preferences` instance.
 - **Polling** stays only where no event exists: the store sync and the jobs, each second. Both are candidates for an
-  event later.
+  event later. **Amended by #265 on the maintainer's decision of 2026-11-30:** the Docker reads are polled too, every
+  10 seconds while the tab is visible (decision 3).
 
 ## Decision 3: one model for quoll `Events`
 
@@ -289,6 +295,19 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   page's first read or the focus's read kept on a tab shown again, may miss a change that lands before the opening.
   The page then shows it at the next change, the next focus or mount after 15 seconds, or a reload. No version, no wait,
   and no tracking of the reads in flight. A dashboard that places the Docker card twice opens two feeds, which is accepted too.
+- **Docker's reads, amended by #265 on the maintainer's decision of 2026-11-30, replacing the feed:** the Waku model in
+  the SPA, the study `quoll-studies/hangar-cache-report.md`'s option A. #263 tried feeds that carry whole values; each
+  of its review rounds found a hole of the same family, as a value had two sources, a route and a feed, whose errors
+  the page had to reconcile. Now one source per value: a page reads its route, which serves a cache the server keeps
+  warm from its start (`keep_warm` in `crates/server/src/docker.rs`), and reads again every 10 seconds while the tab is
+  visible, `dockerPollMs` as the `refetchInterval` of `dockerQueries`, `composeQueries.batches` and
+  `clusterQueries.view`. TanStack stops a poll while the tab is hidden, and starts its interval again as the query
+  changes, so the next read comes 10 seconds after the last one ended. Hangar's own commands read again at once: the
+  end of a compose stream, an install, an uninstall, and a save that changed a compose file invalidate
+  `["api", "docker"]`. A change made outside Hangar shows within 10 seconds. A daemon down shows as any failed read,
+  the route's 503, once the cache no longer serves its last value, and the recovery at the next read. The route
+  `GET /api/docker/changes`, `useDockerChanges` and the "Reconnecting" notice go. The feeds stay for data that flows:
+  the stats, the logs, the compose output and the notifications.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
   feeds was not chosen either: it changes the contract for no gain at this size.
@@ -1004,7 +1023,7 @@ how an optimistic write, the server's answer and a feed event meet.
 | mark seen, mark every one read      | yes, and the answer carries nothing          | the notifications stream     | optimistic, in the cache                   |
 | run a job again                     | no: a run already waiting is reused          | polling                      | wait; read again whatever the outcome      |
 | cancel a run                        | no: `jobs.ended`                             | polling                      | wait; read again whatever the outcome      |
-| install, uninstall, compose up/down | no: long, with side effects, may fail midway | `/api/docker/changes`        | wait, with a pending face ("Installing…")  |
+| install, uninstall, compose up/down | no: long, with side effects, may fail midway | read again at its end (#265) | wait, with a pending face ("Installing…")  |
 | save env, config, a file, a new app | no: the server validates                     | none                         | never optimistic                           |
 | delete a file (no route yet)        | no: paths may be refused                     | none                         | wait, the row pending in place             |
 | theme, Up's options                 | local only, no server                        | none                         | not a mutation (`Preferences`, `useState`) |
@@ -1265,7 +1284,8 @@ the jobs) and `/store/new` (the template) have one:
 - **Amended by #261 on the maintainer's decision of 2026-11-30:** the client's default is 15 seconds,
   `staleTime: 15_000` in `createQueryClient`, and no module restates it. A loader's prefetch is not read again as its
   card mounts, and a page seen again within 15 seconds is not read again. A mutation's `meta.invalidates` and the
-  Docker feed still make their reads stale at once. A read that keeps another value says so in its options: the
+  Docker feed still make their reads stale at once. **Amended by #265:** the Docker feed is gone; a poll's
+  `refetchInterval` reads again whatever the `staleTime`. A read that keeps another value says so in its options: the
   template's `Infinity`, the session's `freshness`, and the 0 of `freshFile` and of the join commands.
 
 ### Rule 16: client global state
