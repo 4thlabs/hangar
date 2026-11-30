@@ -281,11 +281,13 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   comes then, and the list holds each once.
 - **Docker's feed, amended by #261 on the maintainer's decision of 2026-11-30:** a page reads its data, then follows
   `/api/docker/changes` for the updates. The feed's first opening reads nothing again: the page has just read, and each
-  Docker read was made twice on every load. Only a later opening, once the feed was lost or the tab shown again, makes
-  every Docker read stale, as what changed meanwhile is not in the feed. `useDockerChanges` keeps whether the feed
-  opened once in a ref, for as long as its component is mounted. A change between the page's read and the first
-  opening is missed, and accepted: the page reads it when it mounts again. No version, no wait, and no tracking of the
-  reads in flight. A dashboard that places the Docker card twice opens two feeds, which is accepted too.
+  Docker read was made twice on every load. Only an opening after the feed was lost, its first connection included,
+  or after the tab was hidden, makes every Docker read stale, as what changed meanwhile is not in the feed.
+  `useDockerChanges` keeps whether a change may have been missed in a ref, set as the feed is lost or closed for a
+  hidden tab, and cleared as it opens. That invalidation keeps a read already running (`cancelRefetch: false`), as the
+  focus's when the tab is shown, rather than make it again. A change between the page's read and the first opening is
+  missed, and accepted: the page reads it when it mounts again, after a second. No version, no wait, and no tracking of
+  the reads in flight. A dashboard that places the Docker card twice opens two feeds, which is accepted too.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
   feeds was not chosen either: it changes the contract for no gain at this size.

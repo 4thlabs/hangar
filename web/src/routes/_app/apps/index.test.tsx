@@ -162,7 +162,8 @@ async function source(url: string): Promise<FakeEventSource> {
 /** Says the tab is hidden, or shown, as the browser does. */
 function setHidden(isHidden: boolean) {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => isHidden });
-  document.dispatchEvent(new Event("visibilitychange"));
+  // It bubbles, as the browser's does, up to the window, where TanStack Query's focus manager listens.
+  document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
 }
 
 /** A task later: what a promise the page did not await, as a read, has started by then. */
@@ -367,6 +368,82 @@ describe("/apps", () => {
     await waitFor(() => expect(changes.urls).toHaveLength(2));
     // Read again by the feed's opening alone: a read of less than a second is not read again as the tab is shown.
     await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
+    expect(calls("GET /api/docker/compose")).toBe(2);
+  });
+
+  it("reads Docker again once its changes open after their first connection failed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // A first connection that fails, as a 502 while Hangar restarts: the fake `EventSource`, which the test fails.
+    stubEventSource();
+    appsPages();
+
+    const calls = countCalls();
+
+    renderAt("/apps");
+    await screen.findByText("jellyfin");
+
+    const failed = await source("/api/docker/changes");
+
+    act(() => failed.fail());
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+    const back = await source("/api/docker/changes");
+
+    expect(back).not.toBe(failed);
+
+    act(() => back.open());
+
+    // What changed while it was down is not in it.
+    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
+    await waitFor(() => expect(calls("GET /api/docker/compose")).toBe(2));
+  });
+
+  it("reads Docker once as the tab is shown again past a second, its changes' opening keeping the focus's read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    // The fake `EventSource`, which the test opens while the focus's reads run.
+    stubEventSource();
+    appsPages();
+
+    const calls = countCalls();
+
+    renderAt("/apps");
+    await screen.findByText("jellyfin");
+
+    const first = await source("/api/docker/changes");
+
+    act(() => first.open());
+
+    // The reads of the tab shown again wait until the changes have opened again.
+    let answer = () => {};
+    const answered = new Promise<void>(resolve => (answer = resolve));
+
+    network.use(
+      getDockerProjectsMockHandler(async () => {
+        await answered;
+
+        return projects;
+      }),
+      getComposeBatchesMockHandler(async () => {
+        await answered;
+
+        return [];
+      }),
+    );
+
+    act(() => setHidden(true));
+    vi.setSystemTime(Date.now() + 1_000);
+    act(() => setHidden(false));
+    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
+
+    const back = await source("/api/docker/changes");
+
+    expect(back).not.toBe(first);
+
+    act(() => back.open());
+    answer();
+    await nextTask();
+
+    expect(calls("GET /api/docker/apps")).toBe(2);
     expect(calls("GET /api/docker/compose")).toBe(2);
   });
 
