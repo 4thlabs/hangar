@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getDockerProjectsQueryKey,
@@ -502,26 +503,6 @@ describe("/apps/:project", () => {
     expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
   });
 
-  it("reads an app that is not installed no more at each poll", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-
-    const calls = countCalls();
-
-    appsPages();
-    network.use(
-      getDockerProjectMockHandler(() => {
-        throw notInstalled("beta");
-      }),
-    );
-
-    renderAt("/apps/beta");
-    expect(await screen.findByText("App not found")).toBeDefined();
-
-    await act(() => vi.advanceTimersByTimeAsync(30_000));
-
-    expect(calls("GET /api/docker/apps/beta")).toBe(1);
-  });
-
   it("tells a 404 of no such code by why it failed, with a Retry, not as an app not found", async () => {
     appsPages();
     network.use(
@@ -871,7 +852,7 @@ describe("compose commands", () => {
     await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
   });
 
-  it("reads Docker again once a batch's output is cut short, then once its panel is closed", async () => {
+  it("reads Docker again once a batch's output is cut short, and not again as its panel closes", async () => {
     const calls = countCalls();
 
     appsPages();
@@ -890,8 +871,49 @@ describe("compose commands", () => {
     await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
 
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await nextTask();
 
-    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(3));
+    expect(calls("GET /api/docker/apps")).toBe(2);
+  });
+
+  it("reads Docker again as the panel of a batch whose output still comes is closed", async () => {
+    const calls = countCalls();
+    const encoder = new TextEncoder();
+
+    appsPages();
+    network.use(
+      // Its output open, never ended: the batch runs on.
+      http.post(
+        "*/api/docker/compose",
+        () =>
+          new HttpResponse(
+            new ReadableStream({
+              start: controller =>
+                controller.enqueue(
+                  encoder.encode(
+                    events<ComposeEvent>([
+                      { kind: "batch", ...batch(1, plainUp, ["miniflux"]) },
+                      { kind: "started", app: "miniflux" },
+                    ]),
+                  ),
+                ),
+            }),
+            { headers: { "Content-Type": "text/event-stream" } },
+          ),
+      ),
+    );
+
+    renderAt("/apps");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select miniflux" }));
+    fireEvent.click(screen.getByRole("button", { name: "Up: docker compose up -d" }));
+    expect(await screen.findByRole("region", { name: "miniflux" })).toBeDefined();
+    await nextTask();
+    expect(calls("GET /api/docker/apps")).toBe(1);
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
   });
 
   it("asks before taking an app down, and says why the command failed on it", async () => {

@@ -9,7 +9,7 @@ use std::time::Duration;
 use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use hangar_core::{DockerError, SwarmError};
-use tokio::time::Instant;
+use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::failure::Failure;
 
@@ -180,32 +180,60 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
         }
     }
 
+    /// Keeps the value warm with no reader, from now until the server stops, as the Waku version's `keepWarm` did: every
+    /// `period`, the first at once, it is loaded when there is none, and reloaded behind its readers when it would go
+    /// stale before the next tick. A value so never gets older than its `fresh` and the time a load takes, and a page
+    /// never waits on the daemon for it, at the start or after a quiet spell. No load starts while one runs, nor while
+    /// the wait after a failure does, after which the value is tried again on its own.
+    pub(crate) fn keep_warm(self: &Arc<Self>, period: Duration) {
+        let this = Arc::clone(self);
+        let due_at = self.policy.fresh.saturating_sub(period);
+
+        tokio::spawn(async move {
+            let mut ticks = tokio::time::interval(period);
+
+            ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+            loop {
+                ticks.tick().await;
+                this.load_if_older_than(due_at);
+            }
+        });
+    }
+
+    /// Loads the value when there is none, or it is `age` old at least, unless a load runs or the wait after a failure
+    /// does.
+    fn load_if_older_than(self: &Arc<Self>, age: Duration) {
+        let mut state = self.lock();
+        let is_waiting = state
+            .failure
+            .as_ref()
+            .is_some_and(|failure| Instant::now() < failure.retry_at);
+        let is_due = state
+            .value
+            .as_ref()
+            .is_none_or(|(_, loaded_at)| loaded_at.elapsed() >= age);
+
+        if state.loading.is_none() && !is_waiting && is_due {
+            self.start(&mut state);
+        }
+    }
+
     /// Reloads the value as [`refresh`](Self::refresh) does, and resolves once a load that started after the call has
     /// ended, for a caller that changed what the daemon runs and is about to tell a page, which reads it again.
-    /// Readers keep the current value meanwhile; a value never asked for is left alone, and resolves at once, as its
-    /// first read loads it. So does one whose last load failed while its wait runs: the daemon is not asked again
-    /// before, and a caller that reloads once per app would otherwise wait out a failure for each.
-    ///
-    /// # Errors
-    ///
-    /// The error of the load awaited, or of the last load while its wait runs: what the cache serves meanwhile, the last
-    /// value while it may be served, was read before the call.
-    pub(crate) async fn reload(self: &Arc<Self>) -> Result<(), Arc<LoadError>> {
+    /// Readers keep the current value meanwhile; a value never asked for is left alone, and resolves at once. So does
+    /// one whose last load failed while its wait runs: the daemon is not asked again before, and a caller that reloads
+    /// once per app would otherwise wait out a failure for each.
+    pub(crate) async fn reload(self: &Arc<Self>) {
         let (running, is_queued) = {
             let mut state = self.lock();
-            let waiting = state
+            let is_waiting = state
                 .failure
                 .as_ref()
-                .filter(|failure| Instant::now() < failure.retry_at)
-                .map(|failure| Arc::clone(&failure.error));
-
-            if state.loading.is_none()
-                && let Some(error) = waiting
-            {
-                return Err(error);
-            }
+                .is_some_and(|failure| Instant::now() < failure.retry_at);
 
             match &state.loading {
+                None if is_waiting => return,
                 Some(loading) => {
                     let running = loading.clone();
 
@@ -216,28 +244,22 @@ impl<T: PartialEq + Send + Sync + 'static> Cached<T> {
                 None if state.value.is_some() || state.failure.is_some() => {
                     (self.loading(&mut state), false)
                 }
-                None => return Ok(()),
+                None => return,
             }
         };
 
         // The load running may have read the daemon before the change: the one queued after it, which it starts as
         // it ends, did not.
-        let ran = running.await;
+        let _ = running.await;
 
         if !is_queued {
-            return ran.map(drop);
+            return;
         }
 
         let queued = self.lock().loading.clone();
 
-        match queued {
-            Some(queued) => queued.await.map(drop),
-            // Ended already: its outcome is the state's.
-            None => self
-                .lock()
-                .failure
-                .as_ref()
-                .map_or(Ok(()), |failure| Err(Arc::clone(&failure.error))),
+        if let Some(queued) = queued {
+            let _ = queued.await;
         }
     }
 
@@ -448,16 +470,28 @@ mod tests {
         changes: AtomicUsize,
         answers: Mutex<VecDeque<Answer>>,
         gate: Semaphore,
+        /// How long a load takes once through the gate.
+        delay: Duration,
     }
 
     impl Source {
         /// The source of `answers`, its gate open for `permits` loads; once they run out, a load fails.
         fn new(answers: impl IntoIterator<Item = Answer>, permits: usize) -> Arc<Self> {
+            Self::slow(answers, permits, Duration::ZERO)
+        }
+
+        /// The source of `answers`, as [`new`](Self::new) makes it, each load taking `delay`.
+        fn slow(
+            answers: impl IntoIterator<Item = Answer>,
+            permits: usize,
+            delay: Duration,
+        ) -> Arc<Self> {
             Arc::new(Self {
                 loads: AtomicUsize::new(0),
                 changes: AtomicUsize::new(0),
                 answers: Mutex::new(answers.into_iter().collect()),
                 gate: Semaphore::new(permits),
+                delay,
             })
         }
 
@@ -483,6 +517,7 @@ mod tests {
                             .await
                             .expect("the gate stays")
                             .forget();
+                        tokio::time::sleep(source.delay).await;
 
                         let answer = source
                             .answers
@@ -766,6 +801,92 @@ mod tests {
         assert!(!written.contains("the last one is kept"), "{written}");
     }
 
+    /// The age of the value `cached` holds, if any.
+    fn age(cached: &Cached<u32>) -> Option<Duration> {
+        cached
+            .lock()
+            .value
+            .as_ref()
+            .map(|(_, loaded_at)| loaded_at.elapsed())
+    }
+
+    /// The oldest the value of `cached` was, sampled every 100 ms of a paused clock for `duration`.
+    async fn oldest_for(cached: &Cached<u32>, duration: Duration) -> Duration {
+        let end = Instant::now() + duration;
+        let mut oldest = Duration::ZERO;
+
+        while Instant::now() < end {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            oldest = oldest.max(age(cached).unwrap_or_default());
+        }
+
+        oldest
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_a_value_warm_never_older_than_fresh_and_a_load_at_a_period_of_fresh() {
+        let source = Source::slow((0..10).map(Answer::Gives), OPEN, Duration::from_secs(1));
+        let cached = source.cached();
+
+        cached.keep_warm(Duration::from_secs(10));
+
+        // Loaded at the start with no reader, then again at each tick, as it would go stale before the next.
+        let oldest = oldest_for(&cached, Duration::from_millis(60_500)).await;
+
+        assert_eq!(source.loads(), 7, "at 0, 10, ... 60 s");
+        assert!(oldest <= Duration::from_secs(11), "{oldest:?}");
+        assert_eq!(
+            value(&cached).await,
+            5,
+            "served at once, while the tick of 60 s loads the next"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reloads_a_value_kept_warm_only_once_it_would_go_stale_before_the_next_tick() {
+        let source = Source::slow((0..10).map(Answer::Gives), OPEN, Duration::from_secs(1));
+        let cached = source.cached();
+
+        cached.keep_warm(Duration::from_secs(4));
+
+        // Its fresh is 10 s: at 4 s, 3 s old, it is left; at 8 s, 7 s old, it would be stale by 12 s.
+        let oldest = oldest_for(&cached, Duration::from_millis(16_500)).await;
+
+        assert_eq!(source.loads(), 3, "at 0, 8 and 16 s");
+        assert!(oldest <= Duration::from_secs(10), "{oldest:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reloads_at_each_tick_a_value_kept_warm_less_often_than_its_fresh() {
+        let source = Source::slow((0..10).map(Answer::Gives), OPEN, Duration::from_secs(1));
+        let cached = source.cached();
+
+        // The swarm's way: fresh for 10 s, kept warm every minute.
+        cached.keep_warm(Duration::from_secs(60));
+        oldest_for(&cached, Duration::from_millis(120_500)).await;
+
+        assert_eq!(source.loads(), 3, "at 0, 60 and 120 s");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_warm_without_asking_a_failing_daemon_during_its_wait() {
+        let source = Source::new([Answer::Fails, Answer::Gives(1)], OPEN);
+        let cached = source.cached();
+
+        cached.keep_warm(Duration::from_secs(1));
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+
+        assert_eq!(
+            source.loads(),
+            1,
+            "the tick at 1 s waits for the 2 s after the failure"
+        );
+
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        assert_eq!((source.loads(), value(&cached).await), (2, 1));
+    }
+
     /// What a test's subscriber writes.
     #[derive(Clone, Default)]
     struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -812,7 +933,7 @@ mod tests {
         assert_eq!(value(&cached).await, 2);
 
         source.gate.add_permits(1);
-        reload.await.expect("read again");
+        reload.await;
 
         assert_eq!(value(&cached).await, 3);
     }
@@ -822,12 +943,12 @@ mod tests {
         let source = Source::new([Answer::Gives(1), Answer::Gives(2)], OPEN);
         let cached = source.cached();
 
-        cached.reload().await.expect("its first read will load it");
+        cached.reload().await;
 
         assert_eq!(source.loads(), 0, "a value never asked for is left alone");
         assert_eq!(value(&cached).await, 1);
 
-        cached.reload().await.expect("read again");
+        cached.reload().await;
 
         assert_eq!((source.loads(), value(&cached).await), (2, 2));
     }
@@ -839,12 +960,9 @@ mod tests {
 
         assert_eq!(value(&cached).await, 1);
 
-        assert!(cached.reload().await.is_err(), "its read again failed");
-        assert!(
-            cached.reload().await.is_err(),
-            "not read again: the first's wait runs"
-        );
-        assert_eq!(value(&cached).await, 1, "the last value is still served");
+        cached.reload().await;
+        cached.reload().await;
+
         assert_eq!(source.loads(), 2, "the second waits for the first's wait");
 
         tokio::time::advance(Duration::from_secs(2)).await;
