@@ -49,7 +49,7 @@ describe("createQueryClient", () => {
     expect(client.getQueryData(config)).toBe("read");
   });
 
-  it("takes a read of less than a second as it is for a new observer, and reads an older one again", async () => {
+  it("takes a read of less than 15 seconds as it is for a new observer, and reads an older one again", async () => {
     vi.useFakeTimers();
 
     const client = createQueryClient();
@@ -70,7 +70,7 @@ describe("createQueryClient", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(client.getQueryData(config)).toBe("read");
 
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(14_999);
     observe();
     await vi.advanceTimersByTimeAsync(0);
     expect(reads).toBe(1);

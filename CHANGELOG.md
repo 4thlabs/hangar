@@ -11,8 +11,9 @@ All notable changes to Hangar are written in this file. The format follows
   no longer returns `images.size`. The server no longer asks the daemon's disk usage, which walked every volume and
   could wake the host's disks. It counts the images, containers and volumes from their lists instead (#256).
 - The pages read Docker once per load rather than twice. The Docker changes feed no longer reads every Docker read
-  again when it first opens, only when it opens again, once lost or once the tab is shown again. A read of less than a
-  second is taken as it is by the page that shows it, rather than read again (#261).
+  again when it first opens, only when it opens again, once lost or once the tab is shown again. A read of less than 15
+  seconds is taken as it is by the page that shows it, rather than read again: a page seen again within 15 seconds
+  reads nothing again, while a change saved or reported by the Docker feed is still read at once (#261).
 
 ### Removed
 

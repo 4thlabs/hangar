@@ -355,7 +355,7 @@ describe("/apps", () => {
   });
 
   it("reads Docker again once the tab is shown again, as its changes were closed meanwhile", async () => {
-    // The clock pinned: the reads stay less than a second old, so that the tab shown again reads none of them itself.
+    // The clock pinned: the reads stay less than 15 seconds old, so that the tab shown again reads none of them itself.
     vi.useFakeTimers({ toFake: ["Date"] });
 
     const calls = countCalls();
@@ -369,7 +369,7 @@ describe("/apps", () => {
     act(() => setHidden(false));
 
     await waitFor(() => expect(changes.urls).toHaveLength(2));
-    // Read again by the feed's opening alone: a read of less than a second is not read again as the tab is shown.
+    // Read again by the feed's opening alone: a read of less than 15 seconds is not read again as the tab is shown.
     await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
     expect(calls("GET /api/docker/compose")).toBe(2);
   });
@@ -401,7 +401,7 @@ describe("/apps", () => {
     await waitFor(() => expect(calls("GET /api/docker/compose")).toBe(2));
   });
 
-  it("reads Docker once as the tab is shown again past a second, its changes' opening keeping the focus's read", async () => {
+  it("reads Docker once as the tab is shown again past 15 seconds, its changes' opening keeping the focus's read", async () => {
     vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
     // The fake `EventSource`, which the test opens while the focus's reads run.
     stubEventSource();
@@ -434,7 +434,7 @@ describe("/apps", () => {
     );
 
     act(() => setHidden(true));
-    vi.setSystemTime(Date.now() + 1_000);
+    vi.setSystemTime(Date.now() + 15_000);
     act(() => setHidden(false));
     await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
 

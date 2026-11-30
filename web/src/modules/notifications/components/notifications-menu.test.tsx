@@ -240,8 +240,8 @@ describe("the notifications' bell", () => {
 
     renderAt("/apps");
     await waitFor(() => expect(stream.urls).toEqual(["/api/notifications/events?since=2&epoch=first"]));
-    // Past the client's `staleTime`: a read of less than a second is not read again as the tab gets the focus.
-    vi.setSystemTime(Date.now() + 1_000);
+    // Past the client's `staleTime`: a read of less than 15 seconds is not read again as the tab gets the focus.
+    vi.setSystemTime(Date.now() + 15_000);
 
     // The tab comes back: the list is read again, and its answer, read before what the stream brings, comes after.
     act(() => {

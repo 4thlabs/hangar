@@ -184,8 +184,8 @@ describe("the search palette", () => {
     await nextTask();
     expect(reads("GET /api/store/apps")).toBe(1);
 
-    // Past the client's `staleTime`: a read of less than a second is taken as it is.
-    vi.setSystemTime(Date.now() + 1_000);
+    // Past the client's `staleTime`: a read of less than 15 seconds is taken as it is.
+    vi.setSystemTime(Date.now() + 15_000);
     press("k", { ctrlKey: true });
     expect(await within(await screen.findByRole("dialog")).findByText("Vaultwarden")).toBeDefined();
     await waitFor(() => expect(reads("GET /api/store/apps")).toBe(2));
@@ -213,8 +213,8 @@ describe("the search palette", () => {
       }),
     );
 
-    // Past the client's `staleTime`: a read of less than a second is taken as it is.
-    vi.setSystemTime(Date.now() + 1_000);
+    // Past the client's `staleTime`: a read of less than 15 seconds is taken as it is.
+    vi.setSystemTime(Date.now() + 15_000);
     press("k", { ctrlKey: true });
 
     const palette = await screen.findByRole("dialog");
@@ -275,8 +275,8 @@ describe("the search palette", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     failing = true;
-    // Past the client's `staleTime`: a read of less than a second is taken as it is.
-    vi.setSystemTime(Date.now() + 1_000);
+    // Past the client's `staleTime`: a read of less than 15 seconds is taken as it is.
+    vi.setSystemTime(Date.now() + 15_000);
     press("k", { ctrlKey: true });
 
     const palette = await screen.findByRole("dialog");
@@ -296,8 +296,8 @@ describe("the search palette", () => {
       answer = resolve;
     });
 
-    // Past the client's `staleTime`: a read of less than a second is taken as it is.
-    vi.setSystemTime(Date.now() + 1_000);
+    // Past the client's `staleTime`: a read of less than 15 seconds is taken as it is.
+    vi.setSystemTime(Date.now() + 15_000);
     press("k", { ctrlKey: true });
 
     const reopened = await screen.findByRole("dialog");

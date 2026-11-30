@@ -13,7 +13,7 @@ import { m } from "#paraglide/messages.js";
 /** `/settings`, its tab in the hash. */
 export const Route = createFileRoute("/_app/settings/")({
   // Warmed, not waited for: each card shows its own skeleton and failure. The client's default `staleTime` keeps a
-  // warmed read fresh for a second, so that the card that mounts reads nothing again. The edited files are not
+  // warmed read fresh for 15 seconds, so that the card that mounts reads nothing again. The edited files are not
   // warmed: each is read as its tab opens, and shown from that read alone.
   loader: ({ context }) => {
     void context.queryClient.prefetchQuery(settingsQueries.storeStatus());

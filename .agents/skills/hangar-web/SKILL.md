@@ -113,7 +113,7 @@ export const staleAfterDockerChange: Readonly<Record<DockerChange, readonly Quer
 
 // settings/api/settings-queries.ts
 export const settingsQueries = {
-  // warmed by the route's loader: the client's default staleTime, a second, keeps it for the card (see the loaders below)
+  // warmed by the route's loader: the client's default staleTime, 15 s, keeps it for the card (see the loaders below)
   jobs: () => getJobsListQueryOptions({ query: { refetchInterval: query => jobsPollDelay(query.state.data ?? []) } }),
 };
 export const settingsMutations = {
@@ -235,8 +235,9 @@ loader: ({ context }) => {
 - Not `ensureQueryData`: its failure would be the route's, the whole page down where a card or an alert says why,
   and the navigation would wait for the retries of a server that answers 502.
 - A warmed read keeps a `staleTime` at least the warm one, so that the loader and the card's `useQuery` both take
-  it: the client's default, a second (`createQueryClient`, #261), which no module restates, or `Infinity` in its
-  options for a read that does not change. With 0, the card reads again what the loader just read, and the click that
+  it: the client's default, 15 seconds (`createQueryClient`, #261), which no module restates, or `Infinity` in its
+  options for a read that does not change. A page seen again within 15 seconds is not read again either; a mutation's
+  `meta.invalidates` and the Docker feed still make their reads stale at once. With 0, the card reads again what the loader just read, and the click that
   follows a hover reads it a third time (`defaultPreloadStaleTime: 0` runs the loader again). ADR 0002, rule 15, as
   #203 and #261 amended it.
 
