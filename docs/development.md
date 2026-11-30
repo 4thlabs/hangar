@@ -396,7 +396,7 @@ The navbar's palette opens on Ctrl+K, ⌘K on Apple devices, or from its button,
 /api/store/apps`, which the store reads from its folder alone, so that the palette lists them with Docker down; each
 has its `url`, `https://<container>.<DOMAIN>`, when its main service sets `traefik.enable=true`. The palette sorts them
 by name, whatever its case. Its preload reads them, unless they are cached, and it reads them again each time it opens
-on them. Its read is the store page's, of no filter, so that what that page read shows at once, and an install or an
+on them, unless its last read is less than a second old. Its read is the store page's, of no filter, so that what that page read shows at once, and an install or an
 uninstall reads them again.
 Enter goes to an app's page in Hangar, and Ctrl+Enter, ⌘↵ on Apple devices, to its editor; Ctrl+Shift+Enter, ⌘⇧↵,
 opens an app the reverse proxy serves in a new tab, and does what Enter does on any other. The pages, the navbar's, each

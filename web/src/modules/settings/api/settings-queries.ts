@@ -37,12 +37,6 @@ const editedFile = {
   refetchOnWindowFocus: false,
 } as const;
 
-/**
- * How long a read the route's loader warmed is taken as it is, in milliseconds: the card that mounts after it reads
- * nothing again, and neither does the click that follows a hover, which runs the loader again (ADR 0002, rule 15).
- */
-const warmedFor = 1_000;
-
 /** The reads of the settings' cards. */
 export const settingsQueries = {
   /** `.env.global`, edited. */
@@ -53,7 +47,6 @@ export const settingsQueries = {
   storeStatus: () =>
     getStoreStatusQueryOptions({
       query: {
-        staleTime: warmedFor,
         refetchInterval: query => (query.state.data?.sync?.state === "running" ? syncPollMs : false),
       },
     }),
@@ -63,10 +56,10 @@ export const settingsQueries = {
    */
   jobs: () =>
     getJobsListQueryOptions({
-      query: { staleTime: warmedFor, refetchInterval: query => jobsPollDelay(query.state.data ?? []) },
+      query: { refetchInterval: query => jobsPollDelay(query.state.data ?? []) },
     }),
   /** The image Hangar's update of itself pulls, or why it cannot update itself where it runs. Warmed. */
-  selfUpdate: () => getSelfUpdateStatusQueryOptions({ query: { staleTime: warmedFor } }),
+  selfUpdate: () => getSelfUpdateStatusQueryOptions(),
 };
 
 /** What a sync that ended may have changed: the apps it linked, the hangar.yml it brought, the .env.global it seeded. */

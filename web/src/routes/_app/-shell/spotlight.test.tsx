@@ -91,6 +91,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("the search palette", () => {
@@ -164,6 +165,8 @@ describe("the search palette", () => {
   });
 
   it("reads the apps again at each opening, and not once it is closed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+
     const reads = countCalls();
 
     installedApps();
@@ -181,12 +184,16 @@ describe("the search palette", () => {
     await nextTask();
     expect(reads("GET /api/store/apps")).toBe(1);
 
+    // Past the client's `staleTime`: a read of less than a second is taken as it is.
+    vi.setSystemTime(Date.now() + 1_000);
     press("k", { ctrlKey: true });
     expect(await within(await screen.findByRole("dialog")).findByText("Vaultwarden")).toBeDefined();
     await waitFor(() => expect(reads("GET /api/store/apps")).toBe(2));
   });
 
   it("shows at once the apps the store page read, and reads them again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+
     const reads = countCalls();
     let answer = () => {};
 
@@ -206,6 +213,8 @@ describe("the search palette", () => {
       }),
     );
 
+    // Past the client's `staleTime`: a read of less than a second is taken as it is.
+    vi.setSystemTime(Date.now() + 1_000);
     press("k", { ctrlKey: true });
 
     const palette = await screen.findByRole("dialog");
@@ -241,6 +250,8 @@ describe("the search palette", () => {
   });
 
   it("keeps the apps a read again could not refresh, says it failed beside them, and not while it reads again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+
     let failing = false;
     let answered = Promise.resolve();
 
@@ -264,6 +275,8 @@ describe("the search palette", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     failing = true;
+    // Past the client's `staleTime`: a read of less than a second is taken as it is.
+    vi.setSystemTime(Date.now() + 1_000);
     press("k", { ctrlKey: true });
 
     const palette = await screen.findByRole("dialog");
@@ -283,6 +296,8 @@ describe("the search palette", () => {
       answer = resolve;
     });
 
+    // Past the client's `staleTime`: a read of less than a second is taken as it is.
+    vi.setSystemTime(Date.now() + 1_000);
     press("k", { ctrlKey: true });
 
     const reopened = await screen.findByRole("dialog");

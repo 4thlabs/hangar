@@ -36,10 +36,13 @@ async function renderWithIdle(idle: (() => void)[] = []) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("the search palette's preload", () => {
   it("loads and mounts the palette once the shell has rendered and the browser is idle, and reads its apps, without opening it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+
     const reads = countCalls();
     const idle: (() => void)[] = [];
 
@@ -60,7 +63,9 @@ describe("the search palette's preload", () => {
     await waitFor(() => expect(reads("GET /api/store/apps")).toBe(1));
 
     // Opened, it shows in the render of the shortcut, its apps with it: no lazy component suspends, whose fallback
-    // React would hold for 300 ms, and no read is awaited. It loads nothing more, and reads the apps again.
+    // React would hold for 300 ms, and no read is awaited. It loads nothing more, and reads the apps again, once past
+    // the client's `staleTime`: a read of less than a second is taken as it is.
+    vi.setSystemTime(Date.now() + 1_000);
     fireEvent.keyDown(window, { key: "k", code: "KeyK", ctrlKey: true });
 
     const palette = within(screen.getByRole("dialog"));

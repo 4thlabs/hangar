@@ -18,9 +18,6 @@ import {
  */
 const swarmPollMs = 10_000;
 
-/** How long a read the route's loader warmed is taken as it is, in milliseconds (ADR 0002, rule 15). */
-const warmedFor = 1_000;
-
 /**
  * The key of the join commands, outside the Docker reads: they carry the tokens, and are read when the dialog asks for
  * them alone, never again by a change of the swarm, nor by the Docker changes feed as it opens.
@@ -33,7 +30,7 @@ const staleAfterSwarmChange: readonly QueryKey[] = [getSwarmViewQueryKey()];
 /** The reads of `/cluster`. */
 export const clusterQueries = {
   /** The swarm as the server's node sees it, read again every 10 seconds. Warmed. */
-  view: () => getSwarmViewQueryOptions({ query: { staleTime: warmedFor, refetchInterval: swarmPollMs } }),
+  view: () => getSwarmViewQueryOptions({ query: { refetchInterval: swarmPollMs } }),
   /** The tasks of a stack, current and past. */
   tasks: (stack: string) => getSwarmTasksQueryOptions(stack),
   /**

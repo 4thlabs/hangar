@@ -113,8 +113,8 @@ export const staleAfterDockerChange: Readonly<Record<DockerChange, readonly Quer
 
 // settings/api/settings-queries.ts
 export const settingsQueries = {
-  // warmed by the route's loader: a staleTime at least the warm one (see the loaders below)
-  jobs: () => getJobsListQueryOptions({ query: { staleTime: warmedFor, refetchInterval: query => jobsPollDelay(query.state.data ?? []) } }),
+  // warmed by the route's loader: the client's default staleTime, a second, keeps it for the card (see the loaders below)
+  jobs: () => getJobsListQueryOptions({ query: { refetchInterval: query => jobsPollDelay(query.state.data ?? []) } }),
 };
 export const settingsMutations = {
   saveConfig: () =>
@@ -164,8 +164,16 @@ export function appsView(projects: readonly DockerProject[], search: AppsSearch,
 export function useDockerChanges() {
   const queryClient = useQueryClient();
   const invalidate = (queryKey: QueryKey) => void queryClient.invalidateQueries({ queryKey });
+  const hasOpened = useRef(false);
   const { isDown } = useEventFeed<DockerChange>(getDockerChangesUrl(), {
-    onOpen: () => invalidate(allDockerQueries),
+    // The first opening reads nothing again: the page has just read. A later one, lost or the tab shown again, does.
+    onOpen: () => {
+      if (hasOpened.current) {
+        invalidate(allDockerQueries);
+      }
+
+      hasOpened.current = true;
+    },
     onItem: change => staleAfterDockerChange[change].forEach(invalidate),
   });
 
@@ -218,10 +226,11 @@ loader: ({ context }) => {
 
 - Not `ensureQueryData`: its failure would be the route's, the whole page down where a card or an alert says why,
   and the navigation would wait for the retries of a server that answers 502.
-- A warmed read keeps a `staleTime` at least the warm one, in its options, so that the loader and the card's
-  `useQuery` both take it: `warmedFor`, a second, in `settings-queries.ts`, or `Infinity` for a read that does not
-  change. With 0, the card reads again what the loader just read, and the click that follows a hover reads it a third
-  time (`defaultPreloadStaleTime: 0` runs the loader again). ADR 0002, rule 15, as #203 amended it.
+- A warmed read keeps a `staleTime` at least the warm one, so that the loader and the card's `useQuery` both take
+  it: the client's default, a second (`createQueryClient`, #261), which no module restates, or `Infinity` in its
+  options for a read that does not change. With 0, the card reads again what the loader just read, and the click that
+  follows a hover reads it a third time (`defaultPreloadStaleTime: 0` runs the loader again). ADR 0002, rule 15, as
+  #203 and #261 amended it.
 
 - One file per route under `web/src/routes/`, `export const Route = createFileRoute(...)`. The generator writes the
   path from the file's name: move the file, never edit the string. The tree, the maintainer's decision of 2026-11-27
@@ -352,7 +361,8 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
 
 - A feed about server state writes the cache: it invalidates, or calls `setQueryData`. It never keeps a copy of its own.
 - The data no query holds (stats frames, log lines, compose output) stays in the hook's state.
-- On open, a feed invalidates everything under its prefix, to catch up on what it missed.
+- On open, a feed invalidates everything under its prefix, to catch up on what it missed. Docker's does not at its
+  first opening, as the page has just read: only once it opens again, lost or the tab shown again (#261).
 - Terminals (WebSocket) are outside this model and keep their own hook.
 
 ## Errors, toasts and regions

@@ -53,6 +53,10 @@ export function createQueryClient(onUnauthorized: () => void = () => {}): QueryC
     defaultOptions: {
       queries: {
         retry: shouldRetry,
+        // A second: a read a route's loader prefetched is not made again by the component that mounts right after it,
+        // nor by the click that follows a hover, which runs the loader again (ADR 0002, rule 15; #261). With Query's
+        // default, 0, each of them would read it again.
+        staleTime: 1_000,
         // A read stays in the tab until the page is reloaded, the maintainer's decision (#255): a page seen once shows
         // its last data at once, never its skeleton again, and reads again behind it as its `staleTime` says. Query's
         // default dropped a read 5 minutes after its last observer left.

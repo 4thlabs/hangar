@@ -49,6 +49,38 @@ describe("createQueryClient", () => {
     expect(client.getQueryData(config)).toBe("read");
   });
 
+  it("takes a read of less than a second as it is for a new observer, and reads an older one again", async () => {
+    vi.useFakeTimers();
+
+    const client = createQueryClient();
+    let reads = 0;
+
+    const observe = () =>
+      new QueryObserver(client, {
+        queryKey: config,
+        queryFn: async () => {
+          reads += 1;
+
+          return "read";
+        },
+      }).subscribe(() => {});
+
+    // Each step settles the reads it starts without moving the clock, which `vi.waitFor` would.
+    observe();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.getQueryData(config)).toBe("read");
+
+    await vi.advanceTimersByTimeAsync(999);
+    observe();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    observe();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toBe(2);
+  });
+
   it("reads again on success what a mutation's meta.invalidates names, the keys under it too, and nothing else", async () => {
     const { client, readsOf } = clientWith([project, projects, overview, config]);
 
