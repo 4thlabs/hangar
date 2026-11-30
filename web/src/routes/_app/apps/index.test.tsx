@@ -355,6 +355,9 @@ describe("/apps", () => {
   });
 
   it("reads Docker again once the tab is shown again, as its changes were closed meanwhile", async () => {
+    // The clock pinned: the reads stay less than a second old, so that the tab shown again reads none of them itself.
+    vi.useFakeTimers({ toFake: ["Date"] });
+
     const calls = countCalls();
     const { changes } = appsPages();
 

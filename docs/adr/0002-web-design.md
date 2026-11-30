@@ -285,9 +285,10 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   or after the tab was hidden, makes every Docker read stale, as what changed meanwhile is not in the feed.
   `useDockerChanges` keeps whether a change may have been missed in a ref, set as the feed is lost or closed for a
   hidden tab, and cleared as it opens. That invalidation keeps a read already running (`cancelRefetch: false`), as the
-  focus's when the tab is shown, rather than make it again. A change between the page's read and the first opening is
-  missed, and accepted: the page reads it when it mounts again, after a second. No version, no wait, and no tracking of
-  the reads in flight. A dashboard that places the Docker card twice opens two feeds, which is accepted too.
+  focus's when the tab is shown, rather than make it again. A gap is accepted: a read made before the feed opens, the
+  page's first read or the focus's read kept on a tab shown again, may miss a change that lands before the opening.
+  The page then shows it at the next change, the next focus or mount after a second, or a reload. No version, no wait,
+  and no tracking of the reads in flight. A dashboard that places the Docker card twice opens two feeds, which is accepted too.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
   feeds was not chosen either: it changes the contract for no gain at this size.
