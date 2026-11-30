@@ -20,8 +20,9 @@ export function useDockerChanges() {
   const mayHaveMissed = useRef(false);
 
   const { isDown } = useEventFeed<DockerChange>(getDockerChangesUrl(), {
-    // A change between the page's read and the first opening is missed: the page reads it when it mounts again, after
-    // a second.
+    // Accepted gap (#261): a read made before the feed opens, the page's first or the focus's kept below, may miss a
+    // change that lands before the opening. The page shows it at the next change, the next focus or mount after a
+    // second, or a reload.
     onOpen: () => {
       if (mayHaveMissed.current) {
         // A read already running, as the focus's once the tab is shown, is kept rather than made again.
