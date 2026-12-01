@@ -397,7 +397,9 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   each of its children and leaves the place's grid or flex alone. What mounts fades, what stays does not: a view that
   shows another read, as the stack sheet's tasks of another stack, is keyed by it. A widget's region takes
   `fade="parts"`: its fallback has the card's frame and title, which stay, and only the parts that call
-  `useFadeInPart` fade (`WidgetContent`, `WidgetFooter`, the header's description). A page that calls `useQuery`
+  `useFadeInPart` fade (`WidgetContent`, `WidgetFooter`, the header's description and its link's icon). The fallback's
+  header keeps the line of a read one, transparent, whose colour then fades in (`useFadeInLine`). A failure fades in
+  too, a render's included, in `RenderRegion` as in `QueryRegion`. A page that calls `useQuery`
   itself does the same with `Pending` and `FadeIn`.
 - `useSuspenseQuery` stays for a page's critical data, awaited by its loader and failed by its route's
   `errorComponent`. None has any today.

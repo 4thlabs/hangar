@@ -6,8 +6,8 @@ import type { WidgetLooks } from "#modules/widgets/helpers/widget-appearance.ts"
 export type WidgetProps = { placement: WidgetPlacement };
 
 /**
- * What the dashboard knows of a widget of `Type`: its icon, its size and its words, which its skeleton and its error
- * state show too, and its card, which reads what it shows.
+ * What the dashboard knows of a widget of `Type`: its icon, its size and its words, which its pending card and its
+ * error state show too, and its card, which reads what it shows.
  */
 export type WidgetEntry<Type extends WidgetType> = WidgetLooks & {
   readonly type: Type;

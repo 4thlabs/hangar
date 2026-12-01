@@ -407,7 +407,18 @@ describe("QueryRegion", () => {
       expect.arrayContaining(["animate-in", "animation-duration-fade", "motion-reduce:animation-duration-0"]),
     );
 
+    // Its alert is a part too.
+    cleanup();
+    client.clear();
+    render(page(<Framed />));
+    await service.fail();
+
+    const alert = (await screen.findByText("Could not read the card")).closest("[role=alert]");
+
+    expect(alert?.classList.contains("animate-in")).toBe(true);
+
     // Its parts fade from the cache too.
+    client.setQueryData(key, "read");
     cleanup();
     render(page(<Framed />));
 
@@ -416,6 +427,21 @@ describe("QueryRegion", () => {
 });
 
 describe("RenderRegion", () => {
+  it("fades in its failure, as every region's", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(
+      page(
+        <RenderRegion failure="Could not show the card">
+          <Shown text="bad" />
+        </RenderRegion>,
+      ),
+    );
+
+    const box = screen.getByText("Could not show the card").closest("[data-slot=fade-in]");
+
+    expect([...(box?.classList ?? [])]).toEqual(expect.arrayContaining(fadedIn));
+  });
+
   it("renders again once what it shows changes", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
 

@@ -125,17 +125,20 @@ function dashboard({
   );
 }
 
-/** The card whose header says `title`, once loaded: its skeleton says the same. */
+/** The card whose header says `title`, once loaded: its pending card says the same. */
 async function card(title: string): Promise<HTMLElement> {
   return await waitFor(() => {
     const loaded = screen
       .getAllByText(title.toUpperCase())
-      .map(header => header.closest("[data-slot=card]"))
+      .map(header => header.closest<HTMLElement>("[data-slot=card]"))
       .find(found => found !== null && !found.hasAttribute("aria-busy"));
 
-    expect(loaded).toBeDefined();
+    // Thrown, so that `waitFor` tries again until the card is loaded.
+    if (!loaded) {
+      throw new Error(`no loaded card says ${title}`);
+    }
 
-    return loaded as HTMLElement;
+    return loaded;
   });
 }
 
@@ -225,13 +228,36 @@ describe("/", () => {
 
     const pending = screen
       .getAllByText("FRIGATE")
-      .map(title => title.closest("[data-slot=card]"))
+      .map(title => title.closest<HTMLElement>("[data-slot=card]"))
       .find(found => found?.getAttribute("aria-busy") === "true");
 
-    expect(pending).toBeDefined();
-    expect(pending?.querySelector("[data-slot=card-title]")?.textContent).toBe("FRIGATE");
-    expect(pending?.querySelector("[class*=animate-pulse]")).toBeNull();
-    expect(within(pending as HTMLElement).getByRole("status").textContent).toBe("Reading…");
+    if (!pending) {
+      throw new Error("no pending card says FRIGATE");
+    }
+
+    const header = pending.querySelector("[data-slot=card-header]");
+
+    expect(pending.querySelector("[data-slot=card-title]")?.textContent).toBe("FRIGATE");
+    expect(pending.querySelector("[class*=animate-pulse]")).toBeNull();
+    expect(within(pending).getByRole("status").textContent).toBe("Reading…");
+    // Its header's line kept, transparent, as the card's once read has it: nothing moves when it comes.
+    expect([...(header?.classList ?? [])]).toEqual(expect.arrayContaining(["border-b", "border-transparent"]));
+  });
+
+  it("fades in what a widget's header gains once read, its line's colour and its link's icon", async () => {
+    dashboard();
+    renderAt("/");
+
+    const frigateCard = await card("Frigate");
+    const header = frigateCard.querySelector("[data-slot=card-header]");
+
+    const icon = within(frigateCard)
+      .getByRole("link", { name: /FRIGATE/ })
+      .querySelector("svg.lucide-external-link");
+
+    expect([...(header?.classList ?? [])]).toEqual(expect.arrayContaining(["border-b", "animate-line-in"]));
+    expect(header?.classList.contains("border-transparent")).toBe(false);
+    expect(icon?.classList.contains("animate-in")).toBe(true);
   });
 
   it("shows what each widget loaded, its link to its service and its images relayed by the server", async () => {

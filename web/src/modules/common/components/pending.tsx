@@ -73,3 +73,16 @@ export function FadeInParts({ children }: FadeInProps) {
 export function useFadeInPart(): string | undefined {
   return use(FadeInPartsContext) ? fadeIn : undefined;
 }
+
+/**
+ * The classes of a line that comes with what a read shows, as the border under a widget's header, whose place its
+ * fallback kept in a transparent colour: the line's colour fades in under `FadeInParts`, else none.
+ */
+export function useFadeInLine(): string | undefined {
+  return use(FadeInPartsContext) ? "animate-line-in motion-reduce:animation-duration-0" : undefined;
+}
+
+/** Whether a `FadeInParts` above fades the parts of what a read shows, which then need no `FadeIn` of their own. */
+export function useFadesInParts(): boolean {
+  return use(FadeInPartsContext);
+}

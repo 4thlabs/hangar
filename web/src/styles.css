@@ -58,6 +58,14 @@
 @theme {
   --animation-delay-loader: 600ms;
   --animation-duration-fade: 100ms;
+  /* A line that comes with what a read shows, as the border under a widget's header: its colour fades in. */
+  --animate-line-in: line-in var(--animation-duration-fade) ease;
+
+  @keyframes line-in {
+    from {
+      border-color: transparent;
+    }
+  }
 }
 
 @layer base {
