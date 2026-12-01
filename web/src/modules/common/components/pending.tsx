@@ -3,9 +3,9 @@ import { createContext, use, type ReactNode } from "react";
 import { Spinner } from "#modules/common/ui/spinner.tsx";
 
 // How what a read shows comes in, one rule for every page, card and widget (#268). The timing is the theme's, in
-// `styles.css`: the loader shows past `--animation-delay-loader`, and what waited fades in over
-// `--animation-duration-fade`. Under `prefers-reduced-motion` nothing fades, and the loader still waits its delay: the
-// animation's duration goes to 0, not the animation, whose delay holds the loader back.
+// `styles.css`: the loader shows past `--animation-delay-loader`, and it and what a read shows, from the cache or not,
+// fade in over `--animation-duration-fade` as they mount. Under `prefers-reduced-motion` nothing fades, and the loader
+// still waits its delay: the animation's duration goes to 0, not the animation, whose delay holds the loader back.
 
 /** The classes that fade an element in as it mounts. */
 const fadeIn = "animate-in fade-in-0 animation-duration-fade motion-reduce:animation-duration-0";
@@ -40,21 +40,18 @@ export function Pending({ label, className }: PendingProps) {
   );
 }
 
-type FadeInProps = {
-  /** Whether the read waited: what was in the cache already shows at once, never faded. */
-  waited: boolean;
-  children: ReactNode;
-};
+type FadeInProps = { children: ReactNode };
 
 /**
- * What a read shows, faded in when it waited, at once when it did not. Its box is `contents`, which cannot carry an
+ * What a read shows, faded in as it mounts, from the cache or not. Its box is `contents`, which cannot carry an
  * opacity, so each of its children fades: the grid or the flex of the place lays them out as if it held them itself.
- * A child that mounts later, as an alert, fades in too.
+ * A child that mounts later, as an alert or the rows of another filter, fades in too; one that stays does not.
  */
-export function FadeIn({ waited, children }: FadeInProps) {
+export function FadeIn({ children }: FadeInProps) {
   return (
+    // Its parts do not fade again inside the whole.
     <FadeInPartsContext value={false}>
-      <div data-slot="fade-in" className={cn("contents", waited && fadeInChildren)}>
+      <div data-slot="fade-in" className={`contents ${fadeInChildren}`}>
         {children}
       </div>
     </FadeInPartsContext>
@@ -67,12 +64,12 @@ export function FadeIn({ waited, children }: FadeInProps) {
  */
 const FadeInPartsContext = createContext(false);
 
-/** Gives its children's parts the fade of `FadeIn`, through `useFadeInPart`, when the read waited. */
-export function FadeInParts({ waited, children }: FadeInProps) {
-  return <FadeInPartsContext value={waited}>{children}</FadeInPartsContext>;
+/** Gives its children's parts the fade of `FadeIn`, through `useFadeInPart`. */
+export function FadeInParts({ children }: FadeInProps) {
+  return <FadeInPartsContext value>{children}</FadeInPartsContext>;
 }
 
-/** The classes of a part of what a read shows, under `FadeInParts`: its fade when the read waited, else none. */
+/** The classes of a part of what a read shows: its fade under `FadeInParts`, else none. */
 export function useFadeInPart(): string | undefined {
   return use(FadeInPartsContext) ? fadeIn : undefined;
 }

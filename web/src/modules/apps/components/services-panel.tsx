@@ -12,7 +12,6 @@ import type { LiveProject } from "#modules/apps/hooks/use-live-project.ts";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { RenderRegion } from "#modules/common/components/region.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
-import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { m } from "#paraglide/messages.js";
@@ -39,13 +38,12 @@ type ServicesPanelProps = { live: LiveProject; selection: ServiceSelection };
 export function ServicesPanel({ live, selection }: ServicesPanelProps) {
   const { query, detail, isNotInstalled } = live;
   const isReading = !query.error && !detail;
-  const waited = useWaited(!isReading);
 
   return (
     <section aria-label={m.apps_services_label()} className="flex flex-col gap-1 rounded-lg border border-input p-1.5">
       <p className="px-2 pt-1 text-xs font-medium text-muted-foreground">{m.apps_services_title()}</p>
       <RenderRegion failure={m.apps_services_read_failed()} resetKey={query.dataUpdatedAt}>
-        <FadeIn waited={waited}>
+        <FadeIn>
           {isNotInstalled && <Note>{m.apps_services_not_installed()}</Note>}
           {query.error && !isNotInstalled && (
             <Alert variant="destructive">

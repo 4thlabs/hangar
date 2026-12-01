@@ -57,7 +57,7 @@ export function WidgetHeader({
   );
 }
 
-/** What the header says of the data, below the title: faded in with the content when its read waited. */
+/** What the header says of the data, below the title: faded in with the content. */
 function WidgetDescription({ children }: { children: ReactNode }) {
   const fade = useFadeInPart();
 
@@ -78,7 +78,7 @@ export function WidgetMetadata({ children }: { children: ReactNode }) {
   ));
 }
 
-/** The body of the card: faded in when its read waited, while its frame and title stay (`QueryRegion`'s `parts`). */
+/** The body of the card: faded in as it mounts, while its frame and title stay (`QueryRegion`'s `parts`). */
 export function WidgetContent({ className, ...props }: ComponentProps<typeof CardContent>) {
   const fade = useFadeInPart();
 

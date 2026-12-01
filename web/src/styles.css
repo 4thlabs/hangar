@@ -50,12 +50,14 @@
 
 /*
  * How what a read shows comes in (#268), for every page, card and widget, read by `Pending` and `FadeIn`
- * (`modules/common/components/pending.tsx`): a read that waits shows its loader past `loader`, faded in, and what it
- * waited for fades in over `fade`. tw-animate-css's `delay-loader` and `animation-duration-fade` read them.
+ * (`modules/common/components/pending.tsx`): a read that waits shows its loader past `loader`, and the loader and what
+ * a read shows, from the cache or not, fade in over `fade` as they mount. tw-animate-css's `delay-loader` and
+ * `animation-duration-fade` read them. A `fade` of 0ms turns the fade off: the content's fade has no delay and no fill
+ * mode, so it shows at once, never a frame at opacity 0; the loader still waits its delay, then shows at once.
  */
 @theme {
   --animation-delay-loader: 600ms;
-  --animation-duration-fade: 300ms;
+  --animation-duration-fade: 100ms;
 }
 
 @layer base {

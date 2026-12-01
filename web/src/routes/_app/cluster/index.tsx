@@ -16,7 +16,6 @@ import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { nextSort, serializeSort } from "#modules/common/helpers/table-sort.ts";
-import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { m } from "#paraglide/messages.js";
@@ -40,7 +39,6 @@ function ClusterPage() {
   const search = useSearch({ from: "/_app/cluster/" });
   const navigate = useNavigate({ from: "/cluster/" });
   const { data, error, isPending, refetch, isRefetching } = useQuery(clusterQueries.view());
-  const waited = useWaited(!isPending);
   const [openStack, setOpenStack] = useState<string | null>(null);
 
   const view = data ? clusterView(data, search, openStack) : null;
@@ -87,7 +85,7 @@ function ClusterPage() {
           </PendingButton>
         </div>
       </div>
-      <FadeIn waited={waited}>
+      <FadeIn>
         {error && (
           <Alert variant="destructive">
             <AlertTitle>{m.cluster_page_unavailable()}</AlertTitle>

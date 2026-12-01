@@ -39,9 +39,9 @@ describe("Pending", () => {
 });
 
 describe("FadeIn", () => {
-  it("fades in each of its children when the read waited, in a box that lays out nothing", () => {
+  it("fades in each of its children, in a box that lays out nothing", () => {
     render(
-      <FadeIn waited>
+      <FadeIn>
         <p>read</p>
       </FadeIn>,
     );
@@ -49,17 +49,25 @@ describe("FadeIn", () => {
     const box = screen.getByText("read").parentElement;
 
     expect([...(box?.classList ?? [])]).toEqual(
-      expect.arrayContaining(["contents", "*:animate-in", "*:fade-in-0", "*:animation-duration-fade"]),
+      expect.arrayContaining([
+        "contents",
+        "*:animate-in",
+        "*:fade-in-0",
+        "*:animation-duration-fade",
+        "*:motion-reduce:animation-duration-0",
+      ]),
     );
   });
 
-  it("shows at once what was there already", () => {
+  it("gives its fade no delay and no fill mode, so that a fade of 0ms shows its children at once", () => {
     render(
-      <FadeIn waited={false}>
-        <p>cached</p>
+      <FadeIn>
+        <p>read</p>
       </FadeIn>,
     );
 
-    expect(screen.getByText("cached").parentElement?.className).toBe("contents");
+    const classes = [...(screen.getByText("read").parentElement?.classList ?? [])];
+
+    expect(classes.filter(name => name.includes("delay-") || name.includes("fill-mode-"))).toEqual([]);
   });
 });

@@ -341,22 +341,22 @@ describe("QueryRegion", () => {
     expect(await screen.findByText("Failed to render")).toBeDefined();
   });
 
-  it("shows what the cache holds at once, never faded", async () => {
+  it("fades in what the cache holds and what it waited for alike, nothing under reduced motion", async () => {
     client.setQueryData(key, "cached");
     render(page(<Card service={service} />));
 
-    expect(await fadeClasses("cached")).toEqual(["contents"]);
+    expect(await fadeClasses("cached")).toEqual(expect.arrayContaining(fadedIn));
     expect(service.counts).toEqual([0, 0]);
-  });
 
-  it("fades in what it waited for, nothing under reduced motion", async () => {
+    cleanup();
+    client.clear();
     render(page(<Card service={service} />));
     await service.answer("read");
 
     expect(await fadeClasses("read")).toEqual(expect.arrayContaining(fadedIn));
   });
 
-  it("fades in the failure it waited for", async () => {
+  it("fades in its failure", async () => {
     render(page(<Card service={service} />));
     await service.fail();
 
@@ -407,10 +407,11 @@ describe("QueryRegion", () => {
       expect.arrayContaining(["animate-in", "animation-duration-fade", "motion-reduce:animation-duration-0"]),
     );
 
+    // Its parts fade from the cache too.
     cleanup();
     render(page(<Framed />));
 
-    expect(screen.getByText("read").className).toBe("");
+    expect(screen.getByText("read").classList.contains("animate-in")).toBe(true);
   });
 });
 

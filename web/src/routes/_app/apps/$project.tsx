@@ -17,7 +17,6 @@ import { useDockerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
-import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Badge } from "#modules/common/ui/badge.tsx";
 import { Button, buttonVariants } from "#modules/common/ui/button.tsx";
@@ -143,7 +142,6 @@ function AppDetailPage() {
 /** The page of `project`, whose commands' dialogs and panel stay while a read again fails. */
 function AppDetail({ project }: { project: string }) {
   const { data, error, refetch, isPending, isRefetching } = useQuery(dockerQueries.project(project));
-  const waited = useWaited(!isPending);
   const compose = useComposeCommand([project]);
   const isNotFound = isUnknownProject(error);
 
@@ -151,7 +149,7 @@ function AppDetail({ project }: { project: string }) {
     <main>
       <title>{m.apps_detail_document_title({ project })}</title>
       <Button variant="link" className="w-fit px-0" render={<Link to="/apps">{m.apps_detail_all_apps()}</Link>} />
-      <FadeIn waited={waited}>
+      <FadeIn>
         {isNotFound && <AppNotFound project={project} />}
         {error && !isNotFound && (
           <Alert variant="destructive">
