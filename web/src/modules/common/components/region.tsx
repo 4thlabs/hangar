@@ -3,7 +3,7 @@ import { CatchBoundary } from "@tanstack/react-router";
 import { CircleAlertIcon } from "lucide-react";
 import { createContext, use, type ReactNode } from "react";
 import { ApiError } from "#libs/api";
-import { FadeIn, FadeInParts, Pending, useFadeInPart, useFadesInParts } from "#modules/common/components/pending.tsx";
+import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
@@ -38,11 +38,8 @@ type QueryRegionProps<TData> = {
    * saying what is read. A `Pending` of no size, saying `Reading…`, by default.
    */
   fallback?: ReactNode;
-  /**
-   * What fades in: the whole of what it shows (`whole`, the default), or only the parts that call `useFadeInPart`
-   * (`parts`), for a card whose fallback has its frame and title already, as a widget's.
-   */
-  fade?: "whole" | "parts";
+  /** Whether what it shows fades in, as on a page; a widget's region passes `false`: a widget never fades. */
+  fade?: boolean;
   /** What it shows of the data. `undefined` data, as a `select` that keeps nothing, shows the fallback. */
   children: (data: TData) => ReactNode;
 };
@@ -53,8 +50,8 @@ type QueryRegionProps<TData> = {
  * failed; else the failure of the read, with a Retry; else the fallback. What the data renders sits in a boundary,
  * which shows the failure when it throws and renders again once the query's data changes. React logs the error.
  *
- * What it shows, the data or the failure, fades in as it mounts, from the cache or not (#268). The fallback is
- * transparent, and its loader shows only past a delay, so that a fast read shows nothing first.
+ * What it shows, the data or the failure, fades in as it mounts, from the cache or not, but in a widget (#268). The
+ * fallback is transparent, and its loader shows only past a delay, so that a fast read shows nothing first.
  *
  * The region holds no state of the query: it comes back as any `useQuery` does, when a feed or a mutation makes it
  * stale, when the window gets the focus back, when the card mounts again, and on the Retry.
@@ -64,47 +61,57 @@ export function QueryRegion<TData>({
   readAfter,
   failure,
   fallback = <Pending label={m.common_region_reading()} />,
-  fade = "whole",
+  fade = true,
   children,
 }: QueryRegionProps<TData>) {
   // What it shows of the cache: none of a copy read at `readAfter` or before.
   const data = readAfter === undefined || query.dataUpdatedAt > readAfter ? query.data : undefined;
-  const Fade = fade === "whole" ? FadeIn : FadeInParts;
   // Joins a read in flight rather than cancel it: a click during a focus read, or a second click, reads once.
   const readAgain = () => void query.refetch({ cancelRefetch: false });
 
   if (data !== undefined) {
     return (
-      <Fade>
-        <Caught resetKey={query.dataUpdatedAt} failure={failure} retry={readAgain}>
+      <Faded fade={fade}>
+        {/* What it shows fades already: the failure it catches too, which mounts in its place. */}
+        <Caught resetKey={query.dataUpdatedAt} failure={failure} retry={readAgain} fade={false}>
           <Rendered render={() => children(data)} />
         </Caught>
-      </Fade>
+      </Faded>
     );
   }
 
   if (query.isError) {
     return (
-      <Fade>
+      <Faded fade={fade}>
         <RegionFailureView cause="read" error={query.error} retry={readAgain} failure={failure} />
-      </Fade>
+      </Faded>
     );
   }
 
   return fallback;
 }
 
+/** Its children in a `FadeIn` when `fade`, else as they are. */
+function Faded({ fade, children }: { fade: boolean; children: ReactNode }) {
+  return fade ? <FadeIn>{children}</FadeIn> : children;
+}
+
 type RenderRegionProps = {
   failure: Failure;
   /** What it shows: when it changes, a region that failed renders again. */
   resetKey?: unknown;
+  /** Whether its failure fades in, as on a page; the dashboard's passes `false`: a widget never fades. */
+  fade?: boolean;
   children: ReactNode;
 };
 
-/** A card that reads nothing, as the clock, and fails on its own when it throws as it renders. */
-export function RenderRegion({ failure, resetKey, children }: RenderRegionProps) {
+/**
+ * A card that reads nothing, as the clock, and fails on its own when it throws as it renders: its failure fades in, but
+ * in a widget.
+ */
+export function RenderRegion({ failure, resetKey, fade = true, children }: RenderRegionProps) {
   return (
-    <Caught resetKey={resetKey} failure={failure}>
+    <Caught resetKey={resetKey} failure={failure} fade={fade}>
       {children}
     </Caught>
   );
@@ -113,17 +120,21 @@ export function RenderRegion({ failure, resetKey, children }: RenderRegionProps)
 type CaughtProps = RenderRegionProps & {
   /** What its Retry does, rendering its children again when none is given. */
   retry?: () => void;
+  fade: boolean;
 };
 
-/** What the failure of a boundary shows, and what its Retry does: given by context to its stable error component. */
-type CaughtContext = { failure: Failure; retry: (() => void) | undefined };
+/**
+ * What the failure of a boundary shows, what its Retry does and whether it fades in: given by context to its stable
+ * error component.
+ */
+type CaughtContext = { failure: Failure; retry: (() => void) | undefined; fade: boolean };
 
-const CaughtFailureContext = createContext<CaughtContext>({ failure: "", retry: undefined });
+const CaughtFailureContext = createContext<CaughtContext>({ failure: "", retry: undefined, fade: false });
 
 /** TanStack Router's boundary, showing the region's failure in place of what threw. */
-function Caught({ failure, resetKey, retry, children }: CaughtProps) {
+function Caught({ failure, resetKey, retry, fade, children }: CaughtProps) {
   return (
-    <CaughtFailureContext value={{ failure, retry }}>
+    <CaughtFailureContext value={{ failure, retry, fade }}>
       <CatchBoundary getResetKey={() => resetKey} errorComponent={CaughtFailure}>
         {children}
       </CatchBoundary>
@@ -137,11 +148,13 @@ function Caught({ failure, resetKey, retry, children }: CaughtProps) {
  * again, and its Retry loses the focus.
  */
 function CaughtFailure({ error, reset }: { error: unknown; reset: () => void }) {
-  const { failure, retry } = use(CaughtFailureContext);
-  const caught = <RegionFailureView cause="render" error={error} retry={retry ?? reset} failure={failure} />;
+  const { failure, retry, fade } = use(CaughtFailureContext);
 
-  // Fades in as every failure does: its parts alone under a widget's region, which fades them.
-  return useFadesInParts() ? caught : <FadeIn>{caught}</FadeIn>;
+  return (
+    <Faded fade={fade}>
+      <RegionFailureView cause="render" error={error} retry={retry ?? reset} failure={failure} />
+    </Faded>
+  );
 }
 
 /** Calls `render` inside the boundary, so that a `children` function that throws is caught too. */
@@ -151,15 +164,12 @@ function Rendered({ render }: { render: () => ReactNode }) {
 
 /** A failed region: its own failure, or an alert with a Retry. */
 function RegionFailureView({ failure, ...shown }: RegionFailure & { failure: Failure }) {
-  // A part of its region, under `fade="parts"`: the alert fades in on its own there.
-  const fade = useFadeInPart();
-
   if (typeof failure !== "string") {
     return failure(shown);
   }
 
   return (
-    <Alert variant="destructive" className={fade}>
+    <Alert variant="destructive">
       <CircleAlertIcon aria-hidden="true" />
       <AlertTitle>{failure}</AlertTitle>
       {/* Only the server says why: an error of the page's own, as a component that threw, means nothing to its reader. */}

@@ -155,7 +155,7 @@ describe("/", () => {
 
     await card("Frigate");
 
-    const columns = screen.getByRole("main").querySelectorAll(":scope > [data-slot=fade-in] > .grid > div");
+    const columns = screen.getByRole("main").querySelectorAll(":scope > .grid > div");
 
     const titles = (column: Element | undefined) =>
       [...(column?.querySelectorAll("[data-slot=card-title]") ?? [])].map(title => title.textContent);
@@ -174,14 +174,11 @@ describe("/", () => {
     await card("Frigate");
 
     // jsdom applies no CSS, so this checks the structure. The frame styles its main as a flex column, by a rule more
-    // specific than `grid`: a grid on the main itself would stack the columns in one. The box of the fade between them
-    // is `contents`, which lays out nothing.
+    // specific than `grid`: a grid on the main itself would stack the columns in one.
     const main = screen.getByRole("main");
-    const fade = main.querySelector(":scope > [data-slot=fade-in]");
 
     expect(main.classList.contains("grid")).toBe(false);
-    expect(fade?.classList.contains("contents")).toBe(true);
-    expect(fade?.querySelector(":scope > .grid")?.querySelectorAll(":scope > div")).toHaveLength(3);
+    expect(main.querySelector(":scope > .grid")?.querySelectorAll(":scope > div")).toHaveLength(3);
   });
 
   it("keeps the place of the columns transparent while the placements load, its loader past a delay", async () => {
@@ -205,17 +202,15 @@ describe("/", () => {
     );
   });
 
-  it("fades in its columns", async () => {
+  it("shows its widgets at once, never faded", async () => {
     dashboard();
     renderAt("/");
 
-    await card("Frigate");
+    const frigateCard = await card("Frigate");
 
-    const fade = screen.getByRole("main").querySelector(":scope > [data-slot=fade-in]");
-
-    expect([...(fade?.classList ?? [])]).toEqual(
-      expect.arrayContaining(["*:animate-in", "*:animation-duration-fade", "*:motion-reduce:animation-duration-0"]),
-    );
+    // jsdom applies no CSS, so this checks the classes: a widget never fades, nor the columns that hold them.
+    expect(screen.getByRole("main").querySelector("[data-slot=fade-in]")).toBeNull();
+    expect(frigateCard.querySelector("[class*=animate-in]")).toBeNull();
   });
 
   it("keeps a widget's frame and title while its service is read, its loader inside", async () => {
@@ -235,29 +230,9 @@ describe("/", () => {
       throw new Error("no pending card says FRIGATE");
     }
 
-    const header = pending.querySelector("[data-slot=card-header]");
-
     expect(pending.querySelector("[data-slot=card-title]")?.textContent).toBe("FRIGATE");
     expect(pending.querySelector("[class*=animate-pulse]")).toBeNull();
     expect(within(pending).getByRole("status").textContent).toBe("Reading…");
-    // Its header's line kept, transparent, as the card's once read has it: nothing moves when it comes.
-    expect([...(header?.classList ?? [])]).toEqual(expect.arrayContaining(["border-b", "border-transparent"]));
-  });
-
-  it("fades in what a widget's header gains once read, its line's colour and its link's icon", async () => {
-    dashboard();
-    renderAt("/");
-
-    const frigateCard = await card("Frigate");
-    const header = frigateCard.querySelector("[data-slot=card-header]");
-
-    const icon = within(frigateCard)
-      .getByRole("link", { name: /FRIGATE/ })
-      .querySelector("svg.lucide-external-link");
-
-    expect([...(header?.classList ?? [])]).toEqual(expect.arrayContaining(["border-b", "animate-line-in"]));
-    expect(header?.classList.contains("border-transparent")).toBe(false);
-    expect(icon?.classList.contains("animate-in")).toBe(true);
   });
 
   it("shows what each widget loaded, its link to its service and its images relayed by the server", async () => {

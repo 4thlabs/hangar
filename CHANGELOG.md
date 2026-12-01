@@ -22,8 +22,8 @@ All notable changes to Hangar are written in this file. The format follows
   and the swarm's within about 20 seconds (#265).
 - The pages no longer show grey skeletons while they read, nor a "Reading…" line at once. A read that waits keeps its
   place, empty and transparent, and past 600 ms a loader fades in, saying what is read. What a page shows, read now or
-  already, fades in over 100 ms. A widget keeps its frame and its title while it reads. Nothing fades under the
-  reduced motion setting (#268).
+  already, fades in over 100 ms. A widget does not fade: it keeps its frame and its title while it reads, and shows its
+  content at once. Nothing fades under the reduced motion setting (#268).
 
 ### Removed
 

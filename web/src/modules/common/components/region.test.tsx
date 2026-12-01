@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createQueryClient } from "#libs/api";
-import { useFadeInPart } from "#modules/common/components/pending.tsx";
 import { QueryRegion, RenderRegion } from "#modules/common/components/region.tsx";
 
 /** A read in flight of the fake service, which the test settles. */
@@ -381,48 +380,36 @@ describe("QueryRegion", () => {
     expect(screen.getByRole("status").classList.contains("delay-loader")).toBe(true);
   });
 
-  it("fades in only the parts of a card whose frame stays, as a widget's", async () => {
-    /** A part of the card, as a widget's content. */
-    function Part({ text }: { text: string }) {
-      return <p className={useFadeInPart()}>{text}</p>;
-    }
+  it("shows a widget's data, its failure and its render failure at once, never faded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
 
-    /** A card whose frame its fallback shows already. */
-    function Framed() {
+    /** A widget's region, which never fades. */
+    function Widget() {
       const query = useQuery({ queryKey: key, queryFn: ({ signal }) => service.read(signal), retry: false });
 
       return (
-        <QueryRegion query={query} failure="Could not read the card" fade="parts">
-          {text => <Part text={text} />}
+        <QueryRegion query={query} failure="Could not read the card" fade={false}>
+          {text => <Shown text={text} />}
         </QueryRegion>
       );
     }
 
-    render(page(<Framed />));
+    render(page(<Widget />));
     await service.answer("read");
-
-    // No box fades the whole: the frame stays as its fallback showed it.
+    expect(await screen.findByText("read")).toBeDefined();
     expect(document.querySelector("[data-slot=fade-in]")).toBeNull();
-    expect([...(await screen.findByText("read")).classList]).toEqual(
-      expect.arrayContaining(["animate-in", "animation-duration-fade", "motion-reduce:animation-duration-0"]),
-    );
 
-    // Its alert is a part too.
+    await invalidate();
+    await service.answer("bad");
+    expect(await screen.findByText("Could not read the card")).toBeDefined();
+    expect(document.querySelector("[data-slot=fade-in]")).toBeNull();
+
     cleanup();
     client.clear();
-    render(page(<Framed />));
+    render(page(<Widget />));
     await service.fail();
-
-    const alert = (await screen.findByText("Could not read the card")).closest("[role=alert]");
-
-    expect(alert?.classList.contains("animate-in")).toBe(true);
-
-    // Its parts fade from the cache too.
-    client.setQueryData(key, "read");
-    cleanup();
-    render(page(<Framed />));
-
-    expect(screen.getByText("read").classList.contains("animate-in")).toBe(true);
+    expect(await screen.findByText("Could not read the card")).toBeDefined();
+    expect(document.querySelector("[data-slot=fade-in]")).toBeNull();
   });
 });
 
@@ -440,6 +427,20 @@ describe("RenderRegion", () => {
     const box = screen.getByText("Could not show the card").closest("[data-slot=fade-in]");
 
     expect([...(box?.classList ?? [])]).toEqual(expect.arrayContaining(fadedIn));
+  });
+
+  it("shows a widget's failure at once, never faded", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(
+      page(
+        <RenderRegion failure="Could not show the card" fade={false}>
+          <Shown text="bad" />
+        </RenderRegion>,
+      ),
+    );
+
+    expect(screen.getByText("Could not show the card")).toBeDefined();
+    expect(document.querySelector("[data-slot=fade-in]")).toBeNull();
   });
 
   it("renders again once what it shows changes", () => {

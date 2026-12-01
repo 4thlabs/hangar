@@ -40,7 +40,7 @@ export function DockerCard() {
     <QueryRegion
       query={overview}
       fallback={<WidgetPending look={look} />}
-      fade="parts"
+      fade={false}
       failure={failure => <WidgetFailure look={look} {...failure} />}
     >
       {host => <DockerHost overview={host} projects={projects ?? []} />}

@@ -51,21 +51,14 @@
 /*
  * How what a read shows comes in (#268), for every page, card and widget, read by `Pending` and `FadeIn`
  * (`modules/common/components/pending.tsx`): a read that waits shows its loader past `loader`, and the loader and what
- * a read shows, from the cache or not, fade in over `fade` as they mount. tw-animate-css's `delay-loader` and
- * `animation-duration-fade` read them. A `fade` of 0ms turns the fade off: the content's fade has no delay and no fill
- * mode, so it shows at once, never a frame at opacity 0; the loader still waits its delay, then shows at once.
+ * a read shows on a page, from the cache or not, fade in over `fade` as they mount. A widget's content never fades.
+ * tw-animate-css's `delay-loader` and `animation-duration-fade` read them. A `fade` of 0ms turns the fade off: the
+ * content's fade has no delay and no fill mode, so it shows at once, never a frame at opacity 0; the loader still waits
+ * its delay, then shows at once.
  */
 @theme {
   --animation-delay-loader: 600ms;
   --animation-duration-fade: 100ms;
-  /* A line that comes with what a read shows, as the border under a widget's header: its colour fades in. */
-  --animate-line-in: line-in var(--animation-duration-fade) ease;
-
-  @keyframes line-in {
-    from {
-      border-color: transparent;
-    }
-  }
 }
 
 @layer base {
