@@ -152,7 +152,7 @@ describe("/", () => {
 
     await card("Frigate");
 
-    const columns = screen.getByRole("main").querySelectorAll(":scope > .grid > div");
+    const columns = screen.getByRole("main").querySelectorAll(":scope > [data-slot=fade-in] > .grid > div");
 
     const titles = (column: Element | undefined) =>
       [...(column?.querySelectorAll("[data-slot=card-title]") ?? [])].map(title => title.textContent);
@@ -171,26 +171,67 @@ describe("/", () => {
     await card("Frigate");
 
     // jsdom applies no CSS, so this checks the structure. The frame styles its main as a flex column, by a rule more
-    // specific than `grid`: a grid on the main itself would stack the columns in one.
+    // specific than `grid`: a grid on the main itself would stack the columns in one. The box of the fade between them
+    // is `contents`, which lays out nothing.
     const main = screen.getByRole("main");
+    const fade = main.querySelector(":scope > [data-slot=fade-in]");
 
     expect(main.classList.contains("grid")).toBe(false);
-    expect(main.querySelector(":scope > .grid")?.querySelectorAll(":scope > div")).toHaveLength(3);
+    expect(fade?.classList.contains("contents")).toBe(true);
+    expect(fade?.querySelector(":scope > .grid")?.querySelectorAll(":scope > div")).toHaveLength(3);
   });
 
-  it("keeps the place of the columns in the background's colour while the placements load", async () => {
+  it("keeps the place of the columns transparent while the placements load, its loader past a delay", async () => {
     // Never answered.
     network.use(getWidgetsPlacementsMockHandler(() => new Promise<WidgetPlacement[]>(() => {})));
     renderAt("/");
 
     const main = await screen.findByRole("main");
-    const place = main.querySelector(":scope > div");
+    const place = main.querySelector(":scope > [data-slot=pending]");
     const fills = place?.className.split(" ").filter(name => name.startsWith("bg-") || name.startsWith("animate-"));
+    const loader = within(main).getByRole("status");
 
-    // jsdom applies no CSS, so this checks the classes: no fill and no pulse, which would flash before the columns.
+    // jsdom applies no CSS, so this checks the classes: no fill and no pulse, which would flash before the columns, and
+    // a loader that waits its delay unseen.
     expect(main.getAttribute("aria-busy")).toBe("true");
     expect(place?.classList.contains("h-40")).toBe(true);
     expect(fills).toEqual([]);
+    expect(loader.textContent).toBe("Reading the dashboard…");
+    expect([...loader.classList]).toEqual(
+      expect.arrayContaining(["delay-loader", "fill-mode-backwards", "animate-in"]),
+    );
+  });
+
+  it("fades in the columns it waited for", async () => {
+    dashboard();
+    renderAt("/");
+
+    await card("Frigate");
+
+    const fade = screen.getByRole("main").querySelector(":scope > [data-slot=fade-in]");
+
+    expect([...(fade?.classList ?? [])]).toEqual(
+      expect.arrayContaining(["*:animate-in", "*:animation-duration-fade", "*:motion-reduce:animation-duration-0"]),
+    );
+  });
+
+  it("keeps a widget's frame and title while its service is read, its loader inside", async () => {
+    dashboard();
+    // Never answered.
+    network.use(getServicesFrigateMockHandler(() => new Promise<FrigateData>(() => {})));
+    renderAt("/");
+
+    await card("Local");
+
+    const pending = screen
+      .getAllByText("FRIGATE")
+      .map(title => title.closest("[data-slot=card]"))
+      .find(found => found?.getAttribute("aria-busy") === "true");
+
+    expect(pending).toBeDefined();
+    expect(pending?.querySelector("[data-slot=card-title]")?.textContent).toBe("FRIGATE");
+    expect(pending?.querySelector("[class*=animate-pulse]")).toBeNull();
+    expect(within(pending as HTMLElement).getByRole("status").textContent).toBe("Reading…");
   });
 
   it("shows what each widget loaded, its link to its service and its images relayed by the server", async () => {

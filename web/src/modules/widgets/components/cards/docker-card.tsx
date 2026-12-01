@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { DockerOverview, ProjectSummary } from "#libs/api";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { QueryRegion } from "#modules/common/components/region.tsx";
-import { WidgetFailure, WidgetSkeleton } from "#modules/widgets/components/widget-states.tsx";
+import { WidgetFailure, WidgetPending } from "#modules/widgets/components/widget-states.tsx";
 import {
   WidgetCard,
   WidgetContent,
@@ -39,7 +39,8 @@ export function DockerCard() {
   return (
     <QueryRegion
       query={overview}
-      fallback={<WidgetSkeleton look={look} />}
+      fallback={<WidgetPending look={look} />}
+      fade="parts"
       failure={failure => <WidgetFailure look={look} {...failure} />}
     >
       {host => <DockerHost overview={host} projects={projects ?? []} />}

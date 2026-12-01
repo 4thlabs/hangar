@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { RotateCcwIcon, XIcon } from "lucide-react";
 import type { JobRun } from "#libs/api";
+import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { toastFailure, toastSuccess } from "#modules/common/components/toast.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
@@ -8,7 +9,6 @@ import { Badge } from "#modules/common/ui/badge.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "#modules/common/ui/empty.tsx";
-import { Skeleton } from "#modules/common/ui/skeleton.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#modules/common/ui/table.tsx";
 import { settingsMutations, settingsQueries } from "#modules/settings/api/settings-queries.ts";
 import {
@@ -41,7 +41,7 @@ export function JobsSettingsCard() {
         <QueryRegion
           query={jobs}
           failure={m.settings_jobs_read_failed()}
-          fallback={<Skeleton className="h-24 w-full" />}
+          fallback={<Pending className="h-24 w-full" label={m.settings_jobs_reading()} />}
         >
           {runs => <JobRuns runs={runs} error={jobs.error} />}
         </QueryRegion>

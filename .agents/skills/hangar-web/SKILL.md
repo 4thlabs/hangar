@@ -210,7 +210,7 @@ function AppsPage() {
 }
 ```
 
-A route's loader only warms, and waits for none of it: the page shows its own skeletons and failures.
+A route's loader only warms, and waits for none of it: the page shows its own loaders and failures.
 
 ```ts
 loader: ({ context }) => {
@@ -386,6 +386,17 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   `render` when the card threw: a widget says either that its service did not answer or that its card could not show
   the answer (`WidgetFailure`).
 - A read again that fails keeps the data on screen. A card that says so reads `query.error` beside its data.
+- **Loading** (#268, the maintainer's decision of 2026-12-01), one rule for every page, card and widget, in
+  `common/components/pending.tsx`. While a read waits, its place is a `<Pending className label>`: transparent, of the
+  size its class gives, no fill and no pulse. Past 600 ms a `Spinner` with its label fades in, the delay in CSS alone.
+  What waited, data or failure, fades in over 300 ms; what the cache held shows at once, never faded (`useWaited`, fixed
+  at mount). The two durations are the theme's `--animation-delay-loader` and `--animation-duration-fade` in
+  `styles.css`. Under `prefers-reduced-motion`, the duration goes to 0 (`motion-reduce:animation-duration-0`), never
+  the animation, whose delay holds the loader back. `QueryRegion` does it all: its default `fallback` is a `Pending`,
+  and it fades in what it shows in `FadeIn`, a `contents` box that leaves the place's grid or flex alone. A widget's
+  region takes `fade="parts"`: its fallback has the card's frame and title, which stay, and only the parts that call
+  `useFadeInPart` fade (`WidgetContent`, `WidgetFooter`, the header's description). A page that calls `useQuery` itself
+  does the same with `Pending`, `useWaited` and `FadeIn`.
 - `useSuspenseQuery` stays for a page's critical data, awaited by its loader and failed by its route's
   `errorComponent`. None has any today.
 
@@ -394,7 +405,11 @@ export function JobsSettingsCard() {
   const jobs = useQuery(settingsQueries.jobs());
 
   return (
-    <QueryRegion query={jobs} failure={m.settings_jobs_read_failed()} fallback={<Skeleton className="h-24 w-full" />}>
+    <QueryRegion
+      query={jobs}
+      failure={m.settings_jobs_read_failed()}
+      fallback={<Pending className="h-24 w-full" label={m.settings_jobs_reading()} />}
+    >
       {runs => <JobRuns runs={runs} error={jobs.error} />}
     </QueryRegion>
   );
@@ -408,7 +423,8 @@ export function DockerCard() {
   return (
     <QueryRegion
       query={overview}
-      fallback={<WidgetSkeleton look={look} />}
+      fallback={<WidgetPending look={look} />}
+      fade="parts"
       failure={failure => <WidgetFailure look={look} {...failure} />}
     >
       {host => <DockerHost overview={host} projects={projects ?? []} />}

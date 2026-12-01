@@ -2,13 +2,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { DownloadIcon, RefreshCwIcon } from "lucide-react";
 import type { StoreStatus } from "#libs/api";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
+import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { toastFailure, toastSuccess } from "#modules/common/components/toast.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "#modules/common/ui/field.tsx";
 import { Input } from "#modules/common/ui/input.tsx";
-import { Skeleton } from "#modules/common/ui/skeleton.tsx";
 import { settingsMutations, settingsQueries } from "#modules/settings/api/settings-queries.ts";
 import { describeSync, syncStartedText } from "#modules/settings/helpers/store-sync.ts";
 import { useSyncEnd } from "#modules/settings/hooks/use-sync-end.ts";
@@ -32,7 +32,7 @@ export function StoreSettingsCard() {
         failure={m.settings_store_read_failed()}
         fallback={
           <CardContent>
-            <Skeleton className="h-16 w-full" />
+            <Pending className="h-16 w-full" label={m.settings_store_reading()} />
           </CardContent>
         }
       >

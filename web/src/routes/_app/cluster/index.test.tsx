@@ -113,6 +113,17 @@ afterEach(() => {
 });
 
 describe("/cluster", () => {
+  it("shows a loader past a delay while the swarm is read", async () => {
+    // Never answered.
+    network.use(getSwarmViewMockHandler(() => new Promise<SwarmView>(() => {})));
+    renderAt("/cluster");
+
+    const loader = await screen.findByText("Reading the swarm…");
+
+    expect(loader.getAttribute("role")).toBe("status");
+    expect(loader.classList.contains("delay-loader")).toBe(true);
+  });
+
   it("shows the nodes of a manager's cluster and its stacks, the apps no stack runs yet among them", async () => {
     clusterPage();
     renderAt("/cluster");

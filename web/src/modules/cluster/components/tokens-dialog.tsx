@@ -4,6 +4,7 @@ import { useState } from "react";
 import { JoinRole, type JoinCommands } from "#libs/api";
 import { clusterMutations, clusterQueries } from "#modules/cluster/api/cluster-queries.ts";
 import { clusterLabels } from "#modules/cluster/helpers/cluster-labels.ts";
+import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { toastFailure, toastSuccess } from "#modules/common/components/toast.ts";
 import { Button } from "#modules/common/ui/button.tsx";
@@ -15,7 +16,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "#modules/common/ui/dialog.tsx";
-import { Skeleton } from "#modules/common/ui/skeleton.tsx";
 import { toast } from "#modules/common/ui/toast.tsx";
 import { m } from "#paraglide/messages.js";
 
@@ -61,7 +61,7 @@ function JoinCommandsRead() {
     <QueryRegion
       query={commands}
       failure={m.cluster_tokens_read_failed()}
-      fallback={<Skeleton className="h-32 w-full" />}
+      fallback={<Pending className="h-32 w-full" label={m.cluster_tokens_reading()} />}
     >
       {read => <JoinCommandsList commands={read} isReading={commands.isFetching} />}
     </QueryRegion>

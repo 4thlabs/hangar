@@ -13,8 +13,10 @@ import { TokensDialog } from "#modules/cluster/components/tokens-dialog.tsx";
 import { validateClusterSearch, type StackSortColumn } from "#modules/cluster/helpers/cluster-search.ts";
 import { clusterView } from "#modules/cluster/helpers/cluster-view.ts";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
+import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { nextSort, serializeSort } from "#modules/common/helpers/table-sort.ts";
+import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { m } from "#paraglide/messages.js";
@@ -38,6 +40,7 @@ function ClusterPage() {
   const search = useSearch({ from: "/_app/cluster/" });
   const navigate = useNavigate({ from: "/cluster/" });
   const { data, error, isPending, refetch, isRefetching } = useQuery(clusterQueries.view());
+  const waited = useWaited(!isPending);
   const [openStack, setOpenStack] = useState<string | null>(null);
 
   const view = data ? clusterView(data, search, openStack) : null;
@@ -84,44 +87,46 @@ function ClusterPage() {
           </PendingButton>
         </div>
       </div>
-      {error && (
-        <Alert variant="destructive">
-          <AlertTitle>{m.cluster_page_unavailable()}</AlertTitle>
-          <AlertDescription>{describeError(error)}</AlertDescription>
-          <AlertAction>
-            <Button type="button" variant="outline" size="sm" disabled={isRefetching} onClick={() => void refetch()}>
-              {m.common_actions_retry()}
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
-      {isPending && <p className="text-sm text-muted-foreground">{m.cluster_page_reading()}</p>}
-      {cluster && view && (
-        <>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {cluster.nodes.map(node => (
-              <NodeCard key={node.id} cluster={cluster} node={node} />
-            ))}
-          </div>
-          <section className="flex flex-col gap-3" aria-label={m.cluster_stacks_title()}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">{m.cluster_stacks_title()}</h2>
-              <div className="flex flex-wrap items-center gap-2">
-                <StackFilterMenus stacks={cluster.stacks} nodes={cluster.nodes} />
-              </div>
+      <FadeIn waited={waited}>
+        {error && (
+          <Alert variant="destructive">
+            <AlertTitle>{m.cluster_page_unavailable()}</AlertTitle>
+            <AlertDescription>{describeError(error)}</AlertDescription>
+            <AlertAction>
+              <Button type="button" variant="outline" size="sm" disabled={isRefetching} onClick={() => void refetch()}>
+                {m.common_actions_retry()}
+              </Button>
+            </AlertAction>
+          </Alert>
+        )}
+        {cluster && view && (
+          <>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {cluster.nodes.map(node => (
+                <NodeCard key={node.id} cluster={cluster} node={node} />
+              ))}
             </div>
-            {view.visible.length > 0 ? (
-              <StackTable stacks={view.visible} sort={view.sort} onSort={onSort} onOpen={setOpenStack} />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {cluster.stacks.length === 0 ? m.cluster_stacks_empty() : m.cluster_stacks_no_match()}
-              </p>
-            )}
-          </section>
-        </>
-      )}
-      {view?.empty && <ClusterEmpty empty={view.empty} />}
-      {view?.canSetUp && <SwarmSetup />}
+            <section className="flex flex-col gap-3" aria-label={m.cluster_stacks_title()}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold">{m.cluster_stacks_title()}</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StackFilterMenus stacks={cluster.stacks} nodes={cluster.nodes} />
+                </div>
+              </div>
+              {view.visible.length > 0 ? (
+                <StackTable stacks={view.visible} sort={view.sort} onSort={onSort} onOpen={setOpenStack} />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {cluster.stacks.length === 0 ? m.cluster_stacks_empty() : m.cluster_stacks_no_match()}
+                </p>
+              )}
+            </section>
+          </>
+        )}
+        {view?.empty && <ClusterEmpty empty={view.empty} />}
+        {view?.canSetUp && <SwarmSetup />}
+      </FadeIn>
+      {isPending && <Pending className="h-40 w-full" label={m.cluster_page_reading()} />}
       <StackSheet stack={view?.open ?? null} onClose={() => setOpenStack(null)} />
     </main>
   );

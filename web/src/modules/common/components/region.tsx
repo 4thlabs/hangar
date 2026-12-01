@@ -3,7 +3,9 @@ import { CatchBoundary } from "@tanstack/react-router";
 import { CircleAlertIcon } from "lucide-react";
 import { createContext, use, type ReactNode } from "react";
 import { ApiError } from "#libs/api";
+import { FadeIn, FadeInParts, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
+import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { m } from "#paraglide/messages.js";
@@ -32,8 +34,16 @@ type QueryRegionProps<TData> = {
    */
   readAfter?: number;
   failure: Failure;
-  /** What it shows until the query has data or has failed. */
+  /**
+   * What it shows until the query has data or has failed: a `Pending` of the size of what it will show, the loader
+   * saying what is read. A `Pending` of no size, saying `Reading…`, by default.
+   */
   fallback?: ReactNode;
+  /**
+   * What fades in once the query waited: the whole of what it shows (`whole`, the default), or only the parts that call
+   * `useFadeInPart` (`parts`), for a card whose fallback has its frame and title already, as a widget's.
+   */
+  fade?: "whole" | "parts";
   /** What it shows of the data. `undefined` data, as a `select` that keeps nothing, shows the fallback. */
   children: (data: TData) => ReactNode;
 };
@@ -44,25 +54,43 @@ type QueryRegionProps<TData> = {
  * failed; else the failure of the read, with a Retry; else the fallback. What the data renders sits in a boundary,
  * which shows the failure when it throws and renders again once the query's data changes. React logs the error.
  *
- * The region holds no state: the query comes back as any `useQuery` does, when a feed or a mutation makes it stale,
- * when the window gets the focus back, when the card mounts again, and on the Retry.
+ * What the cache held as the region mounted shows at once. What it waited for, the data or the failure, fades in
+ * (#268): the fallback is transparent, and its loader shows only past a delay, so that a fast read shows nothing first.
+ *
+ * The region holds no state of the query: it comes back as any `useQuery` does, when a feed or a mutation makes it
+ * stale, when the window gets the focus back, when the card mounts again, and on the Retry.
  */
-export function QueryRegion<TData>({ query, readAfter, failure, fallback = null, children }: QueryRegionProps<TData>) {
+export function QueryRegion<TData>({
+  query,
+  readAfter,
+  failure,
+  fallback = <Pending label={m.common_region_reading()} />,
+  fade = "whole",
+  children,
+}: QueryRegionProps<TData>) {
+  // What it shows of the cache: none of a copy read at `readAfter` or before.
+  const data = readAfter === undefined || query.dataUpdatedAt > readAfter ? query.data : undefined;
+  const waited = useWaited(data !== undefined);
+  const Fade = fade === "whole" ? FadeIn : FadeInParts;
   // Joins a read in flight rather than cancel it: a click during a focus read, or a second click, reads once.
   const readAgain = () => void query.refetch({ cancelRefetch: false });
 
-  if (query.data !== undefined && (readAfter === undefined || query.dataUpdatedAt > readAfter)) {
-    const data = query.data;
-
+  if (data !== undefined) {
     return (
-      <Caught resetKey={query.dataUpdatedAt} failure={failure} retry={readAgain}>
-        <Rendered render={() => children(data)} />
-      </Caught>
+      <Fade waited={waited}>
+        <Caught resetKey={query.dataUpdatedAt} failure={failure} retry={readAgain}>
+          <Rendered render={() => children(data)} />
+        </Caught>
+      </Fade>
     );
   }
 
   if (query.isError) {
-    return <RegionFailureView cause="read" error={query.error} retry={readAgain} failure={failure} />;
+    return (
+      <Fade waited={waited}>
+        <RegionFailureView cause="read" error={query.error} retry={readAgain} failure={failure} />
+      </Fade>
+    );
   }
 
   return fallback;

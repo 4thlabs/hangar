@@ -285,6 +285,29 @@ describe("/apps", () => {
 
     expect(screen.queryByText("Reading Docker…")).toBeNull();
     expect(screen.getByText("jellyfin")).toBeDefined();
+    // What the cache held shows at once, never faded.
+    expect(screen.getByText("jellyfin").closest("[data-slot=fade-in]")?.className).toBe("contents");
+  });
+
+  it("shows a loader past a delay while Docker is read, then fades the apps in", async () => {
+    let answer: (read: ProjectSummary[]) => void = () => {};
+
+    appsPages();
+    network.use(getDockerProjectsMockHandler(() => new Promise<ProjectSummary[]>(resolve => (answer = resolve))));
+    renderAt("/apps");
+
+    const loader = await screen.findByText("Reading Docker…");
+
+    expect(loader.getAttribute("role")).toBe("status");
+    expect(loader.classList.contains("delay-loader")).toBe(true);
+    expect(loader.closest("[data-slot=pending]")).not.toBeNull();
+
+    act(() => answer(projects));
+
+    const shown = await screen.findByText("jellyfin");
+
+    expect(screen.queryByText("Reading Docker…")).toBeNull();
+    expect(shown.closest("[data-slot=fade-in]")?.classList.contains("*:animate-in")).toBe(true);
   });
 
   it("makes each Docker read once as the page loads", async () => {
@@ -418,6 +441,18 @@ describe("/apps", () => {
 });
 
 describe("/apps/:project", () => {
+  it("shows a loader past a delay while the app is read", async () => {
+    appsPages();
+    // Never answered.
+    network.use(getDockerProjectMockHandler(() => new Promise<ProjectDetail>(() => {})));
+    renderAt("/apps/alpha");
+
+    const loader = await screen.findByText("Reading Docker…");
+
+    expect(loader.getAttribute("role")).toBe("status");
+    expect(loader.classList.contains("delay-loader")).toBe(true);
+  });
+
   it("shows the services of the app and their containers", async () => {
     appsPages();
     renderAt("/apps/alpha");
