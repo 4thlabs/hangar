@@ -5,7 +5,6 @@ import { createContext, use, type ReactNode } from "react";
 import { ApiError } from "#libs/api";
 import { FadeIn, FadeInParts, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
-import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { m } from "#paraglide/messages.js";
@@ -40,8 +39,8 @@ type QueryRegionProps<TData> = {
    */
   fallback?: ReactNode;
   /**
-   * What fades in once the query waited: the whole of what it shows (`whole`, the default), or only the parts that call
-   * `useFadeInPart` (`parts`), for a card whose fallback has its frame and title already, as a widget's.
+   * What fades in: the whole of what it shows (`whole`, the default), or only the parts that call `useFadeInPart`
+   * (`parts`), for a card whose fallback has its frame and title already, as a widget's.
    */
   fade?: "whole" | "parts";
   /** What it shows of the data. `undefined` data, as a `select` that keeps nothing, shows the fallback. */
@@ -54,8 +53,8 @@ type QueryRegionProps<TData> = {
  * failed; else the failure of the read, with a Retry; else the fallback. What the data renders sits in a boundary,
  * which shows the failure when it throws and renders again once the query's data changes. React logs the error.
  *
- * What the cache held as the region mounted shows at once. What it waited for, the data or the failure, fades in
- * (#268): the fallback is transparent, and its loader shows only past a delay, so that a fast read shows nothing first.
+ * What it shows, the data or the failure, fades in as it mounts, from the cache or not (#268). The fallback is
+ * transparent, and its loader shows only past a delay, so that a fast read shows nothing first.
  *
  * The region holds no state of the query: it comes back as any `useQuery` does, when a feed or a mutation makes it
  * stale, when the window gets the focus back, when the card mounts again, and on the Retry.
@@ -70,14 +69,13 @@ export function QueryRegion<TData>({
 }: QueryRegionProps<TData>) {
   // What it shows of the cache: none of a copy read at `readAfter` or before.
   const data = readAfter === undefined || query.dataUpdatedAt > readAfter ? query.data : undefined;
-  const waited = useWaited(data !== undefined);
   const Fade = fade === "whole" ? FadeIn : FadeInParts;
   // Joins a read in flight rather than cancel it: a click during a focus read, or a second click, reads once.
   const readAgain = () => void query.refetch({ cancelRefetch: false });
 
   if (data !== undefined) {
     return (
-      <Fade waited={waited}>
+      <Fade>
         <Caught resetKey={query.dataUpdatedAt} failure={failure} retry={readAgain}>
           <Rendered render={() => children(data)} />
         </Caught>
@@ -87,7 +85,7 @@ export function QueryRegion<TData>({
 
   if (query.isError) {
     return (
-      <Fade waited={waited}>
+      <Fade>
         <RegionFailureView cause="read" error={query.error} retry={readAgain} failure={failure} />
       </Fade>
     );

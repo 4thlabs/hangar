@@ -285,8 +285,8 @@ describe("/apps", () => {
 
     expect(screen.queryByText("Reading Docker…")).toBeNull();
     expect(screen.getByText("jellyfin")).toBeDefined();
-    // What the cache held shows at once, never faded.
-    expect(screen.getByText("jellyfin").closest("[data-slot=fade-in]")?.className).toBe("contents");
+    // What the cache held fades in as what was waited for does.
+    expect(screen.getByText("jellyfin").closest("[data-slot=fade-in]")?.classList.contains("*:animate-in")).toBe(true);
   });
 
   it("shows a loader past a delay while Docker is read, then fades the apps in", async () => {

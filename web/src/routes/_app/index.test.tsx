@@ -202,7 +202,7 @@ describe("/", () => {
     );
   });
 
-  it("fades in the columns it waited for", async () => {
+  it("fades in its columns", async () => {
     dashboard();
     renderAt("/");
 

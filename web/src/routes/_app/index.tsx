@@ -5,7 +5,6 @@ import type { WidgetPlacement } from "#libs/api";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { RenderRegion } from "#modules/common/components/region.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
-import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { Alert, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { widgetsQueries } from "#modules/widgets/api/widgets-queries.ts";
 import { WidgetCardFailure } from "#modules/widgets/components/widget-states.tsx";
@@ -51,7 +50,6 @@ function PlacedRegion({ placement }: { placement: WidgetPlacement }) {
  */
 function DashboardPage() {
   const { data: placements, error } = useQuery(widgetsQueries.placements());
-  const waited = useWaited(placements !== undefined || error !== null);
 
   const title = <title>{m.widgets_dashboard_document_title()}</title>;
 
@@ -59,7 +57,7 @@ function DashboardPage() {
     return (
       <main>
         {title}
-        <FadeIn waited={waited}>
+        <FadeIn>
           <Alert variant="destructive">
             <CircleAlertIcon aria-hidden="true" />
             <AlertTitle>{m.widgets_dashboard_read_failed()}</AlertTitle>
@@ -85,7 +83,7 @@ function DashboardPage() {
   return (
     <main>
       {title}
-      <FadeIn waited={waited}>
+      <FadeIn>
         <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-[1fr_3fr_1fr]">
           {columnNumbers.map(column => {
             const inColumn = placements.filter(placement => placement.column === column);

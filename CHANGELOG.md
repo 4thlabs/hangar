@@ -21,9 +21,9 @@ All notable changes to Hangar are written in this file. The format follows
   within 10 seconds while the server follows the daemon's events, within about a minute when the daemon refuses them,
   and the swarm's within about 20 seconds (#265).
 - The pages no longer show grey skeletons or a "Reading…" line while they read. A read that waits keeps its place,
-  empty and transparent; past 600 ms a loader fades in, saying what is read; and what it waited for fades in over
-  300 ms. A fast read shows nothing first, and what the page has already read shows at once. A widget keeps its frame
-  and its title while it reads. Nothing fades under the reduced motion setting (#268).
+  empty and transparent, and past 600 ms a loader fades in, saying what is read. What a page shows, read now or
+  already, fades in over 100 ms. A widget keeps its frame and its title while it reads. Nothing fades under the
+  reduced motion setting (#268).
 
 ### Removed
 

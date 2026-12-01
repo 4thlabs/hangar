@@ -4,7 +4,6 @@ import { PlusIcon } from "lucide-react";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { searchByName } from "#modules/common/helpers/search-by-name.ts";
-import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { buttonVariants } from "#modules/common/ui/button.tsx";
 import { storeQueries } from "#modules/store/api/store-queries.ts";
 import { StoreAppCard } from "#modules/store/components/store-app-card.tsx";
@@ -24,7 +23,6 @@ function StorePage() {
   const search = useSearch({ from: "/_app/store/" });
   const filters = parseStoreFilters(search.filter);
   const { data, error, isPending } = useQuery(storeQueries.apps(filters));
-  const waited = useWaited(!isPending);
   const apps = searchByName(search.q ?? "", data?.apps ?? []);
   const total = (data?.counts.installed ?? 0) + (data?.counts.available ?? 0);
 
@@ -41,7 +39,7 @@ function StorePage() {
           </Link>
         </div>
       </div>
-      <FadeIn waited={waited}>
+      <FadeIn>
         {error && <p className="text-sm text-destructive">{describeError(error)}</p>}
         {apps.length > 0 && (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">

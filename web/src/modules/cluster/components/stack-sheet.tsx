@@ -114,7 +114,8 @@ export function StackSheet({ stack, onClose }: StackSheetProps) {
             <p className="text-sm text-muted-foreground">{m.cluster_sheet_not_deployed()}</p>
           )}
           {deploy.stack === name && <DeployOutputSection deploy={deploy} />}
-          {deployed && <StackTasks stack={name} />}
+          {/* Keyed: another stack's tasks are another view, which mounts and fades in on its own. */}
+          {deployed && <StackTasks key={name} stack={name} />}
         </div>
       </SheetContent>
       <ConfirmDialog
