@@ -25,15 +25,15 @@ export type WidgetLooks = {
   icon: WidgetIcon;
   /** The size and layout classes of its card. */
   className?: string;
-  /** Shown in the header, the skeleton and the error state. */
+  /** Shown in the header, the pending card and the error state. */
   title: () => string;
   /** Shown in the error state, below "<title> is unavailable". */
   errorDescription: () => string;
 };
 
-/** What names a widget on its card, its skeleton and its error state, its words called. */
+/** What names a widget on its card, its pending card and its error state, its words called. */
 export type WidgetLook = {
-  /** Shown in the header, the skeleton and the error state. */
+  /** Shown in the header, the pending card and the error state. */
   title: string;
   /** Shown in the error state, below "<title> is unavailable". */
   errorDescription: string;

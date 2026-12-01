@@ -2,7 +2,7 @@ import { cn } from "cn";
 import { ExternalLinkIcon } from "lucide-react";
 import { Children, Fragment, type ComponentProps, type ReactNode } from "react";
 import { compactRelativeTime, relativeTime } from "#libs/format";
-import { useFadeInPart } from "#modules/common/components/pending.tsx";
+import { useFadeInLine, useFadeInPart } from "#modules/common/components/pending.tsx";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
 import type { WidgetIcon } from "#modules/widgets/helpers/widget-appearance.ts";
 import { formatInteger } from "#modules/widgets/helpers/widget-format.ts";
@@ -30,17 +30,23 @@ export function WidgetHeader({
   title,
   ...props
 }: WidgetHeaderProps) {
+  // What the read adds to the header its fallback showed: the link's icon fades in, and the line's colour, its place
+  // kept by the fallback in a transparent colour.
+  const fade = useFadeInPart();
+  const line = useFadeInLine();
+  const hasLine = Boolean(description) || bordered;
+
   const titleContent = (
     <>
       <WidgetIconImage icon={icon} />
       {title.toUpperCase()}
-      {href && <ExternalLinkIcon aria-hidden="true" className="size-3.5" />}
+      {href && <ExternalLinkIcon aria-hidden="true" className={cn("size-3.5", fade)} />}
     </>
   );
 
   return (
     <CardHeader
-      className={cn("pt-3 [.border-b]:pb-3", description && "gap-0 border-b", bordered && "border-b", className)}
+      className={cn("pt-3 [.border-b]:pb-3", description && "gap-0", hasLine && cn("border-b", line), className)}
       {...props}
     >
       <CardTitle className="inline-flex items-center gap-1.5 text-sm tracking-wide">

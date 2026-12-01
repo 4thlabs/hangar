@@ -3,7 +3,7 @@ import { CatchBoundary } from "@tanstack/react-router";
 import { CircleAlertIcon } from "lucide-react";
 import { createContext, use, type ReactNode } from "react";
 import { ApiError } from "#libs/api";
-import { FadeIn, FadeInParts, Pending } from "#modules/common/components/pending.tsx";
+import { FadeIn, FadeInParts, Pending, useFadeInPart, useFadesInParts } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
@@ -138,8 +138,10 @@ function Caught({ failure, resetKey, retry, children }: CaughtProps) {
  */
 function CaughtFailure({ error, reset }: { error: unknown; reset: () => void }) {
   const { failure, retry } = use(CaughtFailureContext);
+  const caught = <RegionFailureView cause="render" error={error} retry={retry ?? reset} failure={failure} />;
 
-  return <RegionFailureView cause="render" error={error} retry={retry ?? reset} failure={failure} />;
+  // Fades in as every failure does: its parts alone under a widget's region, which fades them.
+  return useFadesInParts() ? caught : <FadeIn>{caught}</FadeIn>;
 }
 
 /** Calls `render` inside the boundary, so that a `children` function that throws is caught too. */
@@ -149,12 +151,15 @@ function Rendered({ render }: { render: () => ReactNode }) {
 
 /** A failed region: its own failure, or an alert with a Retry. */
 function RegionFailureView({ failure, ...shown }: RegionFailure & { failure: Failure }) {
+  // A part of its region, under `fade="parts"`: the alert fades in on its own there.
+  const fade = useFadeInPart();
+
   if (typeof failure !== "string") {
     return failure(shown);
   }
 
   return (
-    <Alert variant="destructive">
+    <Alert variant="destructive" className={fade}>
       <CircleAlertIcon aria-hidden="true" />
       <AlertTitle>{failure}</AlertTitle>
       {/* Only the server says why: an error of the page's own, as a component that threw, means nothing to its reader. */}

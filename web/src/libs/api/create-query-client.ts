@@ -59,7 +59,7 @@ export function createQueryClient(onUnauthorized: () => void = () => {}): QueryC
         // makes its reads stale at once, and a poll's `refetchInterval` reads again whatever the `staleTime`.
         staleTime: 15_000,
         // A read stays in the tab until the page is reloaded, the maintainer's decision (#255): a page seen once shows
-        // its last data at once, never its skeleton again, and reads again behind it as its `staleTime` says. Query's
+        // its last data at once, never its loader again, and reads again behind it as its `staleTime` says. Query's
         // default dropped a read 5 minutes after its last observer left.
         gcTime: Infinity,
       },

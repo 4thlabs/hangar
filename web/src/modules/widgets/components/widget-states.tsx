@@ -18,7 +18,8 @@ export function WidgetPending({ look }: { look: WidgetLook }) {
       aria-label={m.widgets_states_loading({ title: look.title })}
       aria-busy="true"
     >
-      <WidgetHeader icon={look.icon} title={look.title} />
+      {/* Bordered as every widget's header once read, the line transparent until it is: its place does not move. */}
+      <WidgetHeader bordered className="border-transparent" icon={look.icon} title={look.title} />
       <WidgetContent className="flex flex-1">
         <Pending className="flex-1" label={m.widgets_states_reading()} />
       </WidgetContent>
