@@ -37,7 +37,7 @@ function PlacedRegion({ placement }: { placement: WidgetPlacement }) {
   const look = widgetLook(entry);
 
   return (
-    <RenderRegion failure={({ retry }) => <WidgetCardFailure look={look} retry={retry} />}>
+    <RenderRegion fade={false} failure={({ retry }) => <WidgetCardFailure look={look} retry={retry} />}>
       <entry.card placement={placement} />
     </RenderRegion>
   );
@@ -79,29 +79,28 @@ function DashboardPage() {
     );
   }
 
-  // The grid is a div in the main: the frame makes every main a flex column, by a rule more specific than `grid`.
+  // The grid is a div in the main: the frame makes every main a flex column, by a rule more specific than `grid`. It
+  // does not fade in: the dashboard is its widgets, and a widget never fades.
   return (
     <main>
       {title}
-      <FadeIn>
-        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-[1fr_3fr_1fr]">
-          {columnNumbers.map(column => {
-            const inColumn = placements.filter(placement => placement.column === column);
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-[1fr_3fr_1fr]">
+        {columnNumbers.map(column => {
+          const inColumn = placements.filter(placement => placement.column === column);
 
-            if (inColumn.length === 0) {
-              return null;
-            }
+          if (inColumn.length === 0) {
+            return null;
+          }
 
-            return (
-              <div key={column} className={columnClassNames[column]}>
-                {inColumn.map(placement => (
-                  <PlacedRegion key={placement.key} placement={placement} />
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      </FadeIn>
+          return (
+            <div key={column} className={columnClassNames[column]}>
+              {inColumn.map(placement => (
+                <PlacedRegion key={placement.key} placement={placement} />
+              ))}
+            </div>
+          );
+        })}
+      </div>
     </main>
   );
 }

@@ -35,7 +35,7 @@ export function ServiceWidget<Data extends object, Failure extends Error, Params
     <QueryRegion
       query={parts}
       fallback={<WidgetPending look={look} />}
-      fade="parts"
+      fade={false}
       failure={failure => <WidgetFailure look={look} {...failure} />}
     >
       {children}

@@ -2,7 +2,6 @@ import { cn } from "cn";
 import { ExternalLinkIcon } from "lucide-react";
 import { Children, Fragment, type ComponentProps, type ReactNode } from "react";
 import { compactRelativeTime, relativeTime } from "#libs/format";
-import { useFadeInLine, useFadeInPart } from "#modules/common/components/pending.tsx";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
 import type { WidgetIcon } from "#modules/widgets/helpers/widget-appearance.ts";
 import { formatInteger } from "#modules/widgets/helpers/widget-format.ts";
@@ -30,23 +29,17 @@ export function WidgetHeader({
   title,
   ...props
 }: WidgetHeaderProps) {
-  // What the read adds to the header its fallback showed: the link's icon fades in, and the line's colour, its place
-  // kept by the fallback in a transparent colour.
-  const fade = useFadeInPart();
-  const line = useFadeInLine();
-  const hasLine = Boolean(description) || bordered;
-
   const titleContent = (
     <>
       <WidgetIconImage icon={icon} />
       {title.toUpperCase()}
-      {href && <ExternalLinkIcon aria-hidden="true" className={cn("size-3.5", fade)} />}
+      {href && <ExternalLinkIcon aria-hidden="true" className="size-3.5" />}
     </>
   );
 
   return (
     <CardHeader
-      className={cn("pt-3 [.border-b]:pb-3", description && "gap-0", hasLine && cn("border-b", line), className)}
+      className={cn("pt-3 [.border-b]:pb-3", description && "gap-0 border-b", bordered && "border-b", className)}
       {...props}
     >
       <CardTitle className="inline-flex items-center gap-1.5 text-sm tracking-wide">
@@ -58,17 +51,10 @@ export function WidgetHeader({
           titleContent
         )}
       </CardTitle>
-      {description && <WidgetDescription>{description}</WidgetDescription>}
+      {description && (
+        <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">{description}</CardDescription>
+      )}
     </CardHeader>
-  );
-}
-
-/** What the header says of the data, below the title: faded in with the content. */
-function WidgetDescription({ children }: { children: ReactNode }) {
-  const fade = useFadeInPart();
-
-  return (
-    <CardDescription className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", fade)}>{children}</CardDescription>
   );
 }
 
@@ -84,11 +70,8 @@ export function WidgetMetadata({ children }: { children: ReactNode }) {
   ));
 }
 
-/** The body of the card: faded in as it mounts, while its frame and title stay (`QueryRegion`'s `parts`). */
 export function WidgetContent({ className, ...props }: ComponentProps<typeof CardContent>) {
-  const fade = useFadeInPart();
-
-  return <CardContent className={cn(className, fade)} {...props} />;
+  return <CardContent className={className} {...props} />;
 }
 
 export function WidgetMetricGrid({ className, ...props }: ComponentProps<"dl">) {
@@ -184,12 +167,9 @@ type WidgetFooterProps = Omit<ComponentProps<typeof CardFooter>, "title"> & {
   title?: string;
 };
 
-/** The foot of the card: faded in with its content. */
 export function WidgetFooter({ children, className, title, ...props }: WidgetFooterProps) {
-  const fade = useFadeInPart();
-
   return (
-    <CardFooter className={cn("flex-col items-start gap-2", className, fade)} {...props}>
+    <CardFooter className={cn("flex-col items-start gap-2", className)} {...props}>
       {title && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</p>}
       {children}
     </CardFooter>
