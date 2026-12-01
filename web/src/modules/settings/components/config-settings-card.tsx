@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { SaveIcon } from "lucide-react";
 import { useState } from "react";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
+import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { toastSuccess } from "#modules/common/components/toast.ts";
 import { YamlEditor } from "#modules/common/components/yaml-editor.tsx";
@@ -28,7 +29,16 @@ export function ConfigSettingsCard() {
           before it is written.
         </CardDescription>
       </CardHeader>
-      <QueryRegion query={config} readAfter={cachedAt} failure={m.settings_config_show_failed()}>
+      <QueryRegion
+        query={config}
+        readAfter={cachedAt}
+        failure={m.settings_config_show_failed()}
+        fallback={
+          <CardContent>
+            <Pending className="h-[60vh] w-full" label={m.settings_config_reading()} />
+          </CardContent>
+        }
+      >
         {read => (
           <>
             {config.error && (

@@ -48,6 +48,16 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/*
+ * How what a read shows comes in (#268), for every page, card and widget, read by `Pending` and `FadeIn`
+ * (`modules/common/components/pending.tsx`): a read that waits shows its loader past `loader`, faded in, and what it
+ * waited for fades in over `fade`. tw-animate-css's `delay-loader` and `animation-duration-fade` read them.
+ */
+@theme {
+  --animation-delay-loader: 600ms;
+  --animation-duration-fade: 300ms;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

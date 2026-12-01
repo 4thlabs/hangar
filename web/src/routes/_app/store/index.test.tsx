@@ -47,6 +47,17 @@ afterEach(() => {
 });
 
 describe("/store", () => {
+  it("shows a loader past a delay while the store is read", async () => {
+    // Never answered.
+    network.use(getStoreAppsMockHandler(() => new Promise<StoreApps>(() => {})));
+    renderAt("/store");
+
+    const loader = await screen.findByText("Loading the store…");
+
+    expect(loader.getAttribute("role")).toBe("status");
+    expect(loader.classList.contains("delay-loader")).toBe(true);
+  });
+
   it("links each app to its editor", async () => {
     network.use(getStoreAppsMockHandler(listing));
     renderAt("/store");

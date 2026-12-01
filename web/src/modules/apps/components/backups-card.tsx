@@ -7,12 +7,12 @@ import { backupArchiveUrl, backupsMutations, backupsQueries } from "#modules/app
 import { backupPlanParts, hasBackups } from "#modules/apps/helpers/backup-status.ts";
 import { formatSize } from "#modules/apps/helpers/metric-format.ts";
 import { ConfirmDialog } from "#modules/common/components/confirm-dialog.tsx";
+import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { toastFailure, toastSuccess } from "#modules/common/components/toast.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Button } from "#modules/common/ui/button.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
-import { Skeleton } from "#modules/common/ui/skeleton.tsx";
 import { Spinner } from "#modules/common/ui/spinner.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#modules/common/ui/table.tsx";
 import { m } from "#paraglide/messages.js";
@@ -25,7 +25,11 @@ export function BackupsCard({ project }: { project: string }) {
   const backups = useQuery(backupsQueries.status(project));
 
   return (
-    <QueryRegion query={backups} failure={m.apps_backups_read_failed()} fallback={<Skeleton className="h-24 w-full" />}>
+    <QueryRegion
+      query={backups}
+      failure={m.apps_backups_read_failed()}
+      fallback={<Pending className="h-24 w-full" label={m.apps_backups_reading()} />}
+    >
       {status => hasBackups(status) && <AppBackups project={project} status={status} error={backups.error} />}
     </QueryRegion>
   );

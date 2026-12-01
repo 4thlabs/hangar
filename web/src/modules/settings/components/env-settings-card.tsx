@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { EyeIcon, EyeOffIcon, KeyRoundIcon, PlusIcon, SaveIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
+import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { toastSuccess } from "#modules/common/components/toast.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
@@ -45,7 +46,16 @@ export function EnvSettingsCard() {
           page are kept.
         </CardDescription>
       </CardHeader>
-      <QueryRegion query={env} readAfter={cachedAt} failure={m.settings_env_show_failed()}>
+      <QueryRegion
+        query={env}
+        readAfter={cachedAt}
+        failure={m.settings_env_show_failed()}
+        fallback={
+          <CardContent>
+            <Pending className="h-24 w-full" label={m.settings_env_reading()} />
+          </CardContent>
+        }
+      >
         {read => (
           <>
             {env.error && (

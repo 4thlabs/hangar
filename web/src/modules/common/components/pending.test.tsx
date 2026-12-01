@@ -1,0 +1,65 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
+
+afterEach(cleanup);
+
+// jsdom applies no CSS: these check the classes.
+describe("Pending", () => {
+  it("keeps the size of what it waits for, with no fill and no pulse", () => {
+    const { container } = render(<Pending className="h-24 w-full" label="Reading the jobs…" />);
+    const place = container.querySelector("[data-slot=pending]");
+    const classes = [...(place?.classList ?? []), ...screen.getByRole("status").classList];
+
+    expect(place?.classList.contains("h-24")).toBe(true);
+    expect(place?.getAttribute("aria-busy")).toBe("true");
+    expect(classes.filter(name => name.startsWith("bg-") || name === "animate-pulse")).toEqual([]);
+  });
+
+  it("shows its loader past a delay, faded in, and only waits it under reduced motion", () => {
+    render(<Pending label="Reading the jobs…" />);
+
+    const loader = screen.getByRole("status");
+
+    expect(loader.textContent).toBe("Reading the jobs…");
+    expect([...loader.classList]).toEqual(
+      expect.arrayContaining([
+        "animate-in",
+        "fade-in-0",
+        "delay-loader",
+        "fill-mode-backwards",
+        "animation-duration-fade",
+        "motion-reduce:animation-duration-0",
+      ]),
+    );
+
+    // Not `animate-none`, which would drop the delay and show the loader at once.
+    expect(loader.classList.contains("motion-reduce:animate-none")).toBe(false);
+  });
+});
+
+describe("FadeIn", () => {
+  it("fades in each of its children when the read waited, in a box that lays out nothing", () => {
+    render(
+      <FadeIn waited>
+        <p>read</p>
+      </FadeIn>,
+    );
+
+    const box = screen.getByText("read").parentElement;
+
+    expect([...(box?.classList ?? [])]).toEqual(
+      expect.arrayContaining(["contents", "*:animate-in", "*:fade-in-0", "*:animation-duration-fade"]),
+    );
+  });
+
+  it("shows at once what was there already", () => {
+    render(
+      <FadeIn waited={false}>
+        <p>cached</p>
+      </FadeIn>,
+    );
+
+    expect(screen.getByText("cached").parentElement?.className).toBe("contents");
+  });
+});

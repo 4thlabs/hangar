@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { CircleAlertIcon } from "lucide-react";
 import type { WidgetPlacement } from "#libs/api";
+import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { RenderRegion } from "#modules/common/components/region.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
+import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { Alert, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { widgetsQueries } from "#modules/widgets/api/widgets-queries.ts";
 import { WidgetCardFailure } from "#modules/widgets/components/widget-states.tsx";
@@ -49,6 +51,7 @@ function PlacedRegion({ placement }: { placement: WidgetPlacement }) {
  */
 function DashboardPage() {
   const { data: placements, error } = useQuery(widgetsQueries.placements());
+  const waited = useWaited(placements !== undefined || error !== null);
 
   const title = <title>{m.widgets_dashboard_document_title()}</title>;
 
@@ -56,11 +59,13 @@ function DashboardPage() {
     return (
       <main>
         {title}
-        <Alert variant="destructive">
-          <CircleAlertIcon aria-hidden="true" />
-          <AlertTitle>{m.widgets_dashboard_read_failed()}</AlertTitle>
-          <AlertDescription>{describeError(error)}</AlertDescription>
-        </Alert>
+        <FadeIn waited={waited}>
+          <Alert variant="destructive">
+            <CircleAlertIcon aria-hidden="true" />
+            <AlertTitle>{m.widgets_dashboard_read_failed()}</AlertTitle>
+            <AlertDescription>{describeError(error)}</AlertDescription>
+          </Alert>
+        </FadeIn>
       </main>
     );
   }
@@ -69,9 +74,9 @@ function DashboardPage() {
     return (
       <main aria-busy="true">
         {title}
-        {/* The background's colour, not a skeleton: the placements most often come a frame or two later, and a block of
-            its own colour would flash before the columns. Each card shows its own skeleton. */}
-        <div className="h-40 w-full" />
+        {/* Transparent: the placements most often come a frame or two later, and a block of its own colour would flash
+            before the columns. Each card shows its own frame and title as it reads. */}
+        <Pending className="h-40 w-full" label={m.widgets_dashboard_reading()} />
       </main>
     );
   }
@@ -80,23 +85,25 @@ function DashboardPage() {
   return (
     <main>
       {title}
-      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-[1fr_3fr_1fr]">
-        {columnNumbers.map(column => {
-          const inColumn = placements.filter(placement => placement.column === column);
+      <FadeIn waited={waited}>
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-[1fr_3fr_1fr]">
+          {columnNumbers.map(column => {
+            const inColumn = placements.filter(placement => placement.column === column);
 
-          if (inColumn.length === 0) {
-            return null;
-          }
+            if (inColumn.length === 0) {
+              return null;
+            }
 
-          return (
-            <div key={column} className={columnClassNames[column]}>
-              {inColumn.map(placement => (
-                <PlacedRegion key={placement.key} placement={placement} />
-              ))}
-            </div>
-          );
-        })}
-      </div>
+            return (
+              <div key={column} className={columnClassNames[column]}>
+                {inColumn.map(placement => (
+                  <PlacedRegion key={placement.key} placement={placement} />
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </FadeIn>
     </main>
   );
 }

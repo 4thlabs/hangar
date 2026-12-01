@@ -3,7 +3,7 @@ import type { WidgetPlacement } from "#libs/api";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import type { WidgetLook } from "#modules/widgets/helpers/widget-appearance.ts";
 import { useServiceRead, type ServiceParts, type ServiceQuery } from "#modules/widgets/hooks/use-service-read.ts";
-import { WidgetFailure, WidgetSkeleton } from "./widget-states.tsx";
+import { WidgetFailure, WidgetPending } from "./widget-states.tsx";
 
 type ServiceWidgetProps<Data, Failure, Params, Read> = {
   /** The service's read, from `servicesQueries`. */
@@ -17,10 +17,10 @@ type ServiceWidgetProps<Data, Failure, Params, Read> = {
 };
 
 /**
- * A widget that reads its service, in its own region: its skeleton while the parts come, its error when its service did
- * not answer, and its card once read, which renders the next answer when it threw on one. Each widget waits for its own:
- * a slow service holds its card alone. A card that has data keeps it when it is read again and that fails: the server
- * serves a service's last answer 15 minutes past the widget's `ttl`, and says when it is too old.
+ * A widget that reads its service, in its own region: its frame and title while the parts come, its error when its
+ * service did not answer, and its card once read, which renders the next answer when it threw on one. Each widget waits
+ * for its own: a slow service holds its card alone. A card that has data keeps it when it is read again and that fails:
+ * the server serves a service's last answer 15 minutes past the widget's `ttl`, and says when it is too old.
  */
 export function ServiceWidget<Data extends object, Failure extends Error, Params extends object, Read extends Params>({
   query,
@@ -34,7 +34,8 @@ export function ServiceWidget<Data extends object, Failure extends Error, Params
   return (
     <QueryRegion
       query={parts}
-      fallback={<WidgetSkeleton look={look} />}
+      fallback={<WidgetPending look={look} />}
+      fade="parts"
       failure={failure => <WidgetFailure look={look} {...failure} />}
     >
       {children}

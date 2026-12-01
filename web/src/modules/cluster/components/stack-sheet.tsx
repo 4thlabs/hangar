@@ -10,6 +10,7 @@ import { isDeployed } from "#modules/cluster/helpers/cluster-stacks.ts";
 import { useStackDeploy } from "#modules/cluster/hooks/use-stack-deploy.ts";
 import { ConfirmDialog } from "#modules/common/components/confirm-dialog.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
+import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { toastFailure, toastSuccess } from "#modules/common/components/toast.ts";
 import { commonLabels } from "#modules/common/helpers/common-labels.ts";
@@ -18,7 +19,6 @@ import { useNow } from "#modules/common/hooks/use-now.ts";
 import { Badge } from "#modules/common/ui/badge.tsx";
 import { Button, buttonVariants } from "#modules/common/ui/button.tsx";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "#modules/common/ui/sheet.tsx";
-import { Skeleton } from "#modules/common/ui/skeleton.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#modules/common/ui/table.tsx";
 import { m } from "#paraglide/messages.js";
 
@@ -186,7 +186,7 @@ function StackTasks({ stack }: { stack: string }) {
       <QueryRegion
         query={tasks}
         failure={m.cluster_sheet_tasks_read_failed()}
-        fallback={<Skeleton className="h-32 w-full" />}
+        fallback={<Pending className="h-32 w-full" label={m.cluster_sheet_tasks_reading()} />}
       >
         {read => (
           <>

@@ -1,14 +1,17 @@
 import { CircleAlertIcon } from "lucide-react";
+import { Pending } from "#modules/common/components/pending.tsx";
 import { RetryButton, type RegionFailure } from "#modules/common/components/region.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
-import { Skeleton } from "#modules/common/ui/skeleton.tsx";
 import type { WidgetLook } from "#modules/widgets/helpers/widget-appearance.ts";
 import { m } from "#paraglide/messages.js";
 import { WidgetCard, WidgetContent, WidgetHeader } from "./widget.tsx";
 
-/** The card of a widget whose data is not in yet, of the size it will have. */
-export function WidgetSkeleton({ look }: { look: WidgetLook }) {
+/**
+ * The card of a widget whose data is not in yet, of the size it will have: its frame and its title, which are the
+ * card's once read, so that nothing flashes, and past a delay a loader inside it.
+ */
+export function WidgetPending({ look }: { look: WidgetLook }) {
   return (
     <WidgetCard
       className={look.className}
@@ -16,8 +19,8 @@ export function WidgetSkeleton({ look }: { look: WidgetLook }) {
       aria-busy="true"
     >
       <WidgetHeader icon={look.icon} title={look.title} />
-      <WidgetContent className="flex flex-1 items-center">
-        <Skeleton className="h-2 w-full" />
+      <WidgetContent className="flex flex-1">
+        <Pending className="flex-1" label={m.widgets_states_reading()} />
       </WidgetContent>
     </WidgetCard>
   );

@@ -21,9 +21,11 @@ import { filterProjects } from "#modules/apps/helpers/project-filter.ts";
 import { useComposeCommand } from "#modules/apps/hooks/use-compose-command.ts";
 import { useDockerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
+import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { composeSubject } from "#modules/common/helpers/compose-actions.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { nextSort, serializeSort } from "#modules/common/helpers/table-sort.ts";
+import { useWaited } from "#modules/common/hooks/use-waited.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#modules/common/ui/empty.tsx";
@@ -107,6 +109,7 @@ function AppsPage() {
   const search = useSearch({ from: "/_app/apps/" });
   const navigate = useNavigate({ from: "/apps/" });
   const { data, error, isPending, refetch, isRefetching } = useQuery(dockerQueries.projects());
+  const waited = useWaited(!isPending);
   const projects = data ?? [];
   const sort = parseAppsSort(search.sort);
 
@@ -147,42 +150,44 @@ function AppsPage() {
           <AppsFilterMenus projects={projects} />
         </div>
       </div>
-      {error && (
-        <Alert variant="destructive">
-          <AlertTitle>{m.apps_list_read_failed()}</AlertTitle>
-          <AlertDescription>{describeError(error)}</AlertDescription>
-          <AlertAction>
-            <Button type="button" variant="outline" size="sm" disabled={isRefetching} onClick={() => void refetch()}>
-              {m.common_actions_retry()}
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
-      {/* A read again that failed shows why alone, not the apps as they were below it. */}
-      {data && !error && (
-        <>
-          <AppsTotals projects={projects} />
-          <RunningBatches compose={compose} />
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted-foreground" aria-live="polite">
-              {selectionLabel}
-            </span>
-            <ComposeOperationButtons compose={compose} size="sm" />
-          </div>
-          {visible.length > 0 ? (
-            <AppsTable
-              projects={visible}
-              sort={sort}
-              onSort={onSort}
-              selection={selection}
-              onSelectionChange={setSelection}
-            />
-          ) : (
-            <NoApps isInstalled={projects.length > 0} />
-          )}
-        </>
-      )}
-      {isPending && <p className="text-sm text-muted-foreground">{m.apps_list_reading()}</p>}
+      <FadeIn waited={waited}>
+        {error && (
+          <Alert variant="destructive">
+            <AlertTitle>{m.apps_list_read_failed()}</AlertTitle>
+            <AlertDescription>{describeError(error)}</AlertDescription>
+            <AlertAction>
+              <Button type="button" variant="outline" size="sm" disabled={isRefetching} onClick={() => void refetch()}>
+                {m.common_actions_retry()}
+              </Button>
+            </AlertAction>
+          </Alert>
+        )}
+        {/* A read again that failed shows why alone, not the apps as they were below it. */}
+        {data && !error && (
+          <>
+            <AppsTotals projects={projects} />
+            <RunningBatches compose={compose} />
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted-foreground" aria-live="polite">
+                {selectionLabel}
+              </span>
+              <ComposeOperationButtons compose={compose} size="sm" />
+            </div>
+            {visible.length > 0 ? (
+              <AppsTable
+                projects={visible}
+                sort={sort}
+                onSort={onSort}
+                selection={selection}
+                onSelectionChange={setSelection}
+              />
+            ) : (
+              <NoApps isInstalled={projects.length > 0} />
+            )}
+          </>
+        )}
+      </FadeIn>
+      {isPending && <Pending className="h-40 w-full" label={m.apps_list_reading()} />}
       <ComposeDialogs compose={compose} subject={composeSubject(selected)} count={selected.length} />
     </main>
   );
