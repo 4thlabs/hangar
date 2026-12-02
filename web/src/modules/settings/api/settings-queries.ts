@@ -23,7 +23,7 @@ import {
 import { allDockerQueries } from "#modules/common/api/docker-queries.ts";
 import { jobsPollDelay } from "#modules/settings/helpers/job-text.ts";
 import { syncPollMs } from "#modules/settings/helpers/store-sync.ts";
-import { isSelfUpdateView } from "#modules/settings/helpers/wait-for-hangar.ts";
+import { hangarPollMs, isSelfUpdateView } from "#modules/settings/helpers/wait-for-hangar.ts";
 
 /**
  * How a file the page edits is read: anew each time its card opens, as a sync or an install may have changed it since,
@@ -60,8 +60,18 @@ export const settingsQueries = {
     getJobsListQueryOptions({
       query: { refetchInterval: query => jobsPollDelay(query.state.data ?? []) },
     }),
-  /** The image Hangar's update of itself pulls, or why it cannot update itself where it runs. Warmed. */
-  selfUpdate: () => getSelfUpdateStatusQueryOptions(),
+  /**
+   * The image Hangar's update of itself pulls, or why it cannot update itself where it runs. Warmed. Read again every
+   * 2 seconds while an update runs, until it does not: the page a reload loads may read it while the relay that
+   * created its server still exits.
+   */
+  selfUpdate: () =>
+    getSelfUpdateStatusQueryOptions({
+      query: {
+        refetchInterval: query =>
+          query.state.data?.state === "unavailable" && query.state.data.reason === "in_progress" ? hangarPollMs : false,
+      },
+    }),
 };
 
 /**
