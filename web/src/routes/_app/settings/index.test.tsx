@@ -926,6 +926,7 @@ describe("/settings#hangar", () => {
   it("says once, after the reload that followed an update, that Hangar was updated", async () => {
     sessionStorage.setItem("hangar.updated", "2.1.1-dev");
     settingsPage();
+    network.use(getSelfUpdateStatusMockHandler({ ...ready, last: "succeeded" }));
     renderAt("/settings#hangar");
 
     expect(await screen.findByText("Hangar was updated")).toBeDefined();
@@ -936,6 +937,18 @@ describe("/settings#hangar", () => {
     renderAt("/settings#hangar");
 
     expect(await screen.findByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
+    expect(screen.queryByText("Hangar was updated")).toBeNull();
+  });
+
+  it("says the update failed, after the reload, when the new server's relay failed", async () => {
+    // A failed pull, and Hangar restarted by its policy: a new server, which an update did not make.
+    sessionStorage.setItem("hangar.updated", "2.1.0-dev");
+    settingsPage();
+    network.use(getSelfUpdateStatusMockHandler({ ...ready, last: "failed" }));
+    renderAt("/settings#hangar");
+
+    expect(await screen.findByText("Update failed")).toBeDefined();
+    expect(screen.getByText("Hangar runs as before. `docker logs hangar-self-update` tells why.")).toBeDefined();
     expect(screen.queryByText("Hangar was updated")).toBeNull();
   });
 

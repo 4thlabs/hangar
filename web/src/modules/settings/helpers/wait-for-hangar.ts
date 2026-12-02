@@ -1,4 +1,4 @@
-import { ApiError, type SelfUpdateView, type ServerHealth } from "#libs/api";
+import { ApiError, type SelfUpdateOutcome, type SelfUpdateView, type ServerHealth } from "#libs/api";
 
 /** How often the wait reads Hangar again, the maintainer's decision. */
 export const hangarPollMs = 2000;
@@ -11,6 +11,12 @@ export const hangarReadMs = 2000;
 
 /** How long the wait lasts from the start of the update, whatever it sees: a pull and an `up` take under 30 seconds. */
 export const hangarWaitMs = 60_000;
+
+/**
+ * How long the page the reload loaded waits for the relay of the update to end, to say how it ended: compose ends it
+ * once it started the new Hangar.
+ */
+export const hangarSettleMs = 10_000;
 
 /** What the wait sees between two reads: the update running on the same server, or no server answering. */
 export type HangarPhase = "running" | "away";
@@ -72,21 +78,59 @@ export async function waitForHangar(startedAt: string, watch: HangarWatch): Prom
       return seen.end;
     }
 
-    if (seen.phase !== phase) {
+    if (seen.phase !== undefined && seen.phase !== phase) {
       phase = seen.phase;
       watch.onPhase(phase);
     }
   }
 }
 
-/** What one round of the wait sees: an end, or the phase the update is in. */
-type Seen = { end: HangarUpdateEnd } | { phase: HangarPhase };
+/** What one round of the wait sees: an end, or the phase the update is in, `undefined` for the one seen last. */
+type Seen = { end: HangarUpdateEnd } | { phase: HangarPhase | undefined };
 
 /**
- * What one round of the wait sees, the health first, then the update's state while the same server answers, both
- * read with `signal`, which ends the round's time.
+ * What one round of the wait sees, each read with `signal`, which ends the round's time: the health first; while the
+ * same server answers, the update's state; and when that state ends the update, the health again, as a proxy may have
+ * sent the state's read to the server the update recreated. Only a state read between two healths of the same server
+ * is that server's.
  */
 async function look(startedAt: string, watch: HangarWatch, signal: AbortSignal): Promise<Seen> {
+  const health = await serverSeen(startedAt, watch, signal);
+
+  if (health !== undefined) {
+    return health;
+  }
+
+  let status: SelfUpdateView;
+
+  try {
+    status = await untilAborted(watch.readStatus(signal), signal);
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 401) {
+      // The query client sent the page to the sign-in: there is nothing left to wait for.
+      return { end: { kind: "signed_out" } };
+    }
+
+    // Another failure, or the round's time out, which tells nothing of the phase: the next round reads it again.
+    console.error("reading the state of Hangar's update", failure);
+
+    return { phase: undefined };
+  }
+
+  const end = outcome(status);
+
+  if (end === undefined) {
+    return { phase: "running" };
+  }
+
+  return (await serverSeen(startedAt, watch, signal)) ?? { end };
+}
+
+/**
+ * What the health says of the server that answers it, when it is not the one that answered `startedAt`: none
+ * answered, or another one did; `undefined` when the same one answered.
+ */
+async function serverSeen(startedAt: string, watch: HangarWatch, signal: AbortSignal): Promise<Seen | undefined> {
   const health = await healthOrNone(watch, signal);
 
   if (health === undefined) {
@@ -97,19 +141,7 @@ async function look(startedAt: string, watch: HangarWatch, signal: AbortSignal):
     return { end: { kind: "restarted", version: health.version } };
   }
 
-  try {
-    return outcome(await untilAborted(watch.readStatus(signal), signal));
-  } catch (failure) {
-    if (failure instanceof ApiError && failure.status === 401) {
-      // The query client sent the page to the sign-in: there is nothing left to wait for.
-      return { end: { kind: "signed_out" } };
-    }
-
-    // Another failure, or the round's time out: the next round reads it again.
-    console.error("reading the state of Hangar's update", failure);
-
-    return { phase: "running" };
-  }
+  return undefined;
 }
 
 /** The health, or none when no server of Hangar's answered it before `signal`. */
@@ -125,20 +157,70 @@ async function healthOrNone(watch: HangarWatch, signal: AbortSignal): Promise<Se
 
 /**
  * The end that `status`, read on the server that started the update, says: one that succeeded there restarted
- * nothing, as a recreate would have replaced that server. Else the update runs.
+ * nothing, as a recreate would have replaced that server. `undefined` while the update runs.
  */
-function outcome(status: SelfUpdateView): Seen {
+function outcome(status: SelfUpdateView): HangarUpdateEnd | undefined {
+  switch (lastOf(status)) {
+    case "succeeded":
+      return { kind: "up_to_date" };
+    case "failed":
+      return { kind: "failed" };
+    case undefined:
+      return undefined;
+  }
+}
+
+/**
+ * How the last update ended, as `status` says it; `undefined` while the relay runs, before any ended, or for a state
+ * or an outcome a later server sends that this page does not know.
+ */
+function lastOf(status: SelfUpdateView): SelfUpdateOutcome | undefined {
   if (status.state !== "ready") {
-    return { phase: "running" };
+    return undefined;
   }
 
-  switch (status.last) {
-    case "succeeded":
-      return { end: { kind: "up_to_date" } };
-    case "failed":
-      return { end: { kind: "failed" } };
-    case null:
-      return { phase: "running" };
+  // Not a switch on the contract's values: a later server may send one this page does not have.
+  if (status.last === "succeeded" || status.last === "failed") {
+    return status.last;
+  }
+
+  return undefined;
+}
+
+/**
+ * How the update that recreated Hangar ended, for the page the reload loaded: the state the new server reads, read
+ * again every 2 seconds while its relay runs, for at most 10 seconds; `undefined` when it cannot tell, as for a
+ * session gone, a read that keeps failing, or no relay that ended.
+ */
+export async function lastHangarUpdate(
+  readStatus: (signal: AbortSignal) => Promise<SelfUpdateView>,
+): Promise<SelfUpdateOutcome | undefined> {
+  const deadline = Date.now() + hangarSettleMs;
+
+  for (;;) {
+    let status: SelfUpdateView | undefined;
+
+    try {
+      status = await readWithin(Math.min(hangarReadMs, deadline - Date.now()), readStatus);
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) {
+        return undefined;
+      }
+
+      console.error("reading how Hangar's update ended", failure);
+    }
+
+    if (status?.state === "ready") {
+      return lastOf(status);
+    }
+
+    const pause = Math.min(hangarPollMs, deadline - Date.now());
+
+    if (pause <= 0) {
+      return undefined;
+    }
+
+    await delay(pause);
   }
 }
 

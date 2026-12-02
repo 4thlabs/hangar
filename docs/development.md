@@ -438,16 +438,19 @@ once done, for `docker logs`, and its exit code gives `last` in `GET /api/self-u
 `failed` for any other or a relay the daemon reports `dead`, none while it was only created.
 
 The page waits for the update. Before the POST, it reads `GET /api/health` and keeps its `startedAt`, the time the
-server started, taken once when the `App` is built. After the 202, `waitForHangar`
-(`web/src/modules/settings/helpers/wait-for-hangar.ts`) runs apart from React, in a loading toast, and goes on if the
-user leaves the settings. Every 2 seconds it reads `/health`, checked rather than cast: anything other than a 200 with
-its JSON is Hangar away, as a proxy's 502 or its HTML page. Another `startedAt` is the server the update recreated: the
-page keeps its version in `sessionStorage`, then reloads, and the page that loads says "Hangar was updated" once. While
-the same server answers, the wait reads `GET /api/self-update` through the query client, so a 401 goes to the sign-in
-page, and the wait stops there: `last` ends it, up to date or failed. That read cancels one of the cache in flight
-first, which would retry a 5xx for seconds. A round's reads are cut after 2 seconds, and at the minute, whether or not
-they answered. A minute after the start, it ends with what it saw last, Hangar away or the update still running, with a
-**Reload**. The health read before the POST is cut after 2 seconds too, which fails the start. A page of the version before this one only says that the update started.
+server started, taken once when the `App` is built; that read is cut after 2 seconds, which fails the start. After the
+202, `waitForHangar` (`web/src/modules/settings/helpers/wait-for-hangar.ts`) runs apart from React, in a loading toast,
+and goes on if the user leaves the settings. Every 2 seconds it reads `/health`, checked rather than cast: anything
+other than a 200 with its JSON is Hangar away, as a proxy's 502 or its HTML page. Another `startedAt` is the server the
+update recreated: the page keeps its version in `sessionStorage`, then reloads. While the same server answers, the wait
+reads `GET /api/self-update` through the query client, under a key of its own, so that a 401 goes to the sign-in page,
+where the wait stops, and a failed read never shows on the card. A `last` ends the wait, up to date or failed, once a
+second read of `/health` says the same server answered it, as a proxy may send each read to another server. A round's
+reads are cut after 2 seconds, and at the minute, whether or not they answered. A minute after the start, the wait ends
+with what it saw last, Hangar away or the update still running, with a **Reload**. The page the reload loads reads
+`GET /api/self-update` again, every 2 seconds for up to 10 while the relay runs, and says "Hangar was updated" once,
+only when `last` is `succeeded`, or that the update failed: a server restarted after a failed pull is new too, and every
+`edge` build has the same version. A page of the version before this one only says that the update started.
 
 **User settings**, from the user's menu, picks the palette and the color mode, which the browser keeps in two cookies
 and applies at once. The page is English only: there is no language to pick.
