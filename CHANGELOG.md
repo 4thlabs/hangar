@@ -8,10 +8,10 @@ All notable changes to Hangar are written in this file. The format follows
 ### Added
 
 - **Update Hangar** waits for the update in a toast with a spinner, and reloads the page by itself once the new Hangar
-  answers, which then says the version it runs. It says when Hangar is up to date and nothing restarted, when the update
-  failed and Hangar runs as before, and, after a minute, when Hangar has not come back or the update still runs, with a
-  Reload. `GET /api/self-update` gains `run` in both of its states: how the last update ended, by its relay's exit code,
-  and whether it created the server that answers (#270).
+  answers, which then says Hangar was updated. It says when Hangar is up to date and nothing restarted, when the update
+  failed and Hangar runs as before, and, when the update has not ended after a minute, that it has not, with a Reload.
+  `GET /api/self-update` gains `run` in both of its states: how the last update ended, by its relay's exit code, and
+  whether it created the server that answers (#270).
 
 ### Changed
 

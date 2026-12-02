@@ -6,7 +6,6 @@ import { network } from "#mock/network.ts";
 import { readSelfUpdate, settingsQueries } from "#modules/settings/api/settings-queries.ts";
 import {
   hangarPollMs,
-  hangarUpdateAfterReload,
   waitForHangar,
   type HangarPhase,
   type HangarUpdateEnd,
@@ -36,7 +35,6 @@ function ended(outcome: SelfUpdateOutcome, createdThisServer: boolean): SelfUpda
 const oldSucceeded = ended("succeeded", false);
 const oldFailed = ended("failed", false);
 const newSucceeded = ended("succeeded", true);
-const newFailed = ended("failed", true);
 
 /**
  * What `/self-update` answers at a round: a view, at once or after `after` ms; one of a server older than the page,
@@ -311,14 +309,14 @@ describe("waitForHangar", () => {
     expect(waited).toEqual({ end: { kind: "up_to_date" }, seconds: 6, phases: ["away"] });
   });
 
-  it("15. ends a minute after the start when Hangar never comes back", async () => {
+  it("15. ends with no end a minute after the start when Hangar never comes back", async () => {
     const waited = await waitThrough([oldRunning, "refused"]);
 
-    expect(waited).toEqual({ end: { kind: "timed_out" }, seconds: 60, phases: ["away"] });
+    expect(waited).toEqual({ end: { kind: "no_end" }, seconds: 60, phases: ["away"] });
   });
 
-  it("16. ends a minute after the start when the pull hangs", async () => {
-    expect(await waitThrough([oldRunning])).toEqual({ end: { kind: "still_running" }, seconds: 60, phases: [] });
+  it("16. ends with no end a minute after the start when the pull hangs", async () => {
+    expect(await waitThrough([oldRunning])).toEqual({ end: { kind: "no_end" }, seconds: 60, phases: [] });
   });
 
   it("17. reloads for a server older than the page, rolled back to, whose view has no run", async () => {
@@ -356,15 +354,15 @@ describe("waitForHangar", () => {
     expect(await waitThrough([oldSucceeded])).toEqual({ end: { kind: "up_to_date" }, seconds: 2, phases: [] });
   });
 
-  it("waits on while no relay is left, to the minute", async () => {
+  it("waits on while no relay is left, and ends with no end at the minute", async () => {
     const waited = await waitThrough([{ state: "ready", image, run: null }]);
 
-    expect(waited).toEqual({ end: { kind: "still_running" }, seconds: 60, phases: [] });
+    expect(waited).toEqual({ end: { kind: "no_end" }, seconds: 60, phases: [] });
   });
 
   it("ends at the minute even while a read waits for its answer", async () => {
     expect(await waitThrough(from(58, oldRunning, "hangs"))).toEqual({
-      end: { kind: "timed_out" },
+      end: { kind: "no_end" },
       seconds: 60,
       phases: ["away"],
     });
@@ -374,7 +372,7 @@ describe("waitForHangar", () => {
     // A round every 3.5 seconds: the last read, at 58, answers at 59.5, and the wait ends at the minute, not at 61.5.
     const waited = await waitThrough([{ after: 1500, view: oldRunning }]);
 
-    expect(waited).toEqual({ end: { kind: "still_running" }, seconds: 60, phases: [] });
+    expect(waited).toEqual({ end: { kind: "no_end" }, seconds: 60, phases: [] });
   });
 
   it("never fails the card's read with the wait's, and shows on it what the wait read", async () => {
@@ -422,76 +420,5 @@ describe("waitForHangar", () => {
     });
 
     expect(waited).toEqual({ end: { kind: "up_to_date" }, seconds: 4, phases: ["away"] });
-  });
-});
-
-describe("hangarUpdateAfterReload", () => {
-  /** How the update ended, the new server answering each read with the next of `answers`, the last going on. */
-  async function afterReload(answers: readonly unknown[]) {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    vi.spyOn(console, "error").mockImplementation(() => {});
-
-    const start = Date.now();
-    let reads = 0;
-    let said: unknown = "pending";
-    let endedAt = start;
-
-    void hangarUpdateAfterReload(async () => {
-      const answer = answers[Math.min(reads, answers.length - 1)];
-
-      reads += 1;
-
-      if (answer instanceof Error) {
-        throw answer;
-      }
-
-      return answer;
-    }).then(outcome => {
-      said = outcome;
-      endedAt = Date.now();
-    });
-
-    while (said === "pending") {
-      await vi.advanceTimersByTimeAsync(1000);
-    }
-
-    return { said, reads, seconds: (endedAt - start) / 1000 };
-  }
-
-  it("says Hangar was updated only when the update created the server that answers, and succeeded", async () => {
-    expect(await afterReload([newSucceeded])).toEqual({ said: "updated", reads: 1, seconds: 0 });
-    expect(await afterReload([oldSucceeded])).toEqual({ said: undefined, reads: 1, seconds: 0 });
-  });
-
-  it("says the update failed when its relay failed", async () => {
-    expect(await afterReload([newFailed])).toEqual({ said: "failed", reads: 1, seconds: 0 });
-    expect(await afterReload([oldFailed])).toEqual({ said: "failed", reads: 1, seconds: 0 });
-  });
-
-  it("reads again while the relay still exits", async () => {
-    expect(await afterReload([newRunning, newRunning, newSucceeded])).toEqual({
-      said: "updated",
-      reads: 3,
-      seconds: 4,
-    });
-  });
-
-  it("says nothing of a server that cannot tell, one with no run or no relay left", async () => {
-    expect(await afterReload([{ state: "ready", image }])).toEqual({ said: undefined, reads: 1, seconds: 0 });
-    expect(await afterReload([{ state: "ready", image, run: null }])).toEqual({
-      said: undefined,
-      reads: 1,
-      seconds: 0,
-    });
-  });
-
-  it("says nothing once the session is gone", async () => {
-    expect(await afterReload([new ApiError(401)])).toEqual({ said: undefined, reads: 1, seconds: 0 });
-  });
-
-  it("says nothing when no relay ended within 10 seconds, or no read answered", async () => {
-    expect(await afterReload([newRunning])).toMatchObject({ said: undefined, seconds: 10 });
-    expect(await afterReload([new Error("no answer")])).toMatchObject({ said: undefined, seconds: 10 });
-    expect(await afterReload([{ version: "2.0.0" }])).toMatchObject({ said: undefined, seconds: 10 });
   });
 });

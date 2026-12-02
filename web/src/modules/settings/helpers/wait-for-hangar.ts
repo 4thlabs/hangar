@@ -12,28 +12,16 @@ export const hangarReadMs = 2000;
 /** How long the wait lasts from the start of the update, whatever it sees: a pull and an `up` take under 30 seconds. */
 export const hangarWaitMs = 60_000;
 
-/**
- * How long the page the reload loaded waits for the relay of the update to end, to say how it ended: compose ends it
- * once it started the new Hangar.
- */
-export const hangarSettleMs = 10_000;
-
-/** What the wait sees between two reads: the update running, or no server answering. */
+/** What the wait sees between two reads, which the spinner's words say: the update running, or no server answering. */
 export type HangarPhase = "running" | "away";
 
 /**
  * How Hangar's update ended, as the wait saw it: another server answers, the one the update created or one of another
  * version; the server it started on says the update ended, with nothing to restart or with a failure; the session is
- * gone, and the sign-in page takes over; or the minute passed with no server answering, or with the update still
- * running.
+ * gone, and the sign-in page takes over; or the minute passed with no end, whatever was seen last.
  */
 export type HangarUpdateEnd =
-  | { kind: "restarted" }
-  | { kind: "up_to_date" }
-  | { kind: "failed" }
-  | { kind: "signed_out" }
-  | { kind: "timed_out" }
-  | { kind: "still_running" };
+  { kind: "restarted" } | { kind: "up_to_date" } | { kind: "failed" } | { kind: "signed_out" } | { kind: "no_end" };
 
 /** What the wait reads Hangar with, and whom it tells as it sees Hangar go away or come back. */
 export type HangarWatch = {
@@ -49,8 +37,8 @@ export type HangarWatch = {
 /**
  * Waits for Hangar's update of itself until it ends, reading `/self-update` every 2 seconds, once, where the server
  * that answers says whether the update created it and how the update ended: each round decides on one answer, so on
- * one server. A read that fails or is cut is no answer, Hangar away as it restarts. A minute after the start, whatever
- * it sees, and even while a read waits, the wait ends with the phase it saw last.
+ * one server. A read that fails or is cut is no answer, Hangar away as it restarts, which changes only the spinner's
+ * words. A minute after the start, whatever it sees, and even while a read waits, the wait ends with no end.
  */
 export async function waitForHangar(watch: HangarWatch): Promise<HangarUpdateEnd> {
   const deadline = Date.now() + hangarWaitMs;
@@ -67,10 +55,10 @@ export async function waitForHangar(watch: HangarWatch): Promise<HangarUpdateEnd
     const left = deadline - Date.now();
 
     if (left <= 0) {
-      return phase === "away" ? { kind: "timed_out" } : { kind: "still_running" };
+      return { kind: "no_end" };
     }
 
-    const answer = await answerWithin(Math.min(hangarReadMs, left), watch.readStatus, "waiting for Hangar's update");
+    const answer = await answerWithin(Math.min(hangarReadMs, left), watch.readStatus);
     const seen = seenIn(answer);
 
     if ("end" in seen) {
@@ -104,7 +92,7 @@ function seenIn(answer: Answer): Seen {
       // The page's own server always sends `run`: one that does not is of another version, as a rollback's.
       return { end: { kind: "restarted" } };
     case null:
-      // No relay is left: none can be after a 202, but for one removed by hand, which the minute ends.
+      // No relay is left: none can be after a 202, but for one removed by hand. The wait goes on to the minute.
       return { phase: "running" };
   }
 
@@ -119,52 +107,6 @@ function seenIn(answer: Answer): Seen {
       return { end: { kind: "failed" } };
     case null:
       return { phase: "running" };
-  }
-}
-
-/**
- * How the update that recreated Hangar ended, for the page the reload loaded: `updated` when the server that answers
- * says the update created it and succeeded, `failed` when it failed, read again every 2 seconds while its relay runs,
- * for at most 10 seconds; `undefined` when it cannot tell, as for another server, a session gone, or a read that keeps
- * failing.
- */
-export async function hangarUpdateAfterReload(
-  readStatus: (signal: AbortSignal) => Promise<unknown>,
-): Promise<"updated" | "failed" | undefined> {
-  const deadline = Date.now() + hangarSettleMs;
-
-  for (;;) {
-    const left = deadline - Date.now();
-    const answer = await answerWithin(Math.min(hangarReadMs, left), readStatus, "reading how Hangar's update ended");
-
-    if (answer.kind === "signed_out") {
-      return undefined;
-    }
-
-    if (answer.kind === "view") {
-      const { run } = answer;
-
-      if (run === "absent" || run === null) {
-        return undefined;
-      }
-
-      switch (run.outcome) {
-        case "succeeded":
-          return run.createdThisServer ? "updated" : undefined;
-        case "failed":
-          return "failed";
-        case null:
-          break;
-      }
-    }
-
-    const pause = Math.min(hangarPollMs, deadline - Date.now());
-
-    if (pause <= 0) {
-      return undefined;
-    }
-
-    await delay(pause);
   }
 }
 
@@ -185,11 +127,7 @@ type Answer = { kind: "none" } | { kind: "signed_out" } | { kind: "view"; run: R
  * The answer `read` gives within `ms`, as data: the one place that reads it, its `try` around the read alone. A read
  * that fails or is cut is no answer, but for a 401, the session gone, which the query client sends to the sign-in.
  */
-async function answerWithin(
-  ms: number,
-  read: (signal: AbortSignal) => Promise<unknown>,
-  doing: string,
-): Promise<Answer> {
+async function answerWithin(ms: number, read: (signal: AbortSignal) => Promise<unknown>): Promise<Answer> {
   let json: unknown;
 
   try {
@@ -200,7 +138,7 @@ async function answerWithin(
     }
 
     // What a restart looks like, as a refused connection, a proxy's 502 or its HTML page, or no answer in time.
-    console.error(doing, failure);
+    console.error("waiting for Hangar's update", failure);
 
     return { kind: "none" };
   }
@@ -208,7 +146,7 @@ async function answerWithin(
   const view = viewIn(json);
 
   if (view === undefined) {
-    console.error(doing, "an answer that is no view of the update", json);
+    console.error("waiting for Hangar's update", "an answer that is no view of the update", json);
 
     return { kind: "none" };
   }

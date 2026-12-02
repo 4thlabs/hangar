@@ -446,16 +446,17 @@ The page waits for the update. The POST alone starts it. After the 202, `waitFor
 (`web/src/modules/settings/helpers/wait-for-hangar.ts`) runs apart from React, in a loading toast, and goes on if the
 user leaves the settings. Every 2 seconds it reads `GET /api/self-update` once, so each round decides on one answer,
 from one server. The read goes through the query client, under a key of its own, so that a 401 goes to the sign-in page,
-where the wait stops, and a failed read never shows on the card. It is cut after 2 seconds, and at the minute. One
-function reads the answer, its `try` around the fetch and the JSON alone, and logs what failed: a read that fails or is
-cut, a proxy's 502 or HTML page, or JSON that is no view, is no answer, Hangar away. `createdThisServer` is the new
-server, and so is a view with no `run`, which only a server of another version sends: the page keeps the time in
-`sessionStorage`, then reloads, on whatever page the user is. Else `succeeded` is up to date, `failed` is failed, and
-`null` waits on. A minute after the start, the wait ends with what it saw last, Hangar away or the update still running,
-with a **Reload**. The page the reload loads drops a key older than a minute, as a reload that landed on a proxy's page.
-It reads `GET /api/self-update` again, every 2 seconds for up to 10 while the relay exits, and says "Hangar was updated"
-once, only when `createdThisServer` and `succeeded`, with the version `/health` gives, or that the update failed. A page
-of the version before this one only says that the update started.
+where the wait stops, and a failed read never shows on the card, which takes only a view in the words of the page's
+contract. It is cut after 2 seconds, and at the minute. One function reads the answer, its `try` around the fetch and
+the JSON alone, and logs what failed: a read that fails or is cut, a proxy's 502 or HTML page, or JSON that is no view,
+is no answer, Hangar away, which only changes the spinner's words to "Hangar is restarting…". The wait has four ends.
+`createdThisServer` is the new server, and so is a view with no `run`, which only a server of another version sends: the
+page keeps the time in `sessionStorage`, then reloads, on whatever page the user is. `succeeded` is up to date, and
+`failed` is failed: Hangar runs as before. `null`, or no relay left, waits on. A minute after the start, whatever it saw
+last, the wait ends on one message, no end after a minute, with a **Reload**. The page the reload loads drops a key
+older than a minute, as a reload that landed on a proxy's page, and else says "Hangar was updated" once. It reads
+nothing for it: the wait's `createdThisServer` decided it. A page of the version before this one only says that the
+update started.
 
 **User settings**, from the user's menu, picks the palette and the color mode, which the browser keeps in two cookies
 and applies at once. The page is English only: there is no language to pick.

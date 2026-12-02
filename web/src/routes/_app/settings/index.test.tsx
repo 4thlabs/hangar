@@ -927,19 +927,19 @@ describe("/settings#hangar", () => {
     expect(screen.getByText("Hangar runs as before. docker logs hangar-self-update tells why.")).toBeDefined();
   });
 
-  it("says once, after the reload that followed an update, that Hangar was updated", async () => {
+  it("says once, after the reload that followed an update, that Hangar was updated, reading nothing for it", async () => {
+    const calls = countCalls();
+
     sessionStorage.setItem("hangar.updated", String(Date.now()));
     settingsPage();
-    network.use(
-      getSelfUpdateStatusMockHandler(ended("succeeded", true)),
-      getHealthCheckMockHandler({ version: "2.1.1-dev" }),
-    );
-
     renderAt("/settings#hangar");
 
     expect(await screen.findByText("Hangar was updated")).toBeDefined();
-    expect(screen.getByText("It runs version 2.1.1-dev.")).toBeDefined();
     expect(sessionStorage.getItem("hangar.updated")).toBeNull();
+    expect(await screen.findByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
+    // The card's own read alone, and no read of the health.
+    expect(calls("GET /api/self-update")).toBe(1);
+    expect(calls("GET /api/health")).toBe(0);
 
     cleanup();
     renderAt("/settings#hangar");
@@ -948,43 +948,31 @@ describe("/settings#hangar", () => {
     expect(screen.queryByText("Hangar was updated")).toBeNull();
   });
 
-  it("says nothing after the reload when the server that answers was not created by the update", async () => {
-    const calls = countCalls();
-
-    sessionStorage.setItem("hangar.updated", String(Date.now()));
-    settingsPage();
-    network.use(getSelfUpdateStatusMockHandler(ended("succeeded", false)));
-    renderAt("/settings#hangar");
-
-    expect(await screen.findByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
-    await waitFor(() => expect(sessionStorage.getItem("hangar.updated")).toBeNull());
-    expect(screen.queryByText("Hangar was updated")).toBeNull();
-    expect(calls("GET /api/health")).toBe(0);
-  });
-
-  it("says the update failed, after the reload, when its relay failed", async () => {
-    sessionStorage.setItem("hangar.updated", String(Date.now()));
-    settingsPage();
-    network.use(getSelfUpdateStatusMockHandler(ended("failed", true)));
-    renderAt("/settings#hangar");
-
-    expect(await screen.findByText("Update failed")).toBeDefined();
-    expect(screen.getByText("Hangar runs as before. docker logs hangar-self-update tells why.")).toBeDefined();
-    expect(screen.queryByText("Hangar was updated")).toBeNull();
-  });
-
   it("says nothing for a key older than the wait's minute: the reload landed elsewhere, Hangar loads later", async () => {
-    const calls = countCalls();
-
     sessionStorage.setItem("hangar.updated", String(Date.now() - 61_000));
     settingsPage();
-    network.use(getSelfUpdateStatusMockHandler(ended("succeeded", true)));
     renderAt("/settings#hangar");
 
     expect(await screen.findByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
     expect(sessionStorage.getItem("hangar.updated")).toBeNull();
     expect(screen.queryByText("Hangar was updated")).toBeNull();
-    expect(calls("GET /api/health")).toBe(0);
+  });
+
+  it("says there was no end after a minute, with a Reload, whatever it saw last", async () => {
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+
+    onTestFinished(() => reload.mockRestore());
+    updatable(() => inProgress);
+    renderAt("/settings#hangar");
+    await startUpdate();
+    expect(await screen.findByText("Updating Hangar…")).toBeDefined();
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+    expect(await screen.findByText("No end after a minute")).toBeDefined();
+    expect(screen.getByText("docker logs hangar-self-update tells why.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("says why Hangar cannot update itself, and offers no update", async () => {
