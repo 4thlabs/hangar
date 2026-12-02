@@ -71,7 +71,8 @@ pub struct SelfUpdateStatus {
 pub enum SelfUpdateOutcome {
     /// The relay exited with 0: the image was pulled, and Hangar recreated if it changed.
     Succeeded,
-    /// The relay exited with another code: the pull or the recreate failed, and Hangar runs as before.
+    /// The relay exited with another code, or the daemon reports it dead: the update failed, and Hangar runs as
+    /// before.
     Failed,
 }
 
@@ -255,17 +256,14 @@ impl Docker {
         }
     }
 
-    /// How the update of `relay` ended: only one that exited has an exit code to tell it, as one only created never ran.
+    /// How the update of `relay` ended: one that exited tells it by its exit code, and one the daemon could not stop or
+    /// remove, `dead`, failed; one only created never ran, and has none.
     fn outcome_of(relay: &ContainerInspection) -> Option<SelfUpdateOutcome> {
-        if relay.state.status != "exited" {
-            return None;
+        match relay.state.status.as_str() {
+            "exited" if relay.state.exit_code == 0 => Some(SelfUpdateOutcome::Succeeded),
+            "exited" | "dead" => Some(SelfUpdateOutcome::Failed),
+            _ => None,
         }
-
-        Some(if relay.state.exit_code == 0 {
-            SelfUpdateOutcome::Succeeded
-        } else {
-            SelfUpdateOutcome::Failed
-        })
     }
 
     /// Where compose says Hangar's container comes from, which only a container it created carries.

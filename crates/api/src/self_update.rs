@@ -29,7 +29,8 @@ pub enum SelfUpdateView {
 pub enum SelfUpdateOutcome {
     /// The relay exited with 0: the image was pulled, and Hangar recreated if it changed.
     Succeeded,
-    /// The relay exited with another code: the pull or the recreate failed, and Hangar runs as before.
+    /// The relay exited with another code, or the daemon reports it dead: the update failed, and Hangar runs as
+    /// before.
     Failed,
 }
 

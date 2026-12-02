@@ -238,6 +238,7 @@ async fn says_how_the_last_update_ended_by_the_exit_code_of_the_relay_it_left() 
         ("exited", 0, Some(SelfUpdateOutcome::Succeeded)),
         ("exited", 1, Some(SelfUpdateOutcome::Failed)),
         ("exited", 137, Some(SelfUpdateOutcome::Failed)),
+        ("dead", 0, Some(SelfUpdateOutcome::Failed)),
         ("created", 0, None),
     ];
 

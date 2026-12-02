@@ -5424,7 +5424,7 @@
           },
           {
             "const": "failed",
-            "description": "The relay exited with another code: the pull or the recreate failed, and Hangar runs as before.",
+            "description": "The relay exited with another code, or the daemon reports it dead: the update failed, and Hangar runs as\nbefore.",
             "type": "string"
           }
         ]

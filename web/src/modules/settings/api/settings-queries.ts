@@ -26,6 +26,7 @@ import { allDockerQueries } from "#modules/common/api/docker-queries.ts";
 import { readServerHealth } from "#modules/settings/api/server-health.ts";
 import { jobsPollDelay } from "#modules/settings/helpers/job-text.ts";
 import { syncPollMs } from "#modules/settings/helpers/store-sync.ts";
+import { hangarReadMs, readWithin } from "#modules/settings/helpers/wait-for-hangar.ts";
 
 /**
  * How a file the page edits is read: anew each time its card opens, as a sync or an install may have changed it since,
@@ -127,13 +128,14 @@ export const settingsMutations = {
   /**
    * Starts Hangar's update of itself, once `/health` has said which server answers before it: its health is what the
    * mutation's `onSuccess` gets as its `onMutateResult`, which the wait for the update tells apart from the server the
-   * update recreates; a health that cannot be read fails the start, and no update starts. Whether it can is read again
+   * update recreates; a health that cannot be read, or not within 2 seconds, fails the start, and no update starts.
+   * Whether it can is read again
    * whatever the outcome: one started runs, one refused says why.
    */
   startSelfUpdate: () =>
     getSelfUpdateStartMutationOptions<Error, ServerHealth>({
       mutation: {
-        onMutate: () => readServerHealth(),
+        onMutate: () => readWithin(hangarReadMs, readServerHealth),
         onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
           client.invalidateQueries({ queryKey: getSelfUpdateStatusQueryKey() }),
       },
@@ -142,11 +144,23 @@ export const settingsMutations = {
 
 /**
  * The state of Hangar's update of itself, read anew, once, for the wait of an update, which reads it again 2 seconds
- * later rather than retrying it. It goes through the cache, so that a 401 goes to the sign-in page as any read's does,
- * and the card shows it.
+ * later rather than retrying it; cancelled once `signal` aborts. It goes through the cache, so that a 401 goes to the
+ * sign-in page as any read's does, and the card shows it. A read of it in flight, as the one the start's `onSettled`
+ * makes, which retries a 5xx for seconds, is cancelled first: the wait's read never joins it.
  */
-export function readSelfUpdate(client: QueryClient): Promise<SelfUpdateView> {
-  return client.fetchQuery({ ...settingsQueries.selfUpdate(), staleTime: 0, retry: false });
+export async function readSelfUpdate(client: QueryClient, signal: AbortSignal): Promise<SelfUpdateView> {
+  const options = settingsQueries.selfUpdate();
+  const cancel = () => void client.cancelQueries({ queryKey: options.queryKey, exact: true });
+
+  await client.cancelQueries({ queryKey: options.queryKey, exact: true });
+  signal.throwIfAborted();
+  signal.addEventListener("abort", cancel, { once: true });
+
+  try {
+    return await client.fetchQuery({ ...options, staleTime: 0, retry: false });
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
 }
 
 /** Reads the runs of the jobs again. */

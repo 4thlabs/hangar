@@ -277,6 +277,7 @@ async fn tells_how_the_last_update_ended_by_the_exit_code_of_its_relay() {
     let cases = [
         ("exited", 0, Some(SelfUpdateOutcome::Succeeded)),
         ("exited", 1, Some(SelfUpdateOutcome::Failed)),
+        ("dead", 0, Some(SelfUpdateOutcome::Failed)),
         ("created", 0, None),
     ];
 

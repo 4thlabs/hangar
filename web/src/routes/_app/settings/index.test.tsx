@@ -881,6 +881,48 @@ describe("/settings#hangar", () => {
     expect(calls("POST /api/self-update")).toBe(0);
   });
 
+  it("starts no update when the server's health does not answer within 2 seconds", async () => {
+    const calls = countCalls();
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    settingsPage();
+    network.use(getHealthCheckMockHandler(() => new Promise<never>(() => {})));
+    renderAt("/settings#hangar");
+    await startUpdate();
+
+    expect(await screen.findByText("Starting…")).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+
+    expect(await screen.findByText("Launch failed")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Update Hangar" })).toHaveProperty("disabled", false);
+    expect(calls("POST /api/self-update")).toBe(0);
+  });
+
+  it("says how the update ended in a new toast when its spinner was closed", async () => {
+    let status: SelfUpdateView = { state: "unavailable", reason: "in_progress" };
+
+    updatable(
+      () => before,
+      () => status,
+    );
+
+    renderAt("/settings#hangar");
+    await startUpdate();
+
+    const spinner = (await screen.findByText("Updating Hangar…")).closest<HTMLElement>("[data-slot=toast]")!;
+
+    // Base UI hides the close button from the tree, and its name with it, until the toast is hovered or focused.
+    fireEvent.click(spinner.querySelector("[data-slot=toast-close]")!);
+    await waitFor(() => expect(screen.queryByText("Updating Hangar…")).toBeNull());
+
+    status = { ...ready, last: "failed" };
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+
+    expect(await screen.findByText("Update failed")).toBeDefined();
+    expect(screen.getByText("Hangar runs as before. `docker logs hangar-self-update` tells why.")).toBeDefined();
+  });
+
   it("says once, after the reload that followed an update, that Hangar was updated", async () => {
     sessionStorage.setItem("hangar.updated", "2.1.1-dev");
     settingsPage();
