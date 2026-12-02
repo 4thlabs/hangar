@@ -54,11 +54,11 @@ describe("the tests' network", () => {
   }, 60_000);
 
   it("answers a call a test adds a handler for", async () => {
-    network.use(getHealthCheckMockHandler({ version: "0.1.0" }));
+    network.use(getHealthCheckMockHandler({ version: "0.1.0", startedAt: "2026-12-02T08:00:00.000Z" }));
 
     const answer = await fetch("/api/health");
 
-    expect(await answer.json()).toEqual({ version: "0.1.0" });
+    expect(await answer.json()).toEqual({ version: "0.1.0", startedAt: "2026-12-02T08:00:00.000Z" });
   });
 
   it("answers what the shell calls on every page with no handler of the test's", async () => {

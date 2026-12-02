@@ -9,7 +9,10 @@ use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::{Method, StatusCode, Uri, header::CONTENT_TYPE};
 use axum::response::Response;
-use hangar_core::{Docker, SelfUpdateError, SelfUpdateTarget, SelfUpdateUnavailable};
+use hangar_core::{
+    Docker, SelfUpdateError, SelfUpdateOutcome, SelfUpdateStatus, SelfUpdateTarget,
+    SelfUpdateUnavailable,
+};
 use serde_json::{Value, json};
 
 /// The hostname of Hangar's container, its short id.
@@ -219,11 +222,44 @@ async fn reads_the_project_the_service_and_the_image_compose_started_hangar_from
 
     assert_eq!(
         docker
-            .self_update_target(Some(HANGAR))
+            .self_update_status(Some(HANGAR))
             .await
             .expect("a target"),
-        target()
+        SelfUpdateStatus {
+            target: target(),
+            last: None
+        }
     );
+}
+
+#[tokio::test]
+async fn says_how_the_last_update_ended_by_the_exit_code_of_the_relay_it_left() {
+    let cases = [
+        ("exited", 0, Some(SelfUpdateOutcome::Succeeded)),
+        ("exited", 1, Some(SelfUpdateOutcome::Failed)),
+        ("exited", 137, Some(SelfUpdateOutcome::Failed)),
+        ("created", 0, None),
+    ];
+
+    for (status, exit_code, last) in cases {
+        let relay = json!({
+            "Id": "old-relay",
+            "State": { "Running": false, "Status": status, "ExitCode": exit_code },
+        });
+        let (_, docker) = FakeDaemon::with(&hangar(), Some(&relay)).await;
+
+        assert_eq!(
+            docker
+                .self_update_status(Some(HANGAR))
+                .await
+                .expect("a status"),
+            SelfUpdateStatus {
+                target: target(),
+                last
+            },
+            "{status} with {exit_code}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -232,7 +268,7 @@ async fn says_hangar_runs_outside_a_container_when_its_hostname_names_none() {
 
     for hostname in [Some(HANGAR), None] {
         let error = docker
-            .self_update_target(hostname)
+            .self_update_status(hostname)
             .await
             .expect_err("no container");
 
@@ -263,7 +299,7 @@ async fn says_hangar_was_not_started_with_compose_when_a_label_is_missing() {
 
         let (_, docker) = FakeDaemon::with(&container, None).await;
         let error = docker
-            .self_update_target(Some(HANGAR))
+            .self_update_status(Some(HANGAR))
             .await
             .expect_err("no compose");
 
@@ -279,7 +315,7 @@ async fn says_an_update_runs_while_its_relay_runs_and_not_once_it_ended() {
     assert_eq!(
         reason(
             running
-                .self_update_target(Some(HANGAR))
+                .self_update_status(Some(HANGAR))
                 .await
                 .expect_err("in progress")
         ),
@@ -287,9 +323,10 @@ async fn says_an_update_runs_while_its_relay_runs_and_not_once_it_ended() {
     );
     assert_eq!(
         ended
-            .self_update_target(Some(HANGAR))
+            .self_update_status(Some(HANGAR))
             .await
-            .expect("a target"),
+            .expect("a target")
+            .target,
         target()
     );
 }
@@ -305,7 +342,7 @@ async fn passes_on_a_daemon_that_fails_instead_of_blaming_the_setup() {
     );
 
     let error = docker
-        .self_update_target(Some(HANGAR))
+        .self_update_status(Some(HANGAR))
         .await
         .expect_err("a failure");
 

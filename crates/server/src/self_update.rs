@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use hangar_api::{
-    ErrorCode, SelfUpdateServer, SelfUpdateStarted, SelfUpdateUnavailable, SelfUpdateView,
+    ErrorCode, SelfUpdateOutcome, SelfUpdateServer, SelfUpdateStarted, SelfUpdateUnavailable,
+    SelfUpdateView,
 };
 use hangar_core::{Docker, SelfUpdateError};
 use quoll::{Response, Result};
@@ -39,11 +40,12 @@ impl SelfUpdateState {
     async fn status(&self) -> Result<SelfUpdateView> {
         match self
             .docker
-            .self_update_target(self.hostname.as_deref())
+            .self_update_status(self.hostname.as_deref())
             .await
         {
-            Ok(target) => Ok(SelfUpdateView::Ready {
-                image: target.image,
+            Ok(status) => Ok(SelfUpdateView::Ready {
+                image: status.target.image,
+                last: status.last.map(Self::outcome),
             }),
             Err(SelfUpdateError::Unavailable(reason)) => Ok(SelfUpdateView::Unavailable {
                 reason: Self::reason(reason),
@@ -83,6 +85,14 @@ impl SelfUpdateState {
             hangar_core::SelfUpdateUnavailable::NoContainer => SelfUpdateUnavailable::NoContainer,
             hangar_core::SelfUpdateUnavailable::NoCompose => SelfUpdateUnavailable::NoCompose,
             hangar_core::SelfUpdateUnavailable::InProgress => SelfUpdateUnavailable::InProgress,
+        }
+    }
+
+    /// The contract's `last`.
+    fn outcome(outcome: hangar_core::SelfUpdateOutcome) -> SelfUpdateOutcome {
+        match outcome {
+            hangar_core::SelfUpdateOutcome::Succeeded => SelfUpdateOutcome::Succeeded,
+            hangar_core::SelfUpdateOutcome::Failed => SelfUpdateOutcome::Failed,
         }
     }
 

@@ -20,6 +20,7 @@ use crate::self_update::SelfUpdateState;
 use crate::services::ServicesState;
 use crate::store::StoreState;
 use crate::swarm::SwarmState;
+use crate::timestamp::Timestamp;
 use crate::trailing_slash::TrailingSlash;
 use crate::widgets::WidgetsState;
 
@@ -37,6 +38,9 @@ pub struct App {
     pub(crate) widgets: Arc<WidgetsState>,
     pub(crate) services: Arc<ServicesState>,
     pub(crate) self_update: Arc<SelfUpdateState>,
+    /// When this server started, in RFC 3339, which `/health` answers: the page of an update tells by it the server
+    /// that replaced its own.
+    pub(crate) started_at: Arc<str>,
 }
 
 impl App {
@@ -50,6 +54,7 @@ impl App {
     /// it sets, as a `PATH` that finds another `docker`, or the cancellation that stops them. The notifications are read
     /// from their file of the data directory.
     pub async fn with_runtime(settings: &Settings, runtime: Runtime, docker: Docker) -> Self {
+        let started_at = Timestamp::now().into();
         let docker_changes = DockerChanges::new();
         let notifier = Notifier::load(&settings.data_dir).await;
         let locks = Arc::new(AppLocks::default());
@@ -107,6 +112,7 @@ impl App {
             notifier,
             jobs: HangarJobs::scheduler(updates, Arc::clone(&backups), Clock::System),
             backups,
+            started_at,
         }
     }
 

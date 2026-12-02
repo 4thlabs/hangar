@@ -57,6 +57,24 @@ pub struct SelfUpdateTarget {
     pub config_files: Vec<String>,
 }
 
+/// What an update of Hangar would pull and recreate, and how the last one ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelfUpdateStatus {
+    /// What an update pulls and recreates.
+    pub target: SelfUpdateTarget,
+    /// How the last update ended, by its relay's exit code; `None` when no relay has ended since it was last removed.
+    pub last: Option<SelfUpdateOutcome>,
+}
+
+/// How an update of Hangar ended, by its relay's exit code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SelfUpdateOutcome {
+    /// The relay exited with 0: the image was pulled, and Hangar recreated if it changed.
+    Succeeded,
+    /// The relay exited with another code: the pull or the recreate failed, and Hangar runs as before.
+    Failed,
+}
+
 /// Why Hangar cannot update itself where it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SelfUpdateUnavailable {
@@ -92,27 +110,31 @@ pub enum SelfUpdateError {
 
 impl Docker {
     /// What an update of Hangar would pull and recreate, Hangar running in `container`, the hostname Docker gives it,
-    /// its short id; `None` when the hostname is unknown.
+    /// its short id, `None` when the hostname is unknown; and how the last update ended, read from the relay it left.
     ///
     /// # Errors
     ///
     /// [`SelfUpdateError::Unavailable`] when Hangar runs in no container, in one compose did not create, or while the
     /// relay of an update runs; [`SelfUpdateError::Docker`] when the daemon cannot be reached, or answers with an
     /// error.
-    pub async fn self_update_target(
+    pub async fn self_update_status(
         &self,
         container: Option<&str>,
-    ) -> Result<SelfUpdateTarget, SelfUpdateError> {
+    ) -> Result<SelfUpdateStatus, SelfUpdateError> {
         let own = self.own_container(container).await?;
         let target = Self::target_of(&own)?;
+        let relay = self.relay().await?;
 
-        if self.relay().await?.is_some_and(|relay| relay.state.running) {
+        if relay.as_ref().is_some_and(|relay| relay.state.running) {
             return Err(SelfUpdateError::Unavailable(
                 SelfUpdateUnavailable::InProgress,
             ));
         }
 
-        Ok(target)
+        Ok(SelfUpdateStatus {
+            target,
+            last: relay.as_ref().and_then(Self::outcome_of),
+        })
     }
 
     /// Starts the relay that updates Hangar, which runs in `container`, and returns as soon as it runs: the update
@@ -231,6 +253,19 @@ impl Docker {
             Err(error) if DockerError::is_gone(&error) => Ok(()),
             Err(error) => Err(DockerError::daemon("remove the self-update relay", error).into()),
         }
+    }
+
+    /// How the update of `relay` ended: only one that exited has an exit code to tell it, as one only created never ran.
+    fn outcome_of(relay: &ContainerInspection) -> Option<SelfUpdateOutcome> {
+        if relay.state.status != "exited" {
+            return None;
+        }
+
+        Some(if relay.state.exit_code == 0 {
+            SelfUpdateOutcome::Succeeded
+        } else {
+            SelfUpdateOutcome::Failed
+        })
     }
 
     /// Where compose says Hangar's container comes from, which only a container it created carries.

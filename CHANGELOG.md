@@ -5,6 +5,14 @@ All notable changes to Hangar are written in this file. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Update Hangar** waits for the update in a toast with a spinner, and reloads the page by itself once the new
+  Hangar answers, which then says the version it runs. It says when Hangar is up to date and nothing restarted, when the
+  update failed and Hangar runs as before, and, after a minute, when Hangar has not come back or the update still runs,
+  with a Reload. `GET /api/health` gains `startedAt`, when the server started, and `GET /api/self-update`'s `ready`
+  gains `last`, how the last update ended by its relay's exit code (#270).
+
 ### Changed
 
 - The Docker card no longer shows the images' size, only how many no container uses, and `GET /api/docker/overview`

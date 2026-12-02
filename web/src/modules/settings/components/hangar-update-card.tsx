@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpFromLineIcon } from "lucide-react";
 import { useState } from "react";
 import type { SelfUpdateView } from "#libs/api";
@@ -7,18 +7,19 @@ import { ConfirmDialog } from "#modules/common/components/confirm-dialog.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
-import { toastFailure, toastSuccess } from "#modules/common/components/toast.ts";
+import { toastFailure } from "#modules/common/components/toast.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "#modules/common/ui/field.tsx";
 import { Input } from "#modules/common/ui/input.tsx";
 import { settingsMutations, settingsQueries } from "#modules/settings/api/settings-queries.ts";
+import { followHangarUpdate } from "#modules/settings/components/follow-hangar-update.ts";
 import { settingsLabels } from "#modules/settings/helpers/settings-labels.ts";
 import { m } from "#paraglide/messages.js";
 
 /**
  * Hangar's update of itself: the image it pulls, read from its container's compose labels, and the start of the relay
- * container that pulls it and recreates Hangar, after a confirmation.
+ * container that pulls it and recreates Hangar, after a confirmation; then a toast waits for the update to end.
  */
 export function HangarUpdateCard() {
   const status = useQuery(settingsQueries.selfUpdate());
@@ -53,15 +54,19 @@ type HangarUpdateContentProps = {
 /** The image, or why there is none, and the button that starts the update once confirmed. */
 function HangarUpdateContent({ view, error }: HangarUpdateContentProps) {
   const [confirming, setConfirming] = useState(false);
-  const start = useMutation(settingsMutations.startSelfUpdate());
+  const queryClient = useQueryClient();
+
+  // The mutation's own callbacks, not `mutate`'s, which go with the card: the wait starts even if the card is left
+  // during the start, and outlives it.
+  const start = useMutation({
+    ...settingsMutations.startSelfUpdate(),
+    onSuccess: (_started, _variables, before) => followHangarUpdate(queryClient, before),
+    onError: failure => toastFailure(m.settings_hangar_start_failed(), failure),
+  });
 
   function update() {
     setConfirming(false);
-    start.mutate(undefined, {
-      // Nothing more comes back: if the registry has a newer image, the server stops in a moment.
-      onSuccess: () => toastSuccess(m.settings_hangar_started(), m.settings_hangar_started_message()),
-      onError: failure => toastFailure(m.settings_hangar_start_failed(), failure),
-    });
+    start.mutate();
   }
 
   return (

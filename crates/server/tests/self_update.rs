@@ -16,7 +16,9 @@ use axum::response::Response;
 use axum::routing::get;
 use cookie::Cookie;
 use hangar_api::SelfUpdate as _;
-use hangar_api::{Api, ApiClient, ErrorCode, SelfUpdateUnavailable, SelfUpdateView};
+use hangar_api::{
+    Api, ApiClient, ErrorCode, SelfUpdateOutcome, SelfUpdateUnavailable, SelfUpdateView,
+};
 use hangar_core::{Docker, PasswordHash, Runtime};
 use hangar_server::{App, Settings};
 use http::header::{COOKIE, ORIGIN, SET_COOKIE};
@@ -244,7 +246,8 @@ async fn reads_the_image_then_starts_the_relay_and_tells_it_runs() {
     assert_eq!(
         api.self_update().status().await.expect("the status"),
         SelfUpdateView::Ready {
-            image: "ghcr.io/4thlabs/hangar:latest".to_owned()
+            image: "ghcr.io/4thlabs/hangar:latest".to_owned(),
+            last: None,
         }
     );
 
@@ -267,6 +270,37 @@ async fn reads_the_image_then_starts_the_relay_and_tells_it_runs() {
 
     assert_eq!(code(&refused), ErrorCode::SelfUpdateInProgress);
     assert_eq!(daemon.changes().len(), 2, "no second relay");
+}
+
+#[tokio::test]
+async fn tells_how_the_last_update_ended_by_the_exit_code_of_its_relay() {
+    let cases = [
+        ("exited", 0, Some(SelfUpdateOutcome::Succeeded)),
+        ("exited", 1, Some(SelfUpdateOutcome::Failed)),
+        ("created", 0, None),
+    ];
+
+    for (status, exit_code, last) in cases {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let (daemon, docker_host) = FakeDaemon::serve().await;
+
+        daemon.on(
+            &format!("GET /containers/{RELAY}/json"),
+            StatusCode::OK,
+            &json!({ "State": { "Running": false, "Status": status, "ExitCode": exit_code } }),
+        );
+
+        let api = serve(dir.path(), &docker_host, Some(HANGAR)).await;
+
+        assert_eq!(
+            api.self_update().status().await.expect("the status"),
+            SelfUpdateView::Ready {
+                image: "ghcr.io/4thlabs/hangar:latest".to_owned(),
+                last,
+            },
+            "{status} with {exit_code}"
+        );
+    }
 }
 
 #[tokio::test]

@@ -61,13 +61,24 @@ fn page() -> tempfile::TempDir {
 }
 
 #[tokio::test]
-async fn the_health_route_answers_the_version_to_the_client_of_the_contract() -> quoll::Result<()> {
+async fn the_health_route_answers_the_version_and_the_start_to_the_client_of_the_contract()
+-> quoll::Result<()> {
     let url = serve(&settings(None)).await;
     let api = Api::client(&url)?;
 
     let health = api.health().check().await?;
 
     assert_eq!(health.version, hangar_core::VERSION);
+    assert!(
+        health.started_at.parse::<jiff::Timestamp>().is_ok(),
+        "RFC 3339: {}",
+        health.started_at
+    );
+    assert_eq!(
+        api.health().check().await?.started_at,
+        health.started_at,
+        "the same server, the same start"
+    );
     Ok(())
 }
 

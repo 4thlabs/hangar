@@ -1,11 +1,13 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { HttpResponse } from "msw";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   getConfigReadQueryKey,
   getEnvReadQueryKey,
   type EnvChanges,
   type JobRun,
   type SelfUpdateView,
+  type ServerHealth,
   type StoreStatus,
   type StoreSync,
 } from "#libs/api";
@@ -14,6 +16,7 @@ import {
   getConfigSaveMockHandler,
   getEnvReadMockHandler,
   getEnvSaveMockHandler,
+  getHealthCheckMockHandler,
   getJobsCancelMockHandler,
   getJobsListMockHandler,
   getJobsRunMockHandler,
@@ -45,7 +48,7 @@ function settingsPage() {
   network.use(
     getStoreStatusMockHandler(cloned),
     getJobsListMockHandler([]),
-    getSelfUpdateStatusMockHandler({ state: "ready", image: "ghcr.io/4thlabs/hangar:latest" }),
+    getSelfUpdateStatusMockHandler({ state: "ready", image: "ghcr.io/4thlabs/hangar:latest", last: null }),
   );
 }
 
@@ -773,32 +776,125 @@ describe("/settings#jobs", () => {
 });
 
 describe("/settings#hangar", () => {
-  it("shows the image an update pulls, and starts the update once confirmed", async () => {
-    const starts = countCalls();
-    let status: SelfUpdateView = { state: "ready", image: "ghcr.io/4thlabs/hangar:latest" };
+  /** The server that answers before the update. */
+  const before: ServerHealth = { version: "2.1.0-dev", startedAt: "2026-12-02T08:00:00.000Z" };
+  const ready: SelfUpdateView = { state: "ready", image: "ghcr.io/4thlabs/hangar:latest", last: null };
 
+  /**
+   * A server whose update the page starts, its state `status()` then, and its health `health()`: Hangar's image is
+   * ready until the start, which makes it run. The clock is the fake timers', which go on with the real one too.
+   */
+  function updatable(health: () => ServerHealth, status: () => SelfUpdateView) {
+    let started = false;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
     settingsPage();
     network.use(
-      getSelfUpdateStatusMockHandler(() => status),
+      getHealthCheckMockHandler(() => health()),
+      getSelfUpdateStatusMockHandler(() => (started ? status() : ready)),
       getSelfUpdateStartMockHandler(() => {
-        status = { state: "unavailable", reason: "in_progress" };
+        started = true;
 
         return { image: "ghcr.io/4thlabs/hangar:latest" };
       }),
+    );
+  }
+
+  /** Confirms an update of Hangar on its card. */
+  async function startUpdate() {
+    fireEvent.click(await screen.findByRole("button", { name: "Update Hangar" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Update" }));
+  }
+
+  it("starts the update once confirmed, waits in a toast, and says Hangar is up to date when nothing restarted", async () => {
+    const calls = countCalls();
+    let status: SelfUpdateView = { state: "unavailable", reason: "in_progress" };
+
+    updatable(
+      () => before,
+      () => status,
     );
 
     renderAt("/settings#hangar");
 
     expect(await screen.findByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Update Hangar" }));
-    expect(starts("POST /api/self-update")).toBe(0);
+    expect(calls("POST /api/self-update")).toBe(0);
 
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Update" }));
 
-    expect(await screen.findByText("Update started")).toBeDefined();
+    expect(await screen.findByText("Updating Hangar…")).toBeDefined();
     expect(await screen.findByText("An update of Hangar is already running.")).toBeDefined();
-    expect(starts("POST /api/self-update")).toBe(1);
+    expect(calls("GET /api/health")).toBe(1);
+    expect(calls("POST /api/self-update")).toBe(1);
     expect(screen.getByRole("button", { name: "Update Hangar" })).toHaveProperty("disabled", true);
+
+    status = { ...ready, last: "succeeded" };
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+
+    expect(await screen.findByText("Hangar is up to date")).toBeDefined();
+    expect(screen.getByText("The registry has no newer image under its tag: nothing was restarted.")).toBeDefined();
+    expect(screen.queryByText("Updating Hangar…")).toBeNull();
+    expect(screen.getByRole("button", { name: "Update Hangar" })).toHaveProperty("disabled", false);
+  });
+
+  it("reloads the page once another server answers, keeping the version it runs for the page it loads", async () => {
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+    let health = before;
+
+    onTestFinished(() => {
+      reload.mockRestore();
+      sessionStorage.clear();
+    });
+
+    updatable(
+      () => health,
+      () => ({ state: "unavailable", reason: "in_progress" }),
+    );
+
+    renderAt("/settings#hangar");
+    await startUpdate();
+    expect(await screen.findByText("Updating Hangar…")).toBeDefined();
+
+    health = { version: "2.1.1-dev", startedAt: "2026-12-02T08:00:09.000Z" };
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(sessionStorage.getItem("hangar.updated")).toBe("2.1.1-dev");
+  });
+
+  it("starts no update when the server's health cannot be read first", async () => {
+    const calls = countCalls();
+
+    settingsPage();
+    network.use(
+      getHealthCheckMockHandler(() => {
+        throw new HttpResponse("Bad Gateway", { status: 502 });
+      }),
+    );
+
+    renderAt("/settings#hangar");
+    await startUpdate();
+
+    expect(await screen.findByText("Launch failed")).toBeDefined();
+    expect(calls("POST /api/self-update")).toBe(0);
+  });
+
+  it("says once, after the reload that followed an update, that Hangar was updated", async () => {
+    sessionStorage.setItem("hangar.updated", "2.1.1-dev");
+    settingsPage();
+    renderAt("/settings#hangar");
+
+    expect(await screen.findByText("Hangar was updated")).toBeDefined();
+    expect(screen.getByText("It runs version 2.1.1-dev.")).toBeDefined();
+    expect(sessionStorage.getItem("hangar.updated")).toBeNull();
+
+    cleanup();
+    renderAt("/settings#hangar");
+
+    expect(await screen.findByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
+    expect(screen.queryByText("Hangar was updated")).toBeNull();
   });
 
   it("says why Hangar cannot update itself, and offers no update", async () => {
@@ -814,6 +910,7 @@ describe("/settings#hangar", () => {
   it("says why a start was refused", async () => {
     settingsPage();
     network.use(
+      getHealthCheckMockHandler(before),
       getSelfUpdateStartMockHandler(() => {
         throw coded(409, { code: "self_update.in_progress", message: "an update of Hangar is already running" });
       }),

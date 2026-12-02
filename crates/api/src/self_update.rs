@@ -13,12 +13,24 @@ pub enum SelfUpdateView {
     Ready {
         /// The reference Hangar was started from, such as `ghcr.io/4thlabs/hangar:latest`.
         image: String,
+        /// How the last update ended, by its relay's exit code; none when no relay has ended since it was last removed.
+        last: Option<SelfUpdateOutcome>,
     },
     /// It cannot, or not now.
     Unavailable {
         /// Why.
         reason: SelfUpdateUnavailable,
     },
+}
+
+/// How an update of Hangar ended, by the exit code of its relay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SelfUpdateOutcome {
+    /// The relay exited with 0: the image was pulled, and Hangar recreated if it changed.
+    Succeeded,
+    /// The relay exited with another code: the pull or the recreate failed, and Hangar runs as before.
+    Failed,
 }
 
 /// Why Hangar cannot update itself where it runs.
