@@ -129,8 +129,7 @@ export const settingsMutations = {
    * Starts Hangar's update of itself, once `/health` has said which server answers before it: its health is what the
    * mutation's `onSuccess` gets as its `onMutateResult`, which the wait for the update tells apart from the server the
    * update recreates; a health that cannot be read, or not within 2 seconds, fails the start, and no update starts.
-   * Whether it can is read again
-   * whatever the outcome: one started runs, one refused says why.
+   * Whether it can is read again whatever the outcome: one started runs, one refused says why.
    */
   startSelfUpdate: () =>
     getSelfUpdateStartMutationOptions<Error, ServerHealth>({
@@ -143,21 +142,32 @@ export const settingsMutations = {
 };
 
 /**
+ * The key of the update's state as the wait reads it, apart from the card's: a read of it that fails is no failure of
+ * the card, and it never joins the card's own read, which retries a 5xx for seconds.
+ */
+const selfUpdateWaitKey = [...getSelfUpdateStatusQueryKey(), "wait"] as const;
+
+/**
  * The state of Hangar's update of itself, read anew, once, for the wait of an update, which reads it again 2 seconds
- * later rather than retrying it; cancelled once `signal` aborts. It goes through the cache, so that a 401 goes to the
- * sign-in page as any read's does, and the card shows it. A read of it in flight, as the one the start's `onSettled`
- * makes, which retries a 5xx for seconds, is cancelled first: the wait's read never joins it.
+ * later rather than retrying it; cancelled once `signal` aborts. It goes through the cache, under a key of its own, so
+ * that a 401 goes to the sign-in page as any read's does; the card shows what it read, never its failure.
  */
 export async function readSelfUpdate(client: QueryClient, signal: AbortSignal): Promise<SelfUpdateView> {
-  const options = settingsQueries.selfUpdate();
-  const cancel = () => void client.cancelQueries({ queryKey: options.queryKey, exact: true });
+  const cancel = () => void client.cancelQueries({ queryKey: selfUpdateWaitKey, exact: true });
 
-  await client.cancelQueries({ queryKey: options.queryKey, exact: true });
   signal.throwIfAborted();
   signal.addEventListener("abort", cancel, { once: true });
 
   try {
-    return await client.fetchQuery({ ...options, staleTime: 0, retry: false });
+    const status = await client.fetchQuery(
+      getSelfUpdateStatusQueryOptions({
+        query: { queryKey: selfUpdateWaitKey, staleTime: 0, gcTime: 0, retry: false },
+      }),
+    );
+
+    client.setQueryData(getSelfUpdateStatusQueryKey(), status);
+
+    return status;
   } finally {
     signal.removeEventListener("abort", cancel);
   }
