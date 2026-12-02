@@ -135,20 +135,20 @@ type WaitOptions = {
 };
 
 /**
- * Waits for an update started at the time the fake clock gives, `/self-update` answering each round as `rounds` says,
+ * Waits for an update started at the time the fake clock gives, the page's own, `performance`, `/self-update` answering each round as `rounds` says,
  * round 1 being the first read, 2 seconds after the start, and what comes before it; the last round goes on. The clock
  * goes on by a second at a time, once every read made meanwhile answered, but those that wait on the clock.
  *
  * @returns How the wait ended, after how many seconds, and the phases it went through.
  */
 async function waitThrough(rounds: readonly Answer[], { beforeWait, onSignedOut }: WaitOptions = {}) {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
 
-  const start = Date.now();
+  const start = performance.now();
   const reads = trackedNetwork();
 
   const round = () => {
-    const index = Math.max(0, Math.min(Math.round((Date.now() - start) / hangarPollMs) - 1, rounds.length - 1));
+    const index = Math.max(0, Math.min(Math.round((performance.now() - start) / hangarPollMs) - 1, rounds.length - 1));
 
     return rounds[index]!;
   };
@@ -202,7 +202,7 @@ async function waitThrough(rounds: readonly Answer[], { beforeWait, onSignedOut 
     onPhase: phase => phases.push(phase),
   }).then(waited => {
     end = waited;
-    endedAt = Date.now();
+    endedAt = performance.now();
   });
 
   while (end === undefined) {
@@ -373,6 +373,14 @@ describe("waitForHangar", () => {
     const waited = await waitThrough([{ after: 1500, view: oldRunning }]);
 
     expect(waited).toEqual({ end: { kind: "no_end" }, seconds: 60, phases: [] });
+  });
+
+  it("keeps its minute on the page's clock when the system's time jumps", async () => {
+    const waited = await waitThrough([oldRunning, oldRunning, oldSucceeded], {
+      beforeWait: () => void setTimeout(() => vi.setSystemTime(Date.now() + 3_600_000), 3000),
+    });
+
+    expect(waited).toEqual({ end: { kind: "up_to_date" }, seconds: 6, phases: [] });
   });
 
   it("never fails the card's read with the wait's, and shows on it what the wait read", async () => {

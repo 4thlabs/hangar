@@ -41,18 +41,19 @@ export type HangarWatch = {
  * words. A minute after the start, whatever it sees, and even while a read waits, the wait ends with no end.
  */
 export async function waitForHangar(watch: HangarWatch): Promise<HangarUpdateEnd> {
-  const deadline = Date.now() + hangarWaitMs;
+  // The page's clock, which a change of the system's time does not move.
+  const deadline = performance.now() + hangarWaitMs;
   let phase: HangarPhase = "running";
 
   for (;;) {
-    const pause = Math.min(hangarPollMs, deadline - Date.now());
+    const pause = Math.min(hangarPollMs, deadline - performance.now());
 
     // A round that reached the deadline ends the wait at once.
     if (pause > 0) {
       await delay(pause);
     }
 
-    const left = deadline - Date.now();
+    const left = deadline - performance.now();
 
     if (left <= 0) {
       return { kind: "no_end" };

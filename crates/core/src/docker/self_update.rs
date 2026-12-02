@@ -319,7 +319,7 @@ impl Docker {
         ) {
             (Ok(created), Ok(started)) => created > started,
             _ => {
-                tracing::warn!(
+                tracing::debug!(
                     created = %own.created,
                     started = %relay.state.started_at,
                     "the daemon's times of Hangar's container and of its update do not read",

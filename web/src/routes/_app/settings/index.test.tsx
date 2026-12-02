@@ -797,7 +797,7 @@ describe("/settings#hangar", () => {
   function updatable(status: () => SelfUpdateView) {
     let started = false;
 
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"], shouldAdvanceTime: true });
     onTestFinished(() => void vi.useRealTimers());
     settingsPage();
     network.use(
@@ -946,6 +946,35 @@ describe("/settings#hangar", () => {
 
     expect(await screen.findByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
     expect(screen.queryByText("Hangar was updated")).toBeNull();
+  });
+
+  it("reads the card again every 2 seconds after the reload while the relay still exits, and stops once it ended", async () => {
+    const calls = countCalls();
+    let status: SelfUpdateView = { ...inProgress, run: { outcome: null, createdThisServer: true } };
+
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    onTestFinished(() => void vi.useRealTimers());
+    sessionStorage.setItem("hangar.updated", String(Date.now()));
+    settingsPage();
+    network.use(getSelfUpdateStatusMockHandler(() => status));
+    renderAt("/settings#hangar");
+
+    expect(await screen.findByText("Hangar was updated")).toBeDefined();
+    expect(await screen.findByText("An update of Hangar is already running.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Update Hangar" })).toHaveProperty("disabled", true);
+
+    status = ended("succeeded", true);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Update Hangar" })).toHaveProperty("disabled", false),
+    );
+
+    expect(calls("GET /api/self-update")).toBe(2);
+
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    expect(calls("GET /api/self-update")).toBe(2);
   });
 
   it("says nothing for a key older than the wait's minute: the reload landed elsewhere, Hangar loads later", async () => {
