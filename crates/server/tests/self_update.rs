@@ -17,7 +17,8 @@ use axum::routing::get;
 use cookie::Cookie;
 use hangar_api::SelfUpdate as _;
 use hangar_api::{
-    Api, ApiClient, ErrorCode, SelfUpdateOutcome, SelfUpdateUnavailable, SelfUpdateView,
+    Api, ApiClient, ErrorCode, SelfUpdateOutcome, SelfUpdateRun, SelfUpdateUnavailable,
+    SelfUpdateView,
 };
 use hangar_core::{Docker, PasswordHash, Runtime};
 use hangar_server::{App, Settings};
@@ -31,6 +32,23 @@ const HANGAR: &str = "4f1c2a9e7b3d";
 
 /// The relay's name.
 const RELAY: &str = "hangar-self-update";
+
+/// When compose created Hangar's container, by the daemon's clock; a time before it, and one after.
+const CREATED: &str = "2026-12-02T08:00:00.5Z";
+const BEFORE: &str = "2026-12-02T08:00:00.25Z";
+const AFTER: &str = "2026-12-02T08:01:00Z";
+
+/// The relay as the daemon inspects it: its status, its exit code, and when it started.
+fn relay_state(status: &str, exit_code: i64, started_at: &str) -> Value {
+    json!({
+        "State": {
+            "Running": status == "running",
+            "Status": status,
+            "ExitCode": exit_code,
+            "StartedAt": started_at,
+        },
+    })
+}
 
 /// The route that creates a container.
 const CREATE: &str = "POST /containers/create";
@@ -58,6 +76,7 @@ impl FakeDaemon {
                 StatusCode::OK,
                 &json!({
                     "Image": "sha256:current",
+                    "Created": CREATED,
                     "Config": {
                         "Image": "ghcr.io/4thlabs/hangar:latest",
                         "Labels": {
@@ -108,10 +127,7 @@ impl FakeDaemon {
             return (StatusCode::CONFLICT, json!({ "message": message }));
         }
 
-        answers.insert(
-            relay,
-            (StatusCode::OK, json!({ "State": { "Running": true } })),
-        );
+        answers.insert(relay, (StatusCode::OK, relay_state("running", 0, AFTER)));
 
         (StatusCode::CREATED, json!({ "Id": "relay-id" }))
     }
@@ -247,7 +263,7 @@ async fn reads_the_image_then_starts_the_relay_and_tells_it_runs() {
         api.self_update().status().await.expect("the status"),
         SelfUpdateView::Ready {
             image: "ghcr.io/4thlabs/hangar:latest".to_owned(),
-            last: None,
+            run: None,
         }
     );
 
@@ -262,7 +278,11 @@ async fn reads_the_image_then_starts_the_relay_and_tells_it_runs() {
     assert_eq!(
         api.self_update().status().await.expect("the status"),
         SelfUpdateView::Unavailable {
-            reason: SelfUpdateUnavailable::InProgress
+            reason: SelfUpdateUnavailable::InProgress,
+            run: Some(SelfUpdateRun {
+                outcome: None,
+                created_this_server: false
+            }),
         }
     );
 
@@ -273,33 +293,79 @@ async fn reads_the_image_then_starts_the_relay_and_tells_it_runs() {
 }
 
 #[tokio::test]
-async fn tells_how_the_last_update_ended_by_the_exit_code_of_its_relay() {
+async fn tells_the_last_update_by_its_relay_and_whether_it_created_the_server_that_answers() {
+    let image = || "ghcr.io/4thlabs/hangar:latest".to_owned();
+    let run = |outcome, created_this_server| {
+        Some(SelfUpdateRun {
+            outcome,
+            created_this_server,
+        })
+    };
+    let succeeded = Some(SelfUpdateOutcome::Succeeded);
+    let failed = Some(SelfUpdateOutcome::Failed);
+    let in_progress = SelfUpdateUnavailable::InProgress;
     let cases = [
-        ("exited", 0, Some(SelfUpdateOutcome::Succeeded)),
-        ("exited", 1, Some(SelfUpdateOutcome::Failed)),
-        ("dead", 0, Some(SelfUpdateOutcome::Failed)),
-        ("created", 0, None),
+        (
+            relay_state("running", 0, AFTER),
+            SelfUpdateView::Unavailable {
+                reason: in_progress,
+                run: run(None, false),
+            },
+        ),
+        // The new server, up while compose still exits in the relay that created it.
+        (
+            relay_state("running", 0, BEFORE),
+            SelfUpdateView::Unavailable {
+                reason: in_progress,
+                run: run(None, true),
+            },
+        ),
+        (
+            relay_state("exited", 0, AFTER),
+            SelfUpdateView::Ready {
+                image: image(),
+                run: run(succeeded, false),
+            },
+        ),
+        (
+            relay_state("exited", 0, BEFORE),
+            SelfUpdateView::Ready {
+                image: image(),
+                run: run(succeeded, true),
+            },
+        ),
+        (
+            relay_state("exited", 1, AFTER),
+            SelfUpdateView::Ready {
+                image: image(),
+                run: run(failed, false),
+            },
+        ),
+        (
+            relay_state("dead", 0, AFTER),
+            SelfUpdateView::Ready {
+                image: image(),
+                run: run(failed, false),
+            },
+        ),
     ];
 
-    for (status, exit_code, last) in cases {
+    for (relay, view) in cases {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let (daemon, docker_host) = FakeDaemon::serve().await;
 
         daemon.on(
             &format!("GET /containers/{RELAY}/json"),
             StatusCode::OK,
-            &json!({ "State": { "Running": false, "Status": status, "ExitCode": exit_code } }),
+            &relay,
         );
 
         let api = serve(dir.path(), &docker_host, Some(HANGAR)).await;
 
         assert_eq!(
             api.self_update().status().await.expect("the status"),
-            SelfUpdateView::Ready {
-                image: "ghcr.io/4thlabs/hangar:latest".to_owned(),
-                last,
-            },
-            "{status} with {exit_code}"
+            view,
+            "{relay}"
         );
     }
 }
@@ -313,7 +379,8 @@ async fn says_why_hangar_cannot_update_itself_out_of_a_container() {
     assert_eq!(
         api.self_update().status().await.expect("the status"),
         SelfUpdateView::Unavailable {
-            reason: SelfUpdateUnavailable::NoContainer
+            reason: SelfUpdateUnavailable::NoContainer,
+            run: None,
         }
     );
 
@@ -340,7 +407,8 @@ async fn says_why_hangar_cannot_update_itself_out_of_compose() {
     assert_eq!(
         api.self_update().status().await.expect("the status"),
         SelfUpdateView::Unavailable {
-            reason: SelfUpdateUnavailable::NoCompose
+            reason: SelfUpdateUnavailable::NoCompose,
+            run: None,
         }
     );
     assert_eq!(

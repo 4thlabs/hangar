@@ -1,11 +1,11 @@
-import { ApiError, type SelfUpdateOutcome, type SelfUpdateView, type ServerHealth } from "#libs/api";
+import { ApiError, type SelfUpdateOutcome, type SelfUpdateView } from "#libs/api";
 
 /** How often the wait reads Hangar again, the maintainer's decision. */
 export const hangarPollMs = 2000;
 
 /**
- * How long a read of Hangar may take, its health and the update's state together: past it, no server answered, as one
- * that stops gracefully or a proxy that holds the connection.
+ * How long a read of the update's state may take: past it, no server answered, as one that stops gracefully or a proxy
+ * that holds the connection.
  */
 export const hangarReadMs = 2000;
 
@@ -18,16 +18,17 @@ export const hangarWaitMs = 60_000;
  */
 export const hangarSettleMs = 10_000;
 
-/** What the wait sees between two reads: the update running on the same server, or no server answering. */
+/** What the wait sees between two reads: the update running, or no server answering. */
 export type HangarPhase = "running" | "away";
 
 /**
- * How Hangar's update ended, as the wait saw it: another server answers, at `version`; the same one says the update
- * ended, with nothing to restart or with a failure; the session is gone, and the sign-in page takes over; or the
- * minute passed with no server answering, or with the update still running.
+ * How Hangar's update ended, as the wait saw it: another server answers, the one the update created or one of another
+ * version; the server it started on says the update ended, with nothing to restart or with a failure; the session is
+ * gone, and the sign-in page takes over; or the minute passed with no server answering, or with the update still
+ * running.
  */
 export type HangarUpdateEnd =
-  | { kind: "restarted"; version: string }
+  | { kind: "restarted" }
   | { kind: "up_to_date" }
   | { kind: "failed" }
   | { kind: "signed_out" }
@@ -37,24 +38,21 @@ export type HangarUpdateEnd =
 /** What the wait reads Hangar with, and whom it tells as it sees Hangar go away or come back. */
 export type HangarWatch = {
   /**
-   * The server's health, read anew, the read aborted with `signal`; it rejects when no server of Hangar's answers, as
-   * a proxy's 502 or its HTML page.
+   * The answer of `GET /self-update`, its JSON read, the read aborted with `signal`. It is checked here, not trusted:
+   * a proxy or a server of another version may answer it.
    */
-  readHealth: (signal: AbortSignal) => Promise<ServerHealth>;
-  /** The state of the update, as the server that answers says it, the read aborted with `signal`. */
-  readStatus: (signal: AbortSignal) => Promise<SelfUpdateView>;
+  readStatus: (signal: AbortSignal) => Promise<unknown>;
   /** Called each time the phase changes, from `running`, which the wait starts in. */
   onPhase: (phase: HangarPhase) => void;
 };
 
 /**
- * Waits for Hangar's update of itself, started on the server that answered `startedAt` on `/health`, until it ends:
- * every 2 seconds, the health first, where another `startedAt` is the server an update recreated, then, while the same
- * server answers, the update's state, where an update that ended tells how. A server that does not answer is away, as
- * it restarts. A minute after the start, whatever it sees, and even while a read waits, the wait ends with the phase it
- * saw last.
+ * Waits for Hangar's update of itself until it ends, reading `/self-update` every 2 seconds, once, where the server
+ * that answers says whether the update created it and how the update ended: each round decides on one answer, so on
+ * one server. A read that fails or is cut is no answer, Hangar away as it restarts. A minute after the start, whatever
+ * it sees, and even while a read waits, the wait ends with the phase it saw last.
  */
-export async function waitForHangar(startedAt: string, watch: HangarWatch): Promise<HangarUpdateEnd> {
+export async function waitForHangar(watch: HangarWatch): Promise<HangarUpdateEnd> {
   const deadline = Date.now() + hangarWaitMs;
   let phase: HangarPhase = "running";
 
@@ -72,146 +70,92 @@ export async function waitForHangar(startedAt: string, watch: HangarWatch): Prom
       return phase === "away" ? { kind: "timed_out" } : { kind: "still_running" };
     }
 
-    const seen = await abortingAfter(Math.min(hangarReadMs, left), signal => look(startedAt, watch, signal));
+    const answer = await answerWithin(Math.min(hangarReadMs, left), watch.readStatus, "waiting for Hangar's update");
+    const seen = seenIn(answer);
 
     if ("end" in seen) {
       return seen.end;
     }
 
-    if (seen.phase !== undefined && seen.phase !== phase) {
+    if (seen.phase !== phase) {
       phase = seen.phase;
       watch.onPhase(phase);
     }
   }
 }
 
-/** What one round of the wait sees: an end, or the phase the update is in, `undefined` for the one seen last. */
-type Seen = { end: HangarUpdateEnd } | { phase: HangarPhase | undefined };
+/** What one round of the wait sees: an end, or the phase the update is in. */
+type Seen = { end: HangarUpdateEnd } | { phase: HangarPhase };
 
-/**
- * What one round of the wait sees, each read with `signal`, which ends the round's time: the health first; while the
- * same server answers, the update's state; and when that state ends the update, the health again, as a proxy may have
- * sent the state's read to the server the update recreated. Only a state read between two healths of the same server
- * is that server's.
- */
-async function look(startedAt: string, watch: HangarWatch, signal: AbortSignal): Promise<Seen> {
-  const health = await serverSeen(startedAt, watch, signal);
-
-  if (health !== undefined) {
-    return health;
+/** What the wait sees in one answer of `/self-update`. */
+function seenIn(answer: Answer): Seen {
+  if (answer.kind === "signed_out") {
+    return { end: { kind: "signed_out" } };
   }
 
-  let status: SelfUpdateView;
-
-  try {
-    status = await untilAborted(watch.readStatus(signal), signal);
-  } catch (failure) {
-    if (failure instanceof ApiError && failure.status === 401) {
-      // The query client sent the page to the sign-in: there is nothing left to wait for.
-      return { end: { kind: "signed_out" } };
-    }
-
-    // Another failure, or the round's time out, which tells nothing of the phase: the next round reads it again.
-    console.error("reading the state of Hangar's update", failure);
-
-    return { phase: undefined };
-  }
-
-  const end = outcome(status);
-
-  if (end === undefined) {
-    return { phase: "running" };
-  }
-
-  return (await serverSeen(startedAt, watch, signal)) ?? { end };
-}
-
-/**
- * What the health says of the server that answers it, when it is not the one that answered `startedAt`: none
- * answered, or another one did; `undefined` when the same one answered.
- */
-async function serverSeen(startedAt: string, watch: HangarWatch, signal: AbortSignal): Promise<Seen | undefined> {
-  const health = await healthOrNone(watch, signal);
-
-  if (health === undefined) {
+  if (answer.kind === "none") {
     return { phase: "away" };
   }
 
-  if (health.startedAt !== startedAt) {
-    return { end: { kind: "restarted", version: health.version } };
+  const { run } = answer;
+
+  switch (run) {
+    case "absent":
+      // The page's own server always sends `run`: one that does not is of another version, as a rollback's.
+      return { end: { kind: "restarted" } };
+    case null:
+      // No relay is left: none can be after a 202, but for one removed by hand, which the minute ends.
+      return { phase: "running" };
   }
 
-  return undefined;
-}
-
-/** The health, or none when no server of Hangar's answered it before `signal`. */
-async function healthOrNone(watch: HangarWatch, signal: AbortSignal): Promise<ServerHealth | undefined> {
-  try {
-    return await untilAborted(watch.readHealth(signal), signal);
-  } catch {
-    // What a restart looks like: a refused connection, a proxy's 502 or 404, its HTML page, or no answer in time. The
-    // wait reads again.
-    return undefined;
+  if (run.createdThisServer) {
+    return { end: { kind: "restarted" } };
   }
-}
 
-/**
- * The end that `status`, read on the server that started the update, says: one that succeeded there restarted
- * nothing, as a recreate would have replaced that server. `undefined` while the update runs.
- */
-function outcome(status: SelfUpdateView): HangarUpdateEnd | undefined {
-  switch (lastOf(status)) {
+  switch (run.outcome) {
     case "succeeded":
-      return { kind: "up_to_date" };
+      return { end: { kind: "up_to_date" } };
     case "failed":
-      return { kind: "failed" };
-    case undefined:
-      return undefined;
+      return { end: { kind: "failed" } };
+    case null:
+      return { phase: "running" };
   }
 }
 
 /**
- * How the last update ended, as `status` says it; `undefined` while the relay runs, before any ended, or for a state
- * or an outcome a later server sends that this page does not know.
+ * How the update that recreated Hangar ended, for the page the reload loaded: `updated` when the server that answers
+ * says the update created it and succeeded, `failed` when it failed, read again every 2 seconds while its relay runs,
+ * for at most 10 seconds; `undefined` when it cannot tell, as for another server, a session gone, or a read that keeps
+ * failing.
  */
-function lastOf(status: SelfUpdateView): SelfUpdateOutcome | undefined {
-  if (status.state !== "ready") {
-    return undefined;
-  }
-
-  // Not a switch on the contract's values: a later server may send one this page does not have.
-  if (status.last === "succeeded" || status.last === "failed") {
-    return status.last;
-  }
-
-  return undefined;
-}
-
-/**
- * How the update that recreated Hangar ended, for the page the reload loaded: the state the new server reads, read
- * again every 2 seconds while its relay runs, for at most 10 seconds; `undefined` when it cannot tell, as for a
- * session gone, a read that keeps failing, or no relay that ended.
- */
-export async function lastHangarUpdate(
-  readStatus: (signal: AbortSignal) => Promise<SelfUpdateView>,
-): Promise<SelfUpdateOutcome | undefined> {
+export async function hangarUpdateAfterReload(
+  readStatus: (signal: AbortSignal) => Promise<unknown>,
+): Promise<"updated" | "failed" | undefined> {
   const deadline = Date.now() + hangarSettleMs;
 
   for (;;) {
-    let status: SelfUpdateView | undefined;
+    const left = deadline - Date.now();
+    const answer = await answerWithin(Math.min(hangarReadMs, left), readStatus, "reading how Hangar's update ended");
 
-    try {
-      status = await readWithin(Math.min(hangarReadMs, deadline - Date.now()), readStatus);
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) {
+    if (answer.kind === "signed_out") {
+      return undefined;
+    }
+
+    if (answer.kind === "view") {
+      const { run } = answer;
+
+      if (run === "absent" || run === null) {
         return undefined;
       }
 
-      console.error("reading how Hangar's update ended", failure);
-    }
-
-    if (status?.state === "ready") {
-      return lastOf(status);
+      switch (run.outcome) {
+        case "succeeded":
+          return run.createdThisServer ? "updated" : undefined;
+        case "failed":
+          return "failed";
+        case null:
+          break;
+      }
     }
 
     const pause = Math.min(hangarPollMs, deadline - Date.now());
@@ -224,18 +168,108 @@ export async function lastHangarUpdate(
   }
 }
 
-/**
- * What `read` gives within `ms`: past it, the signal `read` reads with aborts, and the promise rejects with its reason,
- * even if `read` goes on.
- */
-export function readWithin<T>(ms: number, read: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  return abortingAfter(ms, signal => untilAborted(read(signal), signal));
-}
+/** The update as a view of `/self-update` tells it, in the words this page knows. */
+type Run = {
+  /** How it ended, `null` while it runs, and for an outcome of a later server, which this page does not know. */
+  outcome: SelfUpdateOutcome | null;
+  createdThisServer: boolean;
+};
 
 /**
- * What `run` gives, the signal it gets aborting after `ms`. `run` reads with it, and each read ends once it aborts: a
- * round of the wait, whose reads each say what their abort means.
+ * One answer of `/self-update`: none, from no server of Hangar's, or none in time; the session gone; or a view, with
+ * its run, `null` when no relay is left, `absent` when the server sends none.
  */
+type Answer = { kind: "none" } | { kind: "signed_out" } | { kind: "view"; run: Run | null | "absent" };
+
+/**
+ * The answer `read` gives within `ms`, as data: the one place that reads it, its `try` around the read alone. A read
+ * that fails or is cut is no answer, but for a 401, the session gone, which the query client sends to the sign-in.
+ */
+async function answerWithin(
+  ms: number,
+  read: (signal: AbortSignal) => Promise<unknown>,
+  doing: string,
+): Promise<Answer> {
+  let json: unknown;
+
+  try {
+    json = await abortingAfter(ms, signal => untilAborted(read(signal), signal));
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 401) {
+      return { kind: "signed_out" };
+    }
+
+    // What a restart looks like, as a refused connection, a proxy's 502 or its HTML page, or no answer in time.
+    console.error(doing, failure);
+
+    return { kind: "none" };
+  }
+
+  const view = viewIn(json);
+
+  if (view === undefined) {
+    console.error(doing, "an answer that is no view of the update", json);
+
+    return { kind: "none" };
+  }
+
+  return view;
+}
+
+/** Whether `json`, an answer of `/self-update`, is a view of the update in the words of this page's contract. */
+export function isSelfUpdateView(json: unknown): json is SelfUpdateView {
+  if (viewIn(json) === undefined || !isRecord(json)) {
+    return false;
+  }
+
+  switch (json.state) {
+    case "ready":
+      return typeof json.image === "string";
+    case "unavailable":
+      return typeof json.reason === "string";
+    default:
+      return false;
+  }
+}
+
+/** The view `json` is, checked rather than cast; `undefined` for JSON that is none, as a proxy's. */
+function viewIn(json: unknown): Answer | undefined {
+  if (!isRecord(json) || typeof json.state !== "string") {
+    return undefined;
+  }
+
+  if (!("run" in json)) {
+    return { kind: "view", run: "absent" };
+  }
+
+  const { run } = json;
+
+  if (run === null) {
+    return { kind: "view", run: null };
+  }
+
+  if (!isRecord(run) || typeof run.createdThisServer !== "boolean") {
+    return undefined;
+  }
+
+  const { outcome } = run;
+
+  if (outcome !== null && typeof outcome !== "string") {
+    return undefined;
+  }
+
+  // Not a switch on the contract's values: a later server may send one this page does not have.
+  const known = outcome === "succeeded" || outcome === "failed" ? outcome : null;
+
+  return { kind: "view", run: { outcome: known, createdThisServer: run.createdThisServer } };
+}
+
+/** Whether `value` is an object, whose members may be read. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** What `run` gives, the signal it gets aborting after `ms`. */
 async function abortingAfter<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(new Error(`no answer within ${ms} ms`)), ms);

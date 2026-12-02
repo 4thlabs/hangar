@@ -82,7 +82,7 @@ describe("the navbar's search", () => {
     network.use(
       getStoreStatusMockHandler({ url: "u", installed: false, sync: null }),
       getJobsListMockHandler([]),
-      getSelfUpdateStatusMockHandler({ state: "unavailable", reason: "no_container" }),
+      getSelfUpdateStatusMockHandler({ state: "unavailable", reason: "no_container", run: null }),
     );
 
     renderAt("/settings");

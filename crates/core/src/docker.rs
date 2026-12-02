@@ -44,7 +44,8 @@ pub use images::{ImageDigests, RunningImage};
 pub use overview::{ContainerCounts, DockerOverview, ImageCounts, VolumeCounts};
 pub use registry::RegistryDigests;
 pub use self_update::{
-    SelfUpdateError, SelfUpdateOutcome, SelfUpdateStatus, SelfUpdateTarget, SelfUpdateUnavailable,
+    SelfUpdateError, SelfUpdateOutcome, SelfUpdateRun, SelfUpdateStatus, SelfUpdateTarget,
+    SelfUpdateUnavailable,
 };
 pub use stats::{ContainerMetrics, StatsFrame};
 pub use swarm::{

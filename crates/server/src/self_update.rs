@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use hangar_api::{
-    ErrorCode, SelfUpdateOutcome, SelfUpdateServer, SelfUpdateStarted, SelfUpdateUnavailable,
-    SelfUpdateView,
+    ErrorCode, SelfUpdateOutcome, SelfUpdateRun, SelfUpdateServer, SelfUpdateStarted,
+    SelfUpdateUnavailable, SelfUpdateView,
 };
 use hangar_core::{Docker, SelfUpdateError};
 use quoll::{Response, Result};
@@ -38,22 +38,23 @@ impl SelfUpdateState {
 
     /// The image an update pulls, or why there can be none.
     async fn status(&self) -> Result<SelfUpdateView> {
-        match self
+        let status = self
             .docker
             .self_update_status(self.hostname.as_deref())
             .await
-        {
-            Ok(status) => Ok(SelfUpdateView::Ready {
-                image: status.target.image,
-                last: status.last.map(Self::outcome),
-            }),
-            Err(SelfUpdateError::Unavailable(reason)) => Ok(SelfUpdateView::Unavailable {
+            .map_err(|error| Failure::logged(ErrorCode::DockerUnavailable, &error))?;
+        let run = status.run.map(Self::run);
+
+        Ok(match status.target {
+            Ok(target) => SelfUpdateView::Ready {
+                image: target.image,
+                run,
+            },
+            Err(reason) => SelfUpdateView::Unavailable {
                 reason: Self::reason(reason),
-            }),
-            Err(SelfUpdateError::Docker(error)) => {
-                Err(Failure::logged(ErrorCode::DockerUnavailable, &error))
-            }
-        }
+                run,
+            },
+        })
     }
 
     /// Starts the relay of an update, one at a time.
@@ -88,11 +89,14 @@ impl SelfUpdateState {
         }
     }
 
-    /// The contract's `last`.
-    fn outcome(outcome: hangar_core::SelfUpdateOutcome) -> SelfUpdateOutcome {
-        match outcome {
-            hangar_core::SelfUpdateOutcome::Succeeded => SelfUpdateOutcome::Succeeded,
-            hangar_core::SelfUpdateOutcome::Failed => SelfUpdateOutcome::Failed,
+    /// The contract's `run`.
+    fn run(run: hangar_core::SelfUpdateRun) -> SelfUpdateRun {
+        SelfUpdateRun {
+            outcome: run.outcome.map(|outcome| match outcome {
+                hangar_core::SelfUpdateOutcome::Succeeded => SelfUpdateOutcome::Succeeded,
+                hangar_core::SelfUpdateOutcome::Failed => SelfUpdateOutcome::Failed,
+            }),
+            created_this_server: run.created_this_server,
         }
     }
 

@@ -13,14 +13,30 @@ pub enum SelfUpdateView {
     Ready {
         /// The reference Hangar was started from, such as `ghcr.io/4thlabs/hangar:latest`.
         image: String,
-        /// How the last update ended, by its relay's exit code; none when no relay has ended since it was last removed.
-        last: Option<SelfUpdateOutcome>,
+        /// The last update; `null` when no relay is left.
+        run: Option<SelfUpdateRun>,
     },
     /// It cannot, or not now.
     Unavailable {
         /// Why.
         reason: SelfUpdateUnavailable,
+        /// The last update, or the one that runs; `null` when no relay is left, or when Hangar runs in no container.
+        run: Option<SelfUpdateRun>,
     },
+}
+
+/// The last update of Hangar, as its relay `hangar-self-update` tells it, seen from the server that answers.
+///
+/// A page that waits for an update decides on this alone, in one answer, so that no two servers ever answer one of its
+/// reads: `run` stays in both variants, written `null` rather than left out, as a view without it is another server's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SelfUpdateRun {
+    /// How it ended; `null` while its relay runs.
+    pub outcome: Option<SelfUpdateOutcome>,
+    /// Whether the server that answers was created after this update started, both times by the daemon's clock: the
+    /// update recreated Hangar, and this is the new server.
+    pub created_this_server: bool,
 }
 
 /// How an update of Hangar ended, by the exit code of its relay.
@@ -65,5 +81,55 @@ quoll::group! {
         /// If the image changed, the server stops soon after the answer. A 409 when Hangar cannot update itself where
         /// it runs, or while an update runs.
         POST "/self-update" => start() -> Accepted<SelfUpdateStarted>;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{SelfUpdateOutcome, SelfUpdateRun, SelfUpdateUnavailable, SelfUpdateView};
+
+    #[test]
+    fn writes_the_run_in_both_states_even_with_no_relay() {
+        let ready = SelfUpdateView::Ready {
+            image: "ghcr.io/4thlabs/hangar:edge".to_owned(),
+            run: None,
+        };
+        let running = SelfUpdateView::Unavailable {
+            reason: SelfUpdateUnavailable::InProgress,
+            run: Some(SelfUpdateRun {
+                outcome: None,
+                created_this_server: false,
+            }),
+        };
+        let recreated = SelfUpdateView::Ready {
+            image: "ghcr.io/4thlabs/hangar:edge".to_owned(),
+            run: Some(SelfUpdateRun {
+                outcome: Some(SelfUpdateOutcome::Succeeded),
+                created_this_server: true,
+            }),
+        };
+
+        assert_eq!(
+            serde_json::to_value(ready).expect("JSON"),
+            json!({ "state": "ready", "image": "ghcr.io/4thlabs/hangar:edge", "run": null })
+        );
+        assert_eq!(
+            serde_json::to_value(running).expect("JSON"),
+            json!({
+                "state": "unavailable",
+                "reason": "in_progress",
+                "run": { "outcome": null, "createdThisServer": false },
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(recreated).expect("JSON"),
+            json!({
+                "state": "ready",
+                "image": "ghcr.io/4thlabs/hangar:edge",
+                "run": { "outcome": "succeeded", "createdThisServer": true },
+            })
+        );
     }
 }
