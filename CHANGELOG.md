@@ -40,6 +40,9 @@ All notable changes to Hangar are written in this file. The format follows
 - Back on a page after more than 5 minutes away, as the dashboard, the apps or the store, it shows what it last read at
   once, then reads again in the background, as it did under 5 minutes. It showed its skeletons again. Every page now
   keeps its reads until the page is reloaded (#253, #255).
+- On a computer, with a trackpad or a mouse, the page no longer bounces when a scroll reaches its top or its bottom,
+  navbar included. A phone or a tablet keeps its bounce and its pull-to-refresh, and the horizontal swipe still goes
+  back and forward. The notifications list no longer scrolls the page behind it at its ends (#271).
 
 ## [2.1.0] - 2026-11-29
 

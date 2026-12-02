@@ -92,6 +92,19 @@ describe("the notifications' bell", () => {
     expect(screen.getByText("1 hour ago")).toBeDefined();
   });
 
+  // No test can see the browser's overscroll: this checks the class that keeps it in the list, as Spotlight's (#271).
+  it("keeps the list's scroll at its ends from scrolling the page behind it", async () => {
+    bell(() => recent);
+    renderAt("/apps");
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications" }));
+
+    const item = await screen.findByRole("link", { name: /Store: installation finished/ });
+
+    expect(item.parentElement?.className.split(" ")).toEqual(
+      expect.arrayContaining(["overflow-y-auto", "overscroll-contain"]),
+    );
+  });
+
   it("toasts the unseen once, follows the stream from the newest, and reads them all on close", async () => {
     const calls = countCalls();
     const { stream, seen } = bell(() => recent);

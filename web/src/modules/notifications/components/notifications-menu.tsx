@@ -70,7 +70,7 @@ function NotificationList({
   const now = useNow();
 
   return (
-    <div className="flex max-h-96 flex-col overflow-y-auto p-1">
+    <div className="flex max-h-96 flex-col overflow-y-auto overscroll-contain p-1">
       {notifications.map(item => (
         <NotificationItem key={item.id} notification={item} now={now} onFollow={onFollow} />
       ))}
