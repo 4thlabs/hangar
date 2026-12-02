@@ -69,4 +69,11 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* A trackpad or a mouse: the page does not bounce at its ends. A touch screen keeps its pull-to-refresh (#271). */
+  @media (hover: hover) and (pointer: fine) {
+    html {
+      overscroll-behavior-y: none;
+    }
+  }
 }
