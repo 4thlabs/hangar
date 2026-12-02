@@ -2,11 +2,11 @@ import { MutationObserver, QueryClientProvider, QueryObserver } from "@tanstack/
 import { renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { createQueryClient, getHealthCheckQueryKey, getHealthCheckQueryOptions } from "#libs/api";
-import { getConfigSaveMockHandler, getDockerProjectsMockHandler, getHealthCheckMockHandler } from "#libs/api/mock";
+import { createQueryClient } from "#libs/api";
+import { getConfigSaveMockHandler, getDockerProjectsMockHandler } from "#libs/api/mock";
 import { countCalls, network } from "#mock/network.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
-import { readServerVersion, settingsMutations } from "#modules/settings/api/settings-queries.ts";
+import { settingsMutations } from "#modules/settings/api/settings-queries.ts";
 import { useSyncEnd } from "#modules/settings/hooks/use-sync-end.ts";
 
 /** A client whose apps a page shows, once read, and the calls made: its `stop` ends the page's poll. */
@@ -49,21 +49,5 @@ describe("useSyncEnd", () => {
 
     await vi.waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
     stop();
-  });
-});
-
-describe("readServerVersion", () => {
-  it("reads the version under a key of its own, leaving the options of any other read of /health as they were", async () => {
-    const client = createQueryClient();
-
-    network.use(getHealthCheckMockHandler({ version: "2.1.1-dev" }));
-    await client.prefetchQuery(getHealthCheckQueryOptions());
-
-    const shared = client.getQueryCache().find({ queryKey: getHealthCheckQueryKey(), exact: true });
-    const gcTime = shared?.options.gcTime;
-
-    expect(await readServerVersion(client)).toBe("2.1.1-dev");
-    expect(shared?.options.gcTime).toBe(gcTime);
-    expect(gcTime).not.toBe(0);
   });
 });

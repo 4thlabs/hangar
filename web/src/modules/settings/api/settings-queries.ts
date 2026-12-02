@@ -6,8 +6,6 @@ import {
   getEnvReadQueryKey,
   getEnvReadQueryOptions,
   getEnvSaveMutationOptions,
-  getHealthCheckQueryKey,
-  getHealthCheckQueryOptions,
   getJobsCancelMutationOptions,
   getJobsListQueryKey,
   getJobsListQueryOptions,
@@ -170,21 +168,6 @@ export async function readSelfUpdate(client: QueryClient, signal: AbortSignal): 
   } finally {
     signal.removeEventListener("abort", cancel);
   }
-}
-
-/**
- * The key of the health as the toast after an update reads it, apart from any other read of `/health`, whose options
- * its own read anew would otherwise change.
- */
-const serverVersionKey = [...getHealthCheckQueryKey(), "version"] as const;
-
-/** The version of the server that answers `/health`, read anew, once, for a toast's words. */
-export function readServerVersion(client: QueryClient): Promise<string> {
-  return client
-    .fetchQuery(
-      getHealthCheckQueryOptions({ query: { queryKey: serverVersionKey, staleTime: 0, gcTime: 0, retry: false } }),
-    )
-    .then(health => health.version);
 }
 
 /** Reads the runs of the jobs again. */

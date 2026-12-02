@@ -45,7 +45,7 @@ export function followHangarUpdate(queryClient: QueryClient): void {
     (failure: unknown) => {
       // The wait sorts each read's failure: one that rejects is a bug of its own, and the toast would spin forever.
       console.error("waiting for Hangar's update", failure);
-      show(endToasts.timed_out());
+      show(endToasts.no_end());
     },
   );
 }
@@ -60,7 +60,7 @@ function phaseMessage(phase: HangarPhase): string {
   }
 }
 
-/** The toast each end that has words shows. The two timeouts stay until closed, with a Reload. */
+/** The toast each end that has words shows. The minute's stays until closed, with a Reload. */
 const endToasts = {
   up_to_date: (): HangarToast => ({
     type: "success",
@@ -72,17 +72,10 @@ const endToasts = {
     title: m.settings_hangar_failed(),
     description: m.settings_hangar_failed_message(),
   }),
-  timed_out: (): HangarToast => ({
+  no_end: (): HangarToast => ({
     type: "error",
-    title: m.settings_hangar_timed_out(),
-    description: m.settings_hangar_timed_out_message(),
-    actionProps: reloadAction(),
-    timeout: 0,
-  }),
-  still_running: (): HangarToast => ({
-    type: "error",
-    title: m.settings_hangar_still_running(),
-    description: m.settings_hangar_still_running_message(),
+    title: m.settings_hangar_no_end(),
+    description: m.settings_hangar_no_end_message(),
     actionProps: reloadAction(),
     timeout: 0,
   }),
@@ -118,8 +111,7 @@ function showEnd(end: HangarUpdateEnd, endToast: EndToast): void {
       return;
     case "up_to_date":
     case "failed":
-    case "timed_out":
-    case "still_running":
+    case "no_end":
       endToast.show(endToasts[end.kind]());
   }
 }
