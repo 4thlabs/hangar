@@ -70,9 +70,13 @@
     @apply bg-background text-foreground;
   }
 
-  /* A trackpad or a mouse: the page does not bounce at its ends. A touch screen keeps its pull-to-refresh (#271). */
+  /*
+   * A trackpad or a mouse as the main pointer: the page does not bounce at its ends. A touch screen as the main pointer
+   * keeps its pull-to-refresh (#271). `body` too, for the older WebKit that read the root's overscroll from it.
+   */
   @media (hover: hover) and (pointer: fine) {
-    html {
+    html,
+    body {
       overscroll-behavior-y: none;
     }
   }
