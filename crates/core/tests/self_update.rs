@@ -343,15 +343,24 @@ async fn says_hangar_was_not_started_with_compose_when_a_label_is_missing() {
             .expect("labels")
             .remove(label);
 
-        let (_, docker) = FakeDaemon::with(&container, None).await;
-        let status = docker
-            .self_update_status(Some(HANGAR))
-            .await
-            .expect("a status");
+        let (daemon, docker) = FakeDaemon::with(&container, None).await;
+
+        // The relay is not read: a daemon that fails to inspect it does not hide why Hangar cannot update itself.
+        daemon.on(
+            &format!("GET /containers/{RELAY}/json"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &json!({ "message": "boom" }),
+        );
 
         assert_eq!(
-            status.target,
-            Err(SelfUpdateUnavailable::NoCompose),
+            docker
+                .self_update_status(Some(HANGAR))
+                .await
+                .expect("a status"),
+            SelfUpdateStatus {
+                target: Err(SelfUpdateUnavailable::NoCompose),
+                run: None
+            },
             "{label}"
         );
     }

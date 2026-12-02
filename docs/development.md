@@ -439,8 +439,8 @@ once done, for `docker logs`. `GET /api/self-update` tells that relay as `run`, 
 and `createdThisServer`, whether the container of the server that answers was created after the relay started. Both
 times are the daemon's, Hangar's `Created` and the relay's `State.StartedAt`, compared as times: Go writes no trailing
 zero of a fraction, so their text does not sort as they do. Compose runs in the relay, so a container created since was
-created by that update. `run` is `null` when no relay is left, and is always written, never left out: later pages wait
-on it.
+created by that update. `run` is `null` when no relay is left, or for a Hangar compose did not create, whose relay is
+not read, and is always written, never left out: later pages wait on it.
 
 The page waits for the update. The POST alone starts it. After the 202, `waitForHangar`
 (`web/src/modules/settings/helpers/wait-for-hangar.ts`) runs apart from React, in a loading toast, and goes on if the

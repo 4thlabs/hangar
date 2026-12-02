@@ -20,7 +20,8 @@ pub enum SelfUpdateView {
     Unavailable {
         /// Why.
         reason: SelfUpdateUnavailable,
-        /// The last update, or the one that runs; `null` when no relay is left, or when Hangar runs in no container.
+        /// The last update, or the one that runs; `null` when no relay is left, or when Hangar runs in no container or
+        /// in one compose did not create.
         run: Option<SelfUpdateRun>,
     },
 }

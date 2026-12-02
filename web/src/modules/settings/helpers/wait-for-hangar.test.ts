@@ -48,6 +48,7 @@ type Answer =
   | { after: number; view: SelfUpdateView }
   | "older"
   | "unknown_outcome"
+  | "unknown_reason"
   | "no_view"
   | "bad_gateway"
   | "html_not_found"
@@ -161,6 +162,12 @@ async function waitThrough(rounds: readonly Answer[], { beforeWait, onSignedOut 
         throw HttpResponse.json({ state: "ready", image });
       case "unknown_outcome":
         throw HttpResponse.json({ state: "ready", image, run: { outcome: "pulled_only", createdThisServer: false } });
+      case "unknown_reason":
+        throw HttpResponse.json({
+          state: "unavailable",
+          reason: "paused",
+          run: { outcome: null, createdThisServer: false },
+        });
       case "no_view":
         throw HttpResponse.json({ version: "2.0.0" });
       case "bad_gateway":
@@ -386,6 +393,26 @@ describe("waitForHangar", () => {
     expect(waited).toEqual({ end: { kind: "up_to_date" }, seconds: 8, phases: ["away"] });
     expect(states).not.toContain("error");
     expect(client?.getQueryData(card)).toEqual(oldSucceeded);
+  });
+
+  it("waits on through a reason a later server sends, and never shows it on the card, which has no words for it", async () => {
+    const card = settingsQueries.selfUpdate().queryKey;
+    const shown: unknown[] = [];
+
+    const waited = await waitThrough(["unknown_reason", "unknown_outcome", oldSucceeded], {
+      beforeWait: page => {
+        page.setQueryData(card, oldRunning);
+        page.getQueryCache().subscribe(() => shown.push(page.getQueryData(card)));
+      },
+    });
+
+    expect(waited).toEqual({ end: { kind: "up_to_date" }, seconds: 6, phases: [] });
+    // The card showed what it had, then the end the wait read, and nothing of the views it has no words for.
+    expect(shown.length).toBeGreaterThan(0);
+
+    for (const view of shown) {
+      expect([oldRunning, oldSucceeded]).toContainEqual(view);
+    }
   });
 
   it("reads the update's state anew rather than joining a read the start made, which retries a 500", async () => {

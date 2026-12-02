@@ -65,7 +65,8 @@ pub struct SelfUpdateTarget {
 pub struct SelfUpdateStatus {
     /// What an update pulls and recreates, or why Hangar cannot update itself where it runs, or not now.
     pub target: Result<SelfUpdateTarget, SelfUpdateUnavailable>,
-    /// The last update, `None` when no relay is left, or when Hangar runs in no container.
+    /// The last update, `None` when no relay is left, or when Hangar runs in no container or in one compose did not
+    /// create.
     pub run: Option<SelfUpdateRun>,
 }
 
@@ -144,14 +145,23 @@ impl Docker {
             }
             Err(SelfUpdateError::Docker(error)) => return Err(error),
         };
-        let relay = self.relay().await?;
-        let target = Self::target_of(&own).and_then(|target| {
-            if relay.as_ref().is_some_and(|relay| relay.state.running) {
-                Err(SelfUpdateUnavailable::InProgress)
-            } else {
-                Ok(target)
+        // A Hangar compose did not create cannot update itself: its relay, if any, is not read, so that a daemon that
+        // fails to inspect it does not turn the answer into a failure.
+        let target = match Self::target_of(&own) {
+            Ok(target) => target,
+            Err(reason) => {
+                return Ok(SelfUpdateStatus {
+                    target: Err(reason),
+                    run: None,
+                });
             }
-        });
+        };
+        let relay = self.relay().await?;
+        let target = if relay.as_ref().is_some_and(|relay| relay.state.running) {
+            Err(SelfUpdateUnavailable::InProgress)
+        } else {
+            Ok(target)
+        };
 
         Ok(SelfUpdateStatus {
             target,

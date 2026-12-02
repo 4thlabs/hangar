@@ -396,11 +396,18 @@ async fn says_why_hangar_cannot_update_itself_out_of_compose() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (daemon, docker_host) = FakeDaemon::serve().await;
 
-    daemon.on(
-        &format!("GET /containers/{HANGAR}/json"),
-        StatusCode::OK,
-        &json!({ "Image": "sha256:current", "Config": { "Image": "hangar", "Labels": null } }),
-    );
+    daemon
+        .on(
+            &format!("GET /containers/{HANGAR}/json"),
+            StatusCode::OK,
+            &json!({ "Image": "sha256:current", "Config": { "Image": "hangar", "Labels": null } }),
+        )
+        // Not read: a daemon that fails on the relay still gets the reason, not a 503.
+        .on(
+            &format!("GET /containers/{RELAY}/json"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &json!({ "message": "boom" }),
+        );
 
     let api = serve(dir.path(), &docker_host, Some(HANGAR)).await;
 
