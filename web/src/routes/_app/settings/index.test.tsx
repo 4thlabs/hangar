@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   getConfigReadQueryKey,
@@ -856,6 +857,34 @@ describe("/settings#hangar", () => {
     expect(calls("GET /api/health")).toBe(0);
   });
 
+  it("keeps its card when the wait reads a reason of a server of another version, which the card has no words for", async () => {
+    updatable(() => inProgress);
+    renderAt("/settings#hangar");
+    await startUpdate();
+    expect(await screen.findByText("Updating Hangar…")).toBeDefined();
+    await waitFor(() => expect(screen.getByText("An update of Hangar is already running.")).toBeDefined());
+
+    network.use(
+      getSelfUpdateStatusMockHandler(() => {
+        throw HttpResponse.json({
+          state: "unavailable",
+          reason: "paused",
+          run: { outcome: null, createdThisServer: false },
+        });
+      }),
+    );
+
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+
+    expect(screen.getByText("An update of Hangar is already running.")).toBeDefined();
+
+    network.use(getSelfUpdateStatusMockHandler(ended("succeeded", false)));
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+
+    expect(await screen.findByText("Hangar is up to date")).toBeDefined();
+    expect(screen.getByDisplayValue("ghcr.io/4thlabs/hangar:latest")).toBeDefined();
+  });
+
   it("reloads the page once the server the update created answers, keeping when for the page it loads", async () => {
     const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
     let status: SelfUpdateView = inProgress;
@@ -895,7 +924,7 @@ describe("/settings#hangar", () => {
     await act(() => vi.advanceTimersByTimeAsync(2000));
 
     expect(await screen.findByText("Update failed")).toBeDefined();
-    expect(screen.getByText("Hangar runs as before. `docker logs hangar-self-update` tells why.")).toBeDefined();
+    expect(screen.getByText("Hangar runs as before. docker logs hangar-self-update tells why.")).toBeDefined();
   });
 
   it("says once, after the reload that followed an update, that Hangar was updated", async () => {
@@ -940,7 +969,7 @@ describe("/settings#hangar", () => {
     renderAt("/settings#hangar");
 
     expect(await screen.findByText("Update failed")).toBeDefined();
-    expect(screen.getByText("Hangar runs as before. `docker logs hangar-self-update` tells why.")).toBeDefined();
+    expect(screen.getByText("Hangar runs as before. docker logs hangar-self-update tells why.")).toBeDefined();
     expect(screen.queryByText("Hangar was updated")).toBeNull();
   });
 

@@ -5540,7 +5540,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "The last update, or the one that runs; `null` when no relay is left, or when Hangar runs in no container."
+                "description": "The last update, or the one that runs; `null` when no relay is left, or when Hangar runs in no container or\nin one compose did not create."
               },
               "state": {
                 "const": "unavailable",

@@ -1,4 +1,4 @@
-import { ApiError, type SelfUpdateOutcome, type SelfUpdateView } from "#libs/api";
+import { ApiError, SelfUpdateOutcome, SelfUpdateUnavailable, type SelfUpdateView } from "#libs/api";
 
 /** How often the wait reads Hangar again, the maintainer's decision. */
 export const hangarPollMs = 2000;
@@ -216,9 +216,12 @@ async function answerWithin(
   return view;
 }
 
-/** Whether `json`, an answer of `/self-update`, is a view of the update in the words of this page's contract. */
+/**
+ * Whether `json`, an answer of `/self-update`, is a view of the update in the words of this page's contract, which the
+ * card may show: a reason or an outcome of a server of another version is none, as the card has no words for it.
+ */
 export function isSelfUpdateView(json: unknown): json is SelfUpdateView {
-  if (viewIn(json) === undefined || !isRecord(json)) {
+  if (!isRecord(json) || !isContractRun(json.run)) {
     return false;
   }
 
@@ -226,10 +229,23 @@ export function isSelfUpdateView(json: unknown): json is SelfUpdateView {
     case "ready":
       return typeof json.image === "string";
     case "unavailable":
-      return typeof json.reason === "string";
+      return Object.values(SelfUpdateUnavailable).some(reason => reason === json.reason);
     default:
       return false;
   }
+}
+
+/** Whether `run` is the run of a view in the words of this page's contract, `null` included. */
+function isContractRun(run: unknown): boolean {
+  if (run === null) {
+    return true;
+  }
+
+  return (
+    isRecord(run) &&
+    typeof run.createdThisServer === "boolean" &&
+    (run.outcome === null || Object.values(SelfUpdateOutcome).some(outcome => outcome === run.outcome))
+  );
 }
 
 /** The view `json` is, checked rather than cast; `undefined` for JSON that is none, as a proxy's. */
