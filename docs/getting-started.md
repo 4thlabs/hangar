@@ -295,12 +295,12 @@ the file are left alone. A `hangar-self-update` container runs the two commands 
 Hangar cannot recreate the container it runs in. It stays once done, until the next update, so
 `docker logs hangar-self-update` shows how the last one went.
 
-The page waits for the update with a spinner, and reloads by itself once the new Hangar answers, then says which version
-it runs, once the update says it went through. When the registry has no newer image, it says Hangar is up to date, and
-nothing restarts. When the pull or the restart fails, it says so: Hangar keeps running as it was. If Hangar is not back,
-or the update still runs, a minute after it started, the page stops waiting and offers to reload:
-`docker logs hangar-self-update` tells why. The first update to the version that brings this wait still shows the old
-message, as the page that starts it is the old one.
+The page waits for the update with a spinner, and reloads by itself, on whatever page you are, once the new Hangar
+answers, then says which version it runs, once the update says it went through. When the registry has no newer image, it
+says Hangar is up to date, and nothing restarts. When the pull or the restart fails, it says so: Hangar keeps running as
+it was. If Hangar is not back, or the update still runs, a minute after it started, the page stops waiting and offers to
+reload: `docker logs hangar-self-update` tells why. The first update to the version that brings this wait still shows
+the old message, as the page that starts it is the old one.
 
 That container runs Compose in your `compose.yml`'s folder as you would by hand, but with no environment of its own:
 the `.env` next to `compose.yml` must hold every `${…}` the file uses, as it is when you update. A value your shell

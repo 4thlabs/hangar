@@ -5429,6 +5429,31 @@
           }
         ]
       },
+      "SelfUpdateRun": {
+        "description": "The last update of Hangar, as its relay `hangar-self-update` tells it, seen from the server that answers.\n\nA page that waits for an update decides on this alone, in one answer, so that no two servers ever answer one of its\nreads: `run` stays in both variants, written `null` rather than left out, as a view without it is another server's.",
+        "properties": {
+          "createdThisServer": {
+            "description": "Whether the server that answers was created after this update started, both times by the daemon's clock: the\nupdate recreated Hangar, and this is the new server.",
+            "type": "boolean"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelfUpdateOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it ended; `null` while its relay runs."
+          }
+        },
+        "required": [
+          "outcome",
+          "createdThisServer"
+        ],
+        "type": "object"
+      },
       "SelfUpdateStarted": {
         "description": "An update that started.",
         "properties": {
@@ -5472,16 +5497,16 @@
                 "description": "The reference Hangar was started from, such as `ghcr.io/4thlabs/hangar:latest`.",
                 "type": "string"
               },
-              "last": {
+              "run": {
                 "anyOf": [
                   {
-                    "$ref": "#/components/schemas/SelfUpdateOutcome"
+                    "$ref": "#/components/schemas/SelfUpdateRun"
                   },
                   {
                     "type": "null"
                   }
                 ],
-                "description": "How the last update ended, by its relay's exit code; none when no relay has ended since it was last removed."
+                "description": "The last update; `null` when no relay is left."
               },
               "state": {
                 "const": "ready",
@@ -5491,7 +5516,7 @@
             "required": [
               "state",
               "image",
-              "last"
+              "run"
             ],
             "type": "object"
           },
@@ -5506,6 +5531,17 @@
                 ],
                 "description": "Why."
               },
+              "run": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SelfUpdateRun"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The last update, or the one that runs; `null` when no relay is left, or when Hangar runs in no container."
+              },
               "state": {
                 "const": "unavailable",
                 "type": "string"
@@ -5513,27 +5549,23 @@
             },
             "required": [
               "state",
-              "reason"
+              "reason",
+              "run"
             ],
             "type": "object"
           }
         ]
       },
       "ServerHealth": {
-        "description": "What the health route answers: the server is up, at this version, since this time.",
+        "description": "What the health route answers: the server is up, at this version.",
         "properties": {
-          "startedAt": {
-            "description": "When this server started, in RFC 3339: another value is another server, as after an update recreated it. Later\npages wait on it, as the page of an update waits for the server that replaces its own: it stays in `/health`.",
-            "type": "string"
-          },
           "version": {
             "description": "The version of the server, as its crates give it.",
             "type": "string"
           }
         },
         "required": [
-          "version",
-          "startedAt"
+          "version"
         ],
         "type": "object"
       },

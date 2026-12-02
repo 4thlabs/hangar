@@ -6,6 +6,7 @@ import {
   getEnvReadQueryKey,
   getEnvReadQueryOptions,
   getEnvSaveMutationOptions,
+  getHealthCheckQueryOptions,
   getJobsCancelMutationOptions,
   getJobsListQueryKey,
   getJobsListQueryOptions,
@@ -18,15 +19,12 @@ import {
   getStoreStatusQueryOptions,
   getStoreSyncMutationOptions,
   type GlobalVariables,
-  type SelfUpdateView,
-  type ServerHealth,
   type StoreStatus,
 } from "#libs/api";
 import { allDockerQueries } from "#modules/common/api/docker-queries.ts";
-import { readServerHealth } from "#modules/settings/api/server-health.ts";
 import { jobsPollDelay } from "#modules/settings/helpers/job-text.ts";
 import { syncPollMs } from "#modules/settings/helpers/store-sync.ts";
-import { hangarReadMs, readWithin } from "#modules/settings/helpers/wait-for-hangar.ts";
+import { isSelfUpdateView } from "#modules/settings/helpers/wait-for-hangar.ts";
 
 /**
  * How a file the page edits is read: anew each time its card opens, as a sync or an install may have changed it since,
@@ -126,15 +124,12 @@ export const settingsMutations = {
       mutation: { onSettled: (_data, _error, _variables, _onMutateResult, { client }) => readJobsAgain(client) },
     }),
   /**
-   * Starts Hangar's update of itself, once `/health` has said which server answers before it: its health is what the
-   * mutation's `onSuccess` gets as its `onMutateResult`, which the wait for the update tells apart from the server the
-   * update recreates; a health that cannot be read, or not within 2 seconds, fails the start, and no update starts.
-   * Whether it can is read again whatever the outcome: one started runs, one refused says why.
+   * Starts Hangar's update of itself; whether it can is read again whatever the outcome: one started runs, one refused
+   * says why.
    */
   startSelfUpdate: () =>
-    getSelfUpdateStartMutationOptions<Error, ServerHealth>({
+    getSelfUpdateStartMutationOptions({
       mutation: {
-        onMutate: () => readWithin(hangarReadMs, readServerHealth),
         onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
           client.invalidateQueries({ queryKey: getSelfUpdateStatusQueryKey() }),
       },
@@ -148,29 +143,39 @@ export const settingsMutations = {
 const selfUpdateWaitKey = [...getSelfUpdateStatusQueryKey(), "wait"] as const;
 
 /**
- * The state of Hangar's update of itself, read anew, once, for the wait of an update, which reads it again 2 seconds
- * later rather than retrying it; cancelled once `signal` aborts. It goes through the cache, under a key of its own, so
- * that a 401 goes to the sign-in page as any read's does; the card shows what it read, never its failure.
+ * The answer of `GET /self-update`, read anew, once, for the wait of an update, which reads it again 2 seconds later
+ * rather than retrying it; cancelled once `signal` aborts. It goes through the cache, under a key of its own, so that a
+ * 401 goes to the sign-in page as any read's does. The card shows what it read when it is a view, never its failure.
+ * It is the JSON as it came, which the wait checks: a proxy, or a server of another version, may answer it.
  */
-export async function readSelfUpdate(client: QueryClient, signal: AbortSignal): Promise<SelfUpdateView> {
+export async function readSelfUpdate(client: QueryClient, signal: AbortSignal): Promise<unknown> {
   const cancel = () => void client.cancelQueries({ queryKey: selfUpdateWaitKey, exact: true });
 
   signal.throwIfAborted();
   signal.addEventListener("abort", cancel, { once: true });
 
   try {
-    const status = await client.fetchQuery(
+    const answer: unknown = await client.fetchQuery(
       getSelfUpdateStatusQueryOptions({
         query: { queryKey: selfUpdateWaitKey, staleTime: 0, gcTime: 0, retry: false },
       }),
     );
 
-    client.setQueryData(getSelfUpdateStatusQueryKey(), status);
+    if (isSelfUpdateView(answer)) {
+      client.setQueryData(getSelfUpdateStatusQueryKey(), answer);
+    }
 
-    return status;
+    return answer;
   } finally {
     signal.removeEventListener("abort", cancel);
   }
+}
+
+/** The version of the server that answers `/health`, read anew, once, for a toast's words. */
+export function readServerVersion(client: QueryClient): Promise<string> {
+  return client
+    .fetchQuery(getHealthCheckQueryOptions({ query: { staleTime: 0, gcTime: 0, retry: false } }))
+    .then(health => health.version);
 }
 
 /** Reads the runs of the jobs again. */

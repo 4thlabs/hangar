@@ -60,7 +60,7 @@ function HangarUpdateContent({ view, error }: HangarUpdateContentProps) {
   // during the start, and outlives it.
   const start = useMutation({
     ...settingsMutations.startSelfUpdate(),
-    onSuccess: (_started, _variables, before) => followHangarUpdate(queryClient, before),
+    onSuccess: () => followHangarUpdate(queryClient),
     onError: failure => toastFailure(m.settings_hangar_start_failed(), failure),
   });
 

@@ -102,7 +102,7 @@ describe("the search palette", () => {
     network.use(
       getStoreStatusMockHandler({ url: "https://example.com/store.git", installed: true, sync: null }),
       getJobsListMockHandler([]),
-      getSelfUpdateStatusMockHandler({ state: "ready", image: "ghcr.io/4thlabs/hangar:latest", last: null }),
+      getSelfUpdateStatusMockHandler({ state: "ready", image: "ghcr.io/4thlabs/hangar:latest", run: null }),
     );
 
     const router = renderAt("/user/settings");

@@ -8,6 +8,8 @@
 use std::fmt;
 use std::path::Path;
 
+use jiff::Timestamp;
+
 use super::container::{PROJECT_LABEL, SERVICE_LABEL};
 use super::engine::{
     ContainerCreate, ContainerInspection, Containers as _, CreateHealthcheck, CreateHostConfig,
@@ -57,13 +59,24 @@ pub struct SelfUpdateTarget {
     pub config_files: Vec<String>,
 }
 
-/// What an update of Hangar would pull and recreate, and how the last one ended.
+/// What an update of Hangar would pull and recreate, or why there can be none now; and the last update, as the
+/// relay it left tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelfUpdateStatus {
-    /// What an update pulls and recreates.
-    pub target: SelfUpdateTarget,
-    /// How the last update ended, by its relay's exit code; `None` when no relay has ended since it was last removed.
-    pub last: Option<SelfUpdateOutcome>,
+    /// What an update pulls and recreates, or why Hangar cannot update itself where it runs, or not now.
+    pub target: Result<SelfUpdateTarget, SelfUpdateUnavailable>,
+    /// The last update, `None` when no relay is left, or when Hangar runs in no container.
+    pub run: Option<SelfUpdateRun>,
+}
+
+/// The last update of Hangar, as its relay tells it, seen from the server that reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SelfUpdateRun {
+    /// How it ended; `None` while its relay runs, or when it never ran.
+    pub outcome: Option<SelfUpdateOutcome>,
+    /// Whether the server's container was created after the relay started: the update recreated Hangar, and this is
+    /// the new server. Both times are the daemon's, so no clock of Hangar's takes part.
+    pub created_this_server: bool,
 }
 
 /// How an update of Hangar ended, by its relay's exit code.
@@ -111,30 +124,38 @@ pub enum SelfUpdateError {
 
 impl Docker {
     /// What an update of Hangar would pull and recreate, Hangar running in `container`, the hostname Docker gives it,
-    /// its short id, `None` when the hostname is unknown; and how the last update ended, read from the relay it left.
+    /// its short id, `None` when the hostname is unknown, or why there can be none: Hangar runs in no container, in one
+    /// compose did not create, or the relay of an update runs. And the last update, read from the relay it left.
     ///
     /// # Errors
     ///
-    /// [`SelfUpdateError::Unavailable`] when Hangar runs in no container, in one compose did not create, or while the
-    /// relay of an update runs; [`SelfUpdateError::Docker`] when the daemon cannot be reached, or answers with an
-    /// error.
+    /// [`DockerError`] when the daemon cannot be reached, or answers with an error.
     pub async fn self_update_status(
         &self,
         container: Option<&str>,
-    ) -> Result<SelfUpdateStatus, SelfUpdateError> {
-        let own = self.own_container(container).await?;
-        let target = Self::target_of(&own)?;
+    ) -> Result<SelfUpdateStatus, DockerError> {
+        let own = match self.own_container(container).await {
+            Ok(own) => own,
+            Err(SelfUpdateError::Unavailable(reason)) => {
+                return Ok(SelfUpdateStatus {
+                    target: Err(reason),
+                    run: None,
+                });
+            }
+            Err(SelfUpdateError::Docker(error)) => return Err(error),
+        };
         let relay = self.relay().await?;
-
-        if relay.as_ref().is_some_and(|relay| relay.state.running) {
-            return Err(SelfUpdateError::Unavailable(
-                SelfUpdateUnavailable::InProgress,
-            ));
-        }
+        let target = Self::target_of(&own).and_then(|target| {
+            if relay.as_ref().is_some_and(|relay| relay.state.running) {
+                Err(SelfUpdateUnavailable::InProgress)
+            } else {
+                Ok(target)
+            }
+        });
 
         Ok(SelfUpdateStatus {
             target,
-            last: relay.as_ref().and_then(Self::outcome_of),
+            run: relay.as_ref().map(|relay| Self::run_of(relay, &own)),
         })
     }
 
@@ -158,7 +179,7 @@ impl Docker {
         container: Option<&str>,
     ) -> Result<SelfUpdateTarget, SelfUpdateError> {
         let own = self.own_container(container).await?;
-        let target = Self::target_of(&own)?;
+        let target = Self::target_of(&own).map_err(SelfUpdateError::Unavailable)?;
 
         self.remove_finished_relay().await?;
 
@@ -256,8 +277,16 @@ impl Docker {
         }
     }
 
+    /// The update of `relay`, seen from the server that runs in `own`.
+    fn run_of(relay: &ContainerInspection, own: &ContainerInspection) -> SelfUpdateRun {
+        SelfUpdateRun {
+            outcome: Self::outcome_of(relay),
+            created_this_server: Self::created_after_start(own, relay),
+        }
+    }
+
     /// How the update of `relay` ended: one that exited tells it by its exit code, and one the daemon could not stop or
-    /// remove, `dead`, failed; one only created never ran, and has none.
+    /// remove, `dead`, failed; one that runs, or was only created, has none yet.
     fn outcome_of(relay: &ContainerInspection) -> Option<SelfUpdateOutcome> {
         match relay.state.status.as_str() {
             "exited" if relay.state.exit_code == 0 => Some(SelfUpdateOutcome::Succeeded),
@@ -266,8 +295,35 @@ impl Docker {
         }
     }
 
+    /// Whether `own` was created after `relay` started: compose runs in the relay, so a container created since was
+    /// created by that update. A relay only created never started. The times are compared as times: Go writes them
+    /// without the trailing zeros of their fraction, so that their text does not sort as they do.
+    fn created_after_start(own: &ContainerInspection, relay: &ContainerInspection) -> bool {
+        if relay.state.status == "created" {
+            return false;
+        }
+
+        match (
+            own.created.parse::<Timestamp>(),
+            relay.state.started_at.parse::<Timestamp>(),
+        ) {
+            (Ok(created), Ok(started)) => created > started,
+            _ => {
+                tracing::warn!(
+                    created = %own.created,
+                    started = %relay.state.started_at,
+                    "the daemon's times of Hangar's container and of its update do not read",
+                );
+
+                false
+            }
+        }
+    }
+
     /// Where compose says Hangar's container comes from, which only a container it created carries.
-    fn target_of(container: &ContainerInspection) -> Result<SelfUpdateTarget, SelfUpdateError> {
+    fn target_of(
+        container: &ContainerInspection,
+    ) -> Result<SelfUpdateTarget, SelfUpdateUnavailable> {
         let label = |name: &str| {
             container
                 .config
@@ -282,9 +338,7 @@ impl Docker {
             label(WORKING_DIR_LABEL),
             label(CONFIG_FILES_LABEL),
         ) else {
-            return Err(SelfUpdateError::Unavailable(
-                SelfUpdateUnavailable::NoCompose,
-            ));
+            return Err(SelfUpdateUnavailable::NoCompose);
         };
 
         Ok(SelfUpdateTarget {

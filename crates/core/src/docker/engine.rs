@@ -154,12 +154,15 @@ pub(crate) struct Port {
 }
 
 /// What `GET /containers/{id}/json` adds to the list: the image as it was written, the healthcheck and the restarts;
-/// and what Hangar's update of itself reads of its own container: its image's id, its labels and its mounts.
+/// and what Hangar's update of itself reads of its own container: its image's id, its labels, its mounts and when it
+/// was created.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub(crate) struct ContainerInspection {
     /// The id of the image it was created from, `sha256:...`.
     pub(crate) image: String,
+    /// When it was created, in RFC 3339 by the daemon's clock: a restart keeps it, a recreate does not.
+    pub(crate) created: String,
     pub(crate) restart_count: Option<u64>,
     pub(crate) state: InspectedState,
     #[serde(deserialize_with = "null_as_default")]
@@ -186,6 +189,9 @@ pub(crate) struct InspectedState {
     pub(crate) status: String,
     /// The exit code of its last run; 0 for a container that never ran.
     pub(crate) exit_code: i64,
+    /// When it last started, in RFC 3339 by the daemon's clock; the zero time, `0001-01-01T00:00:00Z`, for a
+    /// container that never ran.
+    pub(crate) started_at: String,
     /// Missing for a container that declares no healthcheck.
     pub(crate) health: Option<InspectedHealth>,
 }

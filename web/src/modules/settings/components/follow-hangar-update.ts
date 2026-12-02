@@ -1,8 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { ComponentPropsWithoutRef } from "react";
-import type { ServerHealth } from "#libs/api";
 import { toast } from "#modules/common/ui/toast.tsx";
-import { readServerHealth } from "#modules/settings/api/server-health.ts";
 import { readSelfUpdate } from "#modules/settings/api/settings-queries.ts";
 import { rememberHangarUpdated } from "#modules/settings/helpers/hangar-updated.ts";
 import { waitForHangar, type HangarPhase, type HangarUpdateEnd } from "#modules/settings/helpers/wait-for-hangar.ts";
@@ -19,12 +17,12 @@ type HangarToast = {
 };
 
 /**
- * Follows Hangar's update of itself, started on the server that answered `before`, in a toast that spins until it
- * ends: it reloads the page once another server answers, after keeping that Hangar was updated for the page it
- * loads, and else says how it ended in the same toast, or in a new one if the user closed it. It runs apart from
- * React: leaving the settings does not stop it.
+ * Follows Hangar's update of itself in a toast that spins until it ends: it reloads the page, on whatever page the user
+ * is, once another server answers, after keeping that Hangar was updated for the page it loads, and else says how it
+ * ended in the same toast, or in a new one if the user closed it. It runs apart from React: leaving the settings does
+ * not stop it.
  */
-export function followHangarUpdate(queryClient: QueryClient, before: ServerHealth): void {
+export function followHangarUpdate(queryClient: QueryClient): void {
   let isClosed = false;
 
   const id = toast.add({
@@ -37,8 +35,7 @@ export function followHangarUpdate(queryClient: QueryClient, before: ServerHealt
   // The end is said even once the spinner was closed: in a toast of its own, which the closed one cannot be.
   const show = (end: HangarToast) => (isClosed ? toast.add(end) : toast.update(id, end));
 
-  const wait = waitForHangar(before.startedAt, {
-    readHealth: readServerHealth,
+  const wait = waitForHangar({
     readStatus: signal => readSelfUpdate(queryClient, signal),
     onPhase: phase => toast.update(id, { description: phaseMessage(phase) }),
   });
@@ -46,7 +43,7 @@ export function followHangarUpdate(queryClient: QueryClient, before: ServerHealt
   wait.then(
     end => showEnd(end, { show, close: () => toast.close(id) }),
     (failure: unknown) => {
-      // The wait catches each read's failure: one that rejects is a bug of its own, and the toast would spin forever.
+      // The wait sorts each read's failure: one that rejects is a bug of its own, and the toast would spin forever.
       console.error("waiting for Hangar's update", failure);
       show(endToasts.timed_out());
     },
@@ -111,7 +108,7 @@ type EndToast = {
 function showEnd(end: HangarUpdateEnd, endToast: EndToast): void {
   switch (end.kind) {
     case "restarted":
-      rememberHangarUpdated(end.version);
+      rememberHangarUpdated();
       window.location.reload();
 
       return;
