@@ -43,7 +43,9 @@ pub use events::DockerChange;
 pub use images::{ImageDigests, RunningImage};
 pub use overview::{ContainerCounts, DockerOverview, ImageCounts, VolumeCounts};
 pub use registry::RegistryDigests;
-pub use self_update::{SelfUpdateError, SelfUpdateTarget, SelfUpdateUnavailable};
+pub use self_update::{
+    SelfUpdateError, SelfUpdateOutcome, SelfUpdateStatus, SelfUpdateTarget, SelfUpdateUnavailable,
+};
 pub use stats::{ContainerMetrics, StatsFrame};
 pub use swarm::{
     JoinCommands, JoinRequest, JoinRole, LabelChanges, NodeAction, NodeAvailability, NodeRefusal,

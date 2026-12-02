@@ -25,7 +25,7 @@ it("makes a call no handler answers as its last line", () => {
 });
 
 it("makes a call a handler answers", async () => {
-  network.use(getHealthCheckMockHandler({ version: "0.1.0" }));
+  network.use(getHealthCheckMockHandler({ version: "0.1.0", startedAt: "2026-12-02T08:00:00.000Z" }));
 
   await fetch("/api/health");
 });

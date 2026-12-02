@@ -5414,6 +5414,21 @@
         ],
         "type": "object"
       },
+      "SelfUpdateOutcome": {
+        "description": "How an update of Hangar ended, by the exit code of its relay.",
+        "oneOf": [
+          {
+            "const": "succeeded",
+            "description": "The relay exited with 0: the image was pulled, and Hangar recreated if it changed.",
+            "type": "string"
+          },
+          {
+            "const": "failed",
+            "description": "The relay exited with another code: the pull or the recreate failed, and Hangar runs as before.",
+            "type": "string"
+          }
+        ]
+      },
       "SelfUpdateStarted": {
         "description": "An update that started.",
         "properties": {
@@ -5457,6 +5472,17 @@
                 "description": "The reference Hangar was started from, such as `ghcr.io/4thlabs/hangar:latest`.",
                 "type": "string"
               },
+              "last": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SelfUpdateOutcome"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How the last update ended, by its relay's exit code; none when no relay has ended since it was last removed."
+              },
               "state": {
                 "const": "ready",
                 "type": "string"
@@ -5464,7 +5490,8 @@
             },
             "required": [
               "state",
-              "image"
+              "image",
+              "last"
             ],
             "type": "object"
           },
@@ -5493,15 +5520,20 @@
         ]
       },
       "ServerHealth": {
-        "description": "What the health route answers: the server is up, at this version.",
+        "description": "What the health route answers: the server is up, at this version, since this time.",
         "properties": {
+          "startedAt": {
+            "description": "When this server started, in RFC 3339: another value is another server, as after an update recreated it. Later\npages wait on it, as the page of an update waits for the server that replaces its own: it stays in `/health`.",
+            "type": "string"
+          },
           "version": {
             "description": "The version of the server, as its crates give it.",
             "type": "string"
           }
         },
         "required": [
-          "version"
+          "version",
+          "startedAt"
         ],
         "type": "object"
       },

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { Preferences } from "#libs/preferences";
 import { PreferencesContext } from "#modules/common/hooks/use-preferences.ts";
 import { Toaster } from "#modules/common/ui/toast.tsx";
+import { HangarUpdatedToast } from "#modules/settings/components/hangar-updated-toast.tsx";
 import { ThemeEffects } from "#theme-effects.tsx";
 
 type AppProvidersProps = {
@@ -13,7 +14,10 @@ type AppProvidersProps = {
   preferences: Preferences;
 };
 
-/** What every page reads beside the router: the query client, the preferences, and the toasts. */
+/**
+ * What every page reads beside the router: the query client, the preferences, and the toasts, with the one that says,
+ * after the reload, that Hangar was updated.
+ */
 export function AppProviders({ children, queryClient, preferences }: AppProvidersProps) {
   return (
     <QueryClientProvider client={queryClient}>
@@ -21,6 +25,7 @@ export function AppProviders({ children, queryClient, preferences }: AppProvider
         <ThemeEffects />
         {children}
         <Toaster />
+        <HangarUpdatedToast />
       </PreferencesContext>
     </QueryClientProvider>
   );

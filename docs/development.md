@@ -434,7 +434,18 @@ Hangar runs, by its id, with no healthcheck, and pulls Hangar's service, then re
 reads the project's `.env` as it is, and none of the relay's variables. It mounts the daemon's socket, from where Hangar's own comes, and the project's folders at
 their paths on the host. The relay a previous update left is removed first, with its anonymous volume, and a start while
 one runs is refused with a 409, `self_update.in_progress`; the server takes the starts one at a time. The relay stays
-once done, for `docker logs`.
+once done, for `docker logs`, and its exit code gives `last` in `GET /api/self-update`'s `ready`: `succeeded` for 0,
+`failed` for any other, none while it was only created.
+
+The page waits for the update. Before the POST, it reads `GET /api/health` and keeps its `startedAt`, the time the
+server started, which `App::new` takes once. After the 202, `waitForHangar`
+(`web/src/modules/settings/helpers/wait-for-hangar.ts`) runs apart from React, in a loading toast, and goes on if the
+user leaves the settings. Every 2 seconds it reads `/health`, checked rather than cast: anything other than a 200 with
+its JSON is Hangar away, as a proxy's 502 or its HTML page. Another `startedAt` is the server the update recreated: the
+page keeps its version in `sessionStorage`, then reloads, and the page that loads says "Hangar was updated" once. While
+the same server answers, the wait reads `GET /api/self-update` through the query client, so a 401 goes to the sign-in
+page: `last` ends it, up to date or failed. A minute after the start, it ends with what it saw last, Hangar away or the
+update still running, with a **Reload**. A page of the version before this one only says that the update started.
 
 **User settings**, from the user's menu, picks the palette and the color mode, which the browser keeps in two cookies
 and applies at once. The page is English only: there is no language to pick.

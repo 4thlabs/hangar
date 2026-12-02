@@ -18,9 +18,12 @@ function problemOf(problem: object & { status: number }, headers: Record<string,
 
 describe("apiFetch", () => {
   it("returns the body of an answer", async () => {
-    network.use(getHealthCheckMockHandler({ version: "0.1.0" }));
+    network.use(getHealthCheckMockHandler({ version: "0.1.0", startedAt: "2026-12-02T08:00:00.000Z" }));
 
-    await expect(apiFetch("/api/health", {})).resolves.toEqual({ version: "0.1.0" });
+    await expect(apiFetch("/api/health", {})).resolves.toEqual({
+      version: "0.1.0",
+      startedAt: "2026-12-02T08:00:00.000Z",
+    });
   });
 
   it("returns null for an answer with no body", async () => {

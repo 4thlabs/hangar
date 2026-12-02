@@ -182,6 +182,10 @@ pub(crate) struct InspectedConfig {
 #[serde(rename_all = "PascalCase", default)]
 pub(crate) struct InspectedState {
     pub(crate) running: bool,
+    /// `created`, `running`, `paused`, `restarting`, `removing`, `exited` or `dead`.
+    pub(crate) status: String,
+    /// The exit code of its last run; 0 for a container that never ran.
+    pub(crate) exit_code: i64,
     /// Missing for a container that declares no healthcheck.
     pub(crate) health: Option<InspectedHealth>,
 }
