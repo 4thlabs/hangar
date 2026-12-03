@@ -78,7 +78,8 @@ impl DockerState {
     const FIRST_RETRY: Duration = Duration::from_secs(2);
 
     /// How long a settle waits for its load: a daemon that hangs holds a command's next step that long at most, well
-    /// under the client's deadline of 30 s, and the page reads what is kept until the load ends.
+    /// under the 1.5 minutes or so a hung load takes to fail, three attempts of the client's deadline of 30 s and the
+    /// waits between them, and the page reads what is kept until the load ends.
     const SETTLE: Duration = Duration::from_secs(5);
 
     /// How long the events of the containers, the images and the swarm gather before one reload: the first opens the
@@ -370,8 +371,8 @@ impl DockerState {
                 Ok(hangar_core::DockerChange::Swarm) => self.swarm.refresh_after(Self::BURST),
                 Err(error) => tracing::error!(
                     error = %Failure::chain(&error),
-                    "the Docker events are no longer followed: what the server keeps of the daemon is reloaded as \
-                     it goes stale"
+                    "the Docker events are no longer followed: the containers, the images and the overview are \
+                     still reloaded before they go stale, and the swarm by its readers alone"
                 ),
             }
         }
@@ -578,7 +579,7 @@ mod tests {
             state.settle().await;
         }
 
-        // The client's deadline, 30 s, fails a load that hangs: each settle would wait for one.
+        // A load that hangs fails after the client's three attempts of 30 s: each settle would wait for one.
         assert!(
             started.elapsed() <= 3 * DockerState::SETTLE,
             "{:?}",
@@ -606,7 +607,7 @@ mod tests {
             assert!(state.outdated(&kept, &[]).await.is_empty());
         }
 
-        // The client's deadline, 30 s, would fail the load that hangs: each read would wait for it.
+        // A load that hangs fails after the client's three attempts of 30 s: each read would wait for it.
         assert!(
             started.elapsed() <= 2 * DockerState::SETTLE,
             "{:?}",

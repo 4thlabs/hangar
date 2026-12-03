@@ -30,8 +30,9 @@ pub use docker::{
     ImageDigests, JoinCommands, JoinRequest, JoinRole, LabelChanges, NodeAction, NodeAvailability,
     NodeRefusal, NodeRole, NodeState, NodeStatus, ProjectStatus, PublishedPort, RegistryDigests,
     RunningImage, SelfUpdateError, SelfUpdateOutcome, SelfUpdateRun, SelfUpdateStatus,
-    SelfUpdateTarget, SelfUpdateUnavailable, StackHealth, StackPlacement, StackTask, StatsFrame,
-    SwarmCluster, SwarmError, SwarmLocalState, SwarmNode, SwarmStack, SwarmView, VolumeCounts,
+    SelfUpdateTarget, SelfUpdateUnavailable, StackHealth, StackPlacement, StackPresence, StackTask,
+    StatsFrame, SwarmCluster, SwarmError, SwarmLocalState, SwarmNode, SwarmStack, SwarmView,
+    VolumeCounts,
 };
 pub use environment::Environment;
 pub use password::{PasswordError, PasswordHash};

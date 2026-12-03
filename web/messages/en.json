@@ -489,7 +489,7 @@
   "notifications_stack_leftover_title": "Stack left in the swarm",
   "notifications_stack_leftover_description": "{stack} was uninstalled, but its stack could not be removed: remove it from a manager. See the server's log.",
   "notifications_stack_maybe_left_title": "Stack maybe left in the swarm",
-  "notifications_stack_maybe_left_description": "{stack} was uninstalled, but the swarm could not be read to tell whether its stack {stack} runs: check with docker stack ls on a manager, and remove it there if it does. See the server's log.",
+  "notifications_stack_maybe_left_description": "{stack} was uninstalled, but the swarm could not be read to tell whether its stack runs: check with docker stack ls on a manager, and remove it there if it does. See the server's log.",
   "cluster_page_document_title": "Cluster | Hangar",
   "cluster_page_title": "Cluster",
   "cluster_page_description": "The Swarm cluster this server belongs to.",

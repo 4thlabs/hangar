@@ -21,7 +21,8 @@ pub use membership::{JoinCommands, JoinRequest, JoinRole};
 pub use rules::{NodeAction, NodeAvailability, NodeRefusal, NodeRole, NodeState, NodeStatus};
 pub use tasks::StackTask;
 pub use view::{
-    StackHealth, StackPlacement, SwarmCluster, SwarmLocalState, SwarmNode, SwarmStack, SwarmView,
+    StackHealth, StackPlacement, StackPresence, SwarmCluster, SwarmLocalState, SwarmNode,
+    SwarmStack, SwarmView,
 };
 
 use super::engine::{EngineMessage, NodeInfo, ServiceInfo, TaskInfo};

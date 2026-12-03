@@ -50,8 +50,8 @@ pub use self_update::{
 pub use stats::{ContainerMetrics, StatsFrame};
 pub use swarm::{
     JoinCommands, JoinRequest, JoinRole, LabelChanges, NodeAction, NodeAvailability, NodeRefusal,
-    NodeRole, NodeState, NodeStatus, StackHealth, StackPlacement, StackTask, SwarmCluster,
-    SwarmError, SwarmLocalState, SwarmNode, SwarmStack, SwarmView,
+    NodeRole, NodeState, NodeStatus, StackHealth, StackPlacement, StackPresence, StackTask,
+    SwarmCluster, SwarmError, SwarmLocalState, SwarmNode, SwarmStack, SwarmView,
 };
 
 use std::time::Duration;
