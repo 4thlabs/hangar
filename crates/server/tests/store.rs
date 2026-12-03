@@ -339,10 +339,10 @@ async fn every_app_answered_has_the_url_of_its_container_when_the_reverse_proxy_
 #[tokio::test]
 async fn lists_no_app_before_the_store_is_cloned() {
     let fixture = Fixture::new();
-    let server = fixture.serve(None).await;
 
     fs::remove_dir_all(fixture.data.join("app-store/.git")).expect("removed");
 
+    let server = fixture.serve(None).await;
     let (status, listing) = server.get("/api/store/apps").await;
 
     assert_eq!(status, StatusCode::OK);

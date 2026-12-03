@@ -30,7 +30,7 @@ use gate::{Change, ChangeGate};
 #[derive(Debug)]
 pub(crate) struct StoreState {
     store: Store<Runtime>,
-    /// What the server keeps of the store's files, which it invalidates as it writes them.
+    /// What the server keeps of the store's files, which it reloads as it writes them.
     files: StoreFiles,
     compose: Compose<Runtime>,
     /// The swarm, whose stack of an app an uninstall removes.
@@ -97,23 +97,22 @@ impl StoreState {
             .ok_or_else(|| ErrorCode::SyncRunning.into())
     }
 
-    /// Says that the server wrote a file of the store, a save of `.env.global` or the editor's: the store's files are
-    /// read again, and their followers told, the crons of the backups, as for a change the watcher sees.
-    pub(crate) fn files_changed(&self) {
-        self.files.changed();
+    /// Says that the server wrote a file of the store, a save of `.env.global` or the editor's, and waits for the
+    /// store's files read again: the next read sees the write, and their followers, the crons of the backups, are told
+    /// as for a change the watcher sees.
+    pub(crate) async fn files_changed(&self) {
+        self.files.changed().await;
     }
 
-    /// What tells each time the store's files may have changed, from now on: saved, pulled, or written outside the
-    /// server.
-    pub(crate) fn config_changes(&self) -> watch::Receiver<()> {
-        self.files.changes()
+    /// The store's files, as the server keeps them.
+    pub(crate) fn files(&self) -> &StoreFiles {
+        &self.files
     }
 
-    /// Tells the stats feed that the installed apps may have changed: it reads their containers again, and the server
-    /// the store's files, their followers told.
-    pub(crate) fn installed_changed(&self) {
+    /// Waits for the store's files read again, then tells the Docker pages that the installed apps may have changed.
+    pub(crate) async fn installed_changed(&self) {
         // An install, a sync and a save of `hangar.yml` seed the variables the apps reference too.
-        self.files.changed();
+        self.files.changed().await;
         self.docker_changes.send(DockerChange::Containers);
     }
 }

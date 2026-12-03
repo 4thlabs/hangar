@@ -337,9 +337,15 @@ The users are checked at each sign-in and each request, against the file as it i
 **Settings → Configuration**, by hand or by a store installed with the CLI, can sign in at once, and one removed, or
 whose password's hash or `oidcSubject` changed, is signed out at their next request, wherever the hash comes from. The
 rest of the file is kept, and Hangar watches it, so an edit by hand is seen within moments; on a data directory whose
-file system sends no inotify events, as some network mounts, such an edit is seen within 10 minutes. The users are read
-apart from the rest of the file: a mistake among them never stops the CLI, compose or the editor, but while it is there
-the server signs nobody in, and its log says which field is at fault.
+file system sends no inotify events, as some network mounts, such an edit is seen within 9 minutes.
+
+Hangar reads the file whole or not at all. While it is not there or empty, as git leaves it in a pull and an editor as
+it saves, or while it does not parse, Hangar keeps the last whole file it read, and every page, cron and backup uses
+it: a pull signs nobody out. The users are read apart from the rest of the file, so a mistake among them never stops
+the CLI, compose or the editor. While it is there, the last whole list of users stands, and the log says which field
+is at fault: a user removed in the same edit as the mistake keeps their access until the file is fixed. Only a server
+that has read no whole list since it started signs nobody in. A file deleted while Hangar runs leaves the last whole
+one in use until it is back, or Hangar restarts. `.env.global` is read the same way.
 **Settings → Configuration** checks them too, and refuses to save a file with a user
 wrong, naming the field: saved from the page, the file would sign out everyone, the one who would
 fix it included.

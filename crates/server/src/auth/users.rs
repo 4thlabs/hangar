@@ -1,5 +1,6 @@
 //! The users of `hangar.yml`, read from the disk at each sign-in and each request, so that a user removed is signed
-//! out, with the hashes of Hangar's environment for those the file gives none.
+//! out, with the hashes of Hangar's environment for those the file gives none. The last whole list stands while the
+//! file is being written or does not parse.
 
 use std::sync::Arc;
 
@@ -10,14 +11,17 @@ use crate::store_files::StoreFiles;
 /// The users the store's `hangar.yml` lists, each one with no `passwordHash` given the hash of their
 /// `<NAME>_PASSWORD_HASH`, when Hangar's environment sets it.
 ///
-/// The users are read from `hangar.yml` on the disk at each call, never kept: a user added can sign in at once, and one
-/// removed, or whose credentials changed, is refused at their next request, whoever changed the file and whether or not
-/// the watcher of the store's files saw it, which a signed cookie alone cannot do.
+/// The users are read from `hangar.yml` on the disk at each call, [`StoreFiles::users_now`]: a user added can sign in
+/// at once, and one removed, or whose credentials changed, is refused at their next request, whoever changed the file
+/// and whether or not the watcher of the store's files saw it, which a signed cookie alone cannot do.
 ///
 /// The users are read apart from the rest of the file, with [`User::list`]: a mistake among them leaves the store's
-/// other readers, the CLI, compose and the editor, working. The server then signs nobody in, and logs why, until the
-/// file is fixed: it never guesses which users a broken list meant. So too while a hash of the environment that a
-/// user takes is wrong, or two users take the same one: the log names the variable.
+/// other readers, the CLI, compose and the editor, working. A file not there, empty or whose users do not parse is no
+/// list: the last whole list stands, the maintainer's choice of 2026-12-03, so that a pull, which removes the file
+/// before it writes it back, signs nobody out. A user removed in the same edit as a mistake then keeps their access
+/// until the file is fixed. With no whole list read since the start, nobody signs in, and the log says why. So too
+/// while a hash of the environment that a user takes is wrong, or two users take the same one: the log names the
+/// variable.
 #[derive(Debug)]
 pub(crate) struct Users {
     files: StoreFiles,
@@ -30,8 +34,8 @@ impl Users {
         Self { files, hashes }
     }
 
-    /// The users listed now; none while the file cannot be read, its users are wrong, or a hash of the environment
-    /// that one takes is.
+    /// The users listed now, the last whole list; none while no list was read whole, or a hash of the environment
+    /// that one takes is wrong.
     pub(crate) async fn current(&self) -> Arc<[User]> {
         match self.read().await {
             Ok(users) => Arc::from(users),
@@ -56,7 +60,7 @@ impl Users {
     async fn read(&self) -> Result<Vec<User>, String> {
         let users = self
             .files
-            .users_on_disk()
+            .users_now()
             .await
             .map_err(|error| error.to_string())?;
 
@@ -126,6 +130,41 @@ mod tests {
 
         // At the next request, with no watcher to see it.
         assert!(users.find("ana@example.com").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn keeps_the_last_whole_list_while_hangar_yml_is_removed_emptied_or_broken() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let users = users(&dir);
+        let file = dir.path().join("app-store/config/hangar.yml");
+
+        std::fs::create_dir_all(dir.path().join("app-store/.git")).expect("created");
+        write(
+            &dir,
+            "categories: []\nusers:\n  - { name: Ana, email: ana@example.com }\n",
+        );
+
+        assert!(users.find("ana@example.com").await.is_some());
+
+        // As a pull, which removes it, then writes it back empty, then whole; and a mistake in a user.
+        std::fs::remove_file(&file).expect("removed");
+        assert!(users.find("ana@example.com").await.is_some(), "not there");
+
+        std::fs::write(&file, "").expect("written");
+        assert!(users.find("ana@example.com").await.is_some(), "empty");
+
+        write(
+            &dir,
+            "categories: []\nusers:\n  - { name: Bo, email: bo }\n",
+        );
+        assert!(users.find("ana@example.com").await.is_some(), "broken");
+
+        write(
+            &dir,
+            "categories: []\nusers:\n  - { name: Bo, email: bo@example.com }\n",
+        );
+        assert!(users.find("ana@example.com").await.is_none(), "whole again");
+        assert!(users.find("bo@example.com").await.is_some());
     }
 
     #[tokio::test]

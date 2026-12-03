@@ -64,24 +64,6 @@ impl Backups {
             .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))
     }
 
-    /// Whether the store is cloned, its `hangar.yml` there to read.
-    pub(crate) async fn is_store_installed(&self) -> bool {
-        self.files.is_installed().await
-    }
-
-    /// `hangar.yml` as it is on the disk now, not kept; `None` while there is none, as in the middle of a pull, which
-    /// is not a file that declares no backup.
-    ///
-    /// # Errors
-    ///
-    /// The code of a `hangar.yml` that cannot be read.
-    pub(crate) async fn written_config(&self) -> Result<Option<Config>, ErrorCode> {
-        self.files
-            .written_config()
-            .await
-            .map_err(|error| Failure::store_code(ErrorCode::ConfigUnreadable, &error))
-    }
-
     /// The plan of `backup`, as the page shows it.
     pub(crate) fn plan(backup: &Backup) -> BackupPlan {
         BackupPlan {
@@ -173,24 +155,18 @@ impl Backups {
         Err(code)
     }
 
-    /// The backup of `app` that `hangar.yml` declares, read from the disk rather than kept: a run backs up and stops
-    /// what the file says now.
+    /// The backup of `app` that `hangar.yml` declares, read from the disk rather than kept, or the last whole file: a
+    /// run backs up and stops what the file says now.
     ///
     /// # Errors
     ///
-    /// The code of a `hangar.yml` that cannot be read, `config.unreadable` while there is none, as in the middle of a
-    /// pull, and `backups.not_declared` when it declares none.
+    /// The code of a `hangar.yml` that cannot be read, or does not parse, and was never read whole, and
+    /// `backups.not_declared` when it declares none.
     pub(crate) async fn declared(&self, app: &str) -> Result<Backup, ErrorCode> {
-        let Some(config) = self.written_config().await? else {
-            tracing::warn!(
-                app,
-                "no hangar.yml to read the backup from: nothing is backed up"
-            );
-
-            return Err(ErrorCode::ConfigUnreadable);
-        };
-
-        config
+        self.files
+            .config_now()
+            .await
+            .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))?
             .backup(app)
             .cloned()
             .ok_or_else(|| ErrorCode::BackupNotDeclared {

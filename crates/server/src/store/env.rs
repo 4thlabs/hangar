@@ -67,7 +67,7 @@ impl EnvServer for App {
         let written = self.store.store.env().write(changes.updates, &remove).await;
 
         // Whatever it answered: a write that failed may have written the file.
-        self.store.files_changed();
+        self.store.files_changed().await;
 
         match written {
             Ok(variables) => Ok(Self::variables(variables)),

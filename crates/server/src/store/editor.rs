@@ -23,7 +23,7 @@ impl StoreState {
         let created = self.store.create_app(&new.id, &new.compose).await;
 
         // Whatever it answered: a write that failed half way may have changed the files.
-        self.files_changed();
+        self.files_changed().await;
         // An id that is no app's yet: the page's to fix, as a shared file's is the store's already.
         created.map_err(|error| match error {
             StoreError::InvalidAppId { id } => ErrorCode::InvalidAppId { app: id }.into(),
@@ -138,7 +138,7 @@ impl StoreState {
         let created = files.create(path).await;
 
         // Whatever it answered, as for a save.
-        self.files_changed();
+        self.files_changed().await;
         created.map_err(|error| Self::refusal(error, failed()))?;
         tracing::info!(app = %id, path, "a file of an app was created");
 
@@ -163,7 +163,7 @@ impl StoreState {
 
         // Whatever it answered: a write that failed half way may have changed the file. Its `compose.yml` may name
         // another container: the services' keys and addresses follow it.
-        self.files_changed();
+        self.files_changed().await;
 
         let saved = saved.map_err(|error| Self::refusal(error, failed()))?;
 

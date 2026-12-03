@@ -95,9 +95,9 @@ impl ComposeState {
         // Read from the disk, as the apps it checks: the batch runs in the order of `hangar.yml` as it is.
         let config = self
             .files
-            .config_on_disk()
+            .config_now()
             .await
-            .map_err(|error| Failure::store(ErrorCode::ConfigUnreadable, &error))?;
+            .map_err(|error| StoreFiles::failure(ErrorCode::ConfigUnreadable, &error))?;
         let secrets = self.secrets().await;
         let batch = self
             .compose
@@ -164,10 +164,11 @@ impl ComposeState {
     /// The values a batch's output may echo, which the page must not see: those of `.env.global`, as it is when the
     /// batch starts, and of the server's environment.
     async fn secrets(&self) -> Secrets {
-        // Read from the disk, not kept: a secret added by hand is masked whether or not the watcher saw it.
-        let variables = self.files.env_on_disk().await.unwrap_or_else(|error| {
+        // Read from the disk, or the last whole file: a secret added by hand is masked whether or not the watcher saw
+        // it, and a file being written masks what it did.
+        let variables = self.files.env_now().await.unwrap_or_else(|error| {
             tracing::warn!(
-                error = %Failure::chain(&*error),
+                error = %Failure::chain(&error),
                 "could not read .env.global: the output of a batch is masked of the server's environment alone"
             );
 
@@ -518,6 +519,36 @@ mod tests {
             secrets.mask("first-secret added-by-hand"),
             "*** ***",
             "both masked"
+        );
+    }
+
+    #[tokio::test]
+    async fn masks_with_the_last_whole_env_global_while_it_is_written() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let state = state_of(&dir, false).await;
+        let env = dir.path().join("data/.env.global");
+
+        std::fs::create_dir_all(dir.path().join("data/app-store/.git")).expect("created");
+        std::fs::write(&env, "TOKEN=s3cr3t-t0ken\n").expect("written");
+
+        assert_eq!(
+            state.secrets().await.mask("token=s3cr3t-t0ken"),
+            "token=***"
+        );
+
+        // Truncated, as an editor saves it in place, then not there, with no event seen: a batch starts.
+        std::fs::write(&env, "").expect("written");
+        assert_eq!(
+            state.secrets().await.mask("token=s3cr3t-t0ken"),
+            "token=***",
+            "empty"
+        );
+
+        std::fs::remove_file(&env).expect("removed");
+        assert_eq!(
+            state.secrets().await.mask("token=s3cr3t-t0ken"),
+            "token=***",
+            "not there"
         );
     }
 }

@@ -77,21 +77,23 @@ All notable changes to Hangar are written in this file. The format follows
   service, repository or symbol each call it, and a changed one is read anew at its next read. Each service keeps
   one client, its connections shared by every card and image of it, and a changed address or key builds another
   (#277, #285).
-- The server reads `hangar.yml`, `.env.global` and the store's apps once, and again each time they change, for the
-  dashboard's cards and placements, the store's pages, the Environment tab, the image check, Docker's pages and the
-  swarm. It watches the data directory, so that a change made outside it, by the CLI's `hangar store install`, git, or
-  an editor over SSH, is seen within moments, and a backup's `schedule` edited by hand starts its cron, as a save does;
-  its own writes are read at once. Each value is read again after 10 minutes at most, should the watcher miss a change
-  or not start, which the log says. What acts on the files, or guards a secret or an access, reads them on the disk
-  each time: sign-in and the sessions, so that a user removed by hand is refused at their next request; the masking of
-  compose's and a deploy's output, so that a value written in `.env.global` by hand is masked; a backup, the crons of
-  the backups, at the latest every 10 minutes, a compose batch, the update of the apps, an install and an
-  uninstall. While a pull rewrites `hangar.yml`, the crons of the backups are kept, and a backup due then fails as
-  unreadable rather than undeclared. Docker's stats follow an app linked or unlinked by hand. A key saved in
-  **Settings → Environment** is used
-  from the card's next load, as a kept card is served for its `ttl`, and a user removed in **Settings →
-  Configuration** is signed out at their next request; the Configuration tab still shows the file as it is written
-  (#277).
+- The server reads `hangar.yml`, its users, `.env.global` and the store's apps once, and again each time they change,
+  for the dashboard's cards and placements, the store's pages, the Environment tab, the image check, Docker's pages and
+  the swarm. It watches the data directory, so that a change made outside it, by the CLI's `hangar store install`, git,
+  or an editor over SSH, is seen within moments, and a backup's `schedule` edited by hand starts its cron, as a save
+  does; its own writes are read at once. Each value is read again every 9 minutes, should the watcher miss a change or
+  not start, which the log says. What acts on the files, or guards a secret or an access, reads them on the disk each
+  time: sign-in and the sessions, so that a user removed by hand is refused at their next request; the masking of
+  compose's and a deploy's output, so that a value written in `.env.global` by hand is masked; a backup, a compose
+  batch, the update of the apps, an install and an uninstall. A file is read whole or not at all: while it is not
+  there, empty or does not parse, as git leaves `hangar.yml` in a pull and an editor as it saves, the last whole one
+  stands for every reader. A pull no longer signs everyone out, drops the crons of the backups, makes a backup due then
+  fail as undeclared, nor lets a batch print a secret of `.env.global` unmasked. A mistake among the users no longer
+  signs everyone out once a whole list was read: the last whole list stands until the file is fixed, a user removed in
+  the same edit included. Docker's stats follow an app linked or unlinked by hand. A key saved in **Settings →
+  Environment** is used from the card's next load, as a kept card is served for its `ttl`, and a user removed in
+  **Settings → Configuration** is signed out at their next request; the Configuration tab still shows the file as it
+  is written (#277).
 
 ### Removed
 
