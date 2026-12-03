@@ -1,7 +1,8 @@
 //! Finnhub's public API: each symbol's quote, profile and closes, each kept per symbol, so that every placement shares
 //! them. Finnhub's free plan gives 60 calls a minute: each symbol's calls are made again once a `ttl` passes, 30 minutes
-//! by default, and a longer one asks less often. A symbol Finnhub cannot quote is left out of a card, and one whose
-//! closes its plan refuses shows no curve; any other failure fails the card, which keeps its last value.
+//! by default, and a longer one asks less often. A part of a symbol that Finnhub's plan refuses or Finnhub withholds,
+//! a 401, a 403 or a 451, is left out: a symbol Finnhub cannot quote is left out of a card, one whose profile is refused
+//! shows no name, one whose closes are refused no curve. Any other failure fails the card, which keeps its last value.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,7 +16,7 @@ use serde::Deserialize;
 
 use super::cache::Part;
 use super::clients::Clients;
-use super::error::LoadError;
+use super::error::{LoadError, is_withheld};
 use super::{Locator, Service};
 use crate::failure::Failure;
 
@@ -150,7 +151,7 @@ impl Finnhub {
     }
 
     /// The quote of `symbol`; `None` for a symbol Finnhub does not know, which it quotes at 0, and for one its plan
-    /// does not quote, a 403, as some markets' on the free plan.
+    /// does not quote, as some markets' on the free plan.
     async fn quote(
         &self,
         locator: &Locator,
@@ -164,22 +165,10 @@ impl Finnhub {
                 &self.clients,
                 owned.clone(),
                 move |client| async move {
-                    let quote = match client.quotes().quote(&owned).await {
-                        Ok(quote) => quote,
-                        Err(error) if error.status() == Some(StatusCode::FORBIDDEN) => {
-                            tracing::warn!(
-                                symbol = owned,
-                                error = %Failure::chain(&error),
-                                "leaving a symbol Finnhub's plan does not quote out of its quotes"
-                            );
-
-                            return Ok(None);
-                        }
-                        Err(error) => {
-                            return Err(LoadError::call(format!("quote {owned} on Finnhub"))(
-                                error,
-                            ));
-                        }
+                    let quote = Self::granted(client.quotes().quote(&owned).await, &owned, "quote")
+                        .map_err(LoadError::call(format!("quote {owned} on Finnhub")))?;
+                    let Some(quote) = quote else {
+                        return Ok(None);
                     };
                     let Some(change_percent) = quote.dp else {
                         tracing::warn!(
@@ -203,8 +192,9 @@ impl Finnhub {
             .await
     }
 
-    /// The profile of each of `symbols`, in their order. Finnhub answers an empty one for a symbol it has none of: its
-    /// stock shows with no name and a bare price. A failure fails the card, which keeps its last value.
+    /// The profile of each of `symbols`, in their order. Finnhub answers an empty one for a symbol it has none of, and
+    /// one its plan refuses is empty too: its stock shows with no name and a bare price. Any other failure fails the
+    /// card, which keeps its last value.
     async fn profiles(
         &self,
         locator: &Locator,
@@ -228,13 +218,11 @@ impl Finnhub {
                 owned.clone(),
                 move |client| async move {
                     let profile =
-                        client
-                            .quotes()
-                            .profile(&owned)
-                            .await
+                        Self::granted(client.quotes().profile(&owned).await, &owned, "profile")
                             .map_err(LoadError::call(format!(
                                 "read the profile of {owned} on Finnhub"
-                            )))?;
+                            )))?
+                            .unwrap_or_default();
 
                     Ok(FinnhubProfile {
                         name: Self::given(profile.name),
@@ -244,6 +232,38 @@ impl Finnhub {
                 },
             )
             .await
+    }
+
+    /// What a call of `symbol`'s `part` gave, `None` when Finnhub's plan refuses it, a 401 or a 403, as the free plan
+    /// refuses some markets' quotes and every symbol's closes, or withholds the symbol, a 451: a fact of the data,
+    /// logged, which the card shows without.
+    ///
+    /// # Errors
+    ///
+    /// The call's error, when it is no refusal of the plan.
+    fn granted<T>(
+        answer: Result<T, quoll::Error>,
+        symbol: &str,
+        part: &str,
+    ) -> Result<Option<T>, quoll::Error> {
+        match answer {
+            Ok(value) => Ok(Some(value)),
+            Err(error)
+                if error.status().is_some_and(|status| {
+                    status == StatusCode::UNAUTHORIZED || is_withheld(status)
+                }) =>
+            {
+                tracing::warn!(
+                    symbol,
+                    part,
+                    error = %Failure::chain(&error),
+                    "Finnhub's plan refuses a part of a symbol: the card shows the symbol without it"
+                );
+
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// A field of a profile, `None` when Finnhub leaves it empty: a currency of `""` is none.
@@ -271,9 +291,8 @@ impl Finnhub {
             .collect())
     }
 
-    /// The daily closes of `symbol` over the last month. The free plan refuses them, a 401 or a 403: the card then
-    /// shows no curve, but the quote still, and the refusal is logged and kept as a curve would be. Any other failure
-    /// fails the card.
+    /// The daily closes of `symbol` over the last month. The free plan refuses them: the card then shows no curve, but
+    /// the quote still, and the refusal is kept as a curve would be. Any other failure fails the card.
     async fn closes_of(&self, locator: &Locator, symbol: &str) -> Result<Vec<f64>, Arc<LoadError>> {
         let owned = symbol.to_owned();
 
@@ -286,27 +305,13 @@ impl Finnhub {
                     let to = Timestamp::now().as_second();
                     let from = to - Self::CLOSES_PERIOD.as_secs() as i64;
                     let candles = client.quotes().candles(&owned, "D", from, to).await;
+                    let candles = Self::granted(candles, &owned, "closes").map_err(
+                        LoadError::call(format!("read the closes of {owned} on Finnhub")),
+                    )?;
 
                     match candles {
-                        Ok(candles) if candles.s == "ok" => Ok(candles.c),
-                        Ok(_) => Ok(Vec::new()),
-                        Err(error)
-                            if matches!(
-                                error.status(),
-                                Some(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
-                            ) =>
-                        {
-                            tracing::warn!(
-                                symbol = owned,
-                                error = %Failure::chain(&error),
-                                "showing a stock without its curve"
-                            );
-
-                            Ok(Vec::new())
-                        }
-                        Err(error) => Err(LoadError::call(format!(
-                            "read the closes of {owned} on Finnhub"
-                        ))(error)),
+                        Some(candles) if candles.s == "ok" => Ok(candles.c),
+                        Some(_) | None => Ok(Vec::new()),
                     }
                 },
             )

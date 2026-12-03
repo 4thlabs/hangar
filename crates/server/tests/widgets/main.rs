@@ -27,6 +27,7 @@ use hangar_server::{App, Settings};
 use http::StatusCode;
 use http::header::{COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 const URL: &str = "https://hangar.example.com";
 
@@ -203,46 +204,120 @@ impl Server {
     }
 }
 
-/// How many times a fake service was called.
+/// How many times a fake service was called, which a test may wait on.
 #[derive(Debug, Clone, Default)]
-struct Calls(Arc<AtomicUsize>);
+struct Calls(Arc<Counted>);
+
+#[derive(Debug, Default)]
+struct Counted {
+    count: AtomicUsize,
+    changed: Notify,
+}
 
 impl Calls {
     fn count(&self) {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.0.count.fetch_add(1, Ordering::SeqCst);
+        self.0.changed.notify_waiters();
     }
 
     fn get(&self) -> usize {
-        self.0.load(Ordering::SeqCst)
+        self.0.count.load(Ordering::SeqCst)
+    }
+
+    /// Once `count` calls were made, however many there were before.
+    async fn reached(&self, count: usize) {
+        loop {
+            let changed = self.0.changed.notified();
+            let mut changed = std::pin::pin!(changed);
+
+            changed.as_mut().enable();
+
+            if self.get() >= count {
+                return;
+            }
+
+            changed.await;
+        }
     }
 }
 
-/// Whether a fake service is down, answering 500 to every call, as a test sets it.
+/// Whether a fake service is down, as a test sets it, and how many calls it failed since: a fake asks it for one call
+/// alone in each read of a card, so that each reload fails once.
 #[derive(Debug, Clone, Default)]
-struct Down(Arc<AtomicBool>);
+struct Down {
+    is_down: Arc<AtomicBool>,
+    failed: Calls,
+}
 
 impl Down {
     fn set(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.is_down.store(true, Ordering::SeqCst);
     }
 
-    fn is(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+    /// Whether a call fails, counted when it does.
+    fn fails(&self) -> bool {
+        let fails = self.is_down.load(Ordering::SeqCst);
+
+        if fails {
+            self.failed.count();
+        }
+
+        fails
+    }
+
+    /// Once the service failed `count` calls.
+    async fn failed(&self, count: usize) {
+        self.failed.reached(count).await;
     }
 }
 
-/// Moves the clock `by`, paused from now on: tokio's, which a card's `ttl` is counted on, and which the server runs on,
-/// in the test's runtime.
+/// Moves tokio's clock `by` at once, the one a card's `ttl` is counted on and the server runs on, in the test's runtime,
+/// then lets it run again: a clock left paused would jump to the next timer whenever the runtime waits on a socket, as
+/// the 10 seconds a call is given.
 async fn advance(by: Duration) {
     tokio::time::pause();
     tokio::time::advance(by).await;
+    tokio::time::resume();
 }
 
-/// Lets what the server runs behind its readers end, as a card's reload: its calls to a fake service and back.
-async fn settle() {
-    for _ in 0..200 {
-        tokio::task::yield_now().await;
+/// Reads a card past its `ttl`, `read`, once `down` makes one call of each reload fail, and checks each read gives
+/// `card`, until the service is called by a second reload. The cache starts no load while one runs, and none within
+/// the `ttl` of a load that passed: the second reload proves the first ended, and failed.
+async fn keeps_through_a_failed_reload<T, F, Fut>(down: &Down, ttl: Duration, card: &T, read: F)
+where
+    T: PartialEq + std::fmt::Debug,
+    F: Fn() -> Fut,
+    Fut: Future<Output = quoll::Result<T>>,
+{
+    let failed = |count, within| tokio::time::timeout(within, down.failed(count));
+
+    down.set();
+    advance(ttl + Duration::from_secs(1)).await;
+    assert_eq!(
+        &read().await.expect("served"),
+        card,
+        "past its ttl, at once"
+    );
+    failed(1, Duration::from_secs(5))
+        .await
+        .expect("the reload calls the service");
+
+    // A read that comes before the first reload ended joins it: the next one tries again.
+    for _ in 0..50 {
+        // Past the 2 seconds the cache waits after a failed reload.
+        advance(Duration::from_secs(3)).await;
+        assert_eq!(
+            &read().await.expect("served"),
+            card,
+            "kept whole through the failed reload"
+        );
+
+        if failed(2, Duration::from_millis(100)).await.is_ok() {
+            return;
+        }
     }
+
+    panic!("no reload after the first: it passed, or never ended");
 }
 
 #[tokio::test]

@@ -21,9 +21,9 @@ pub struct FinnhubRead {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FinnhubData {
-    /// The quotes, when the read asked: a symbol Finnhub does not know, or its plan does not quote, is left out.
+    /// The quotes, when the read asked: a symbol Finnhub does not know, or does not quote the key, is left out.
     pub quotes: Option<Vec<FinnhubQuote>>,
-    /// The profiles, when the read asked: one per symbol, its fields `null` when Finnhub has none.
+    /// The profiles, when the read asked: one per symbol, its fields `null` when Finnhub has none or refuses it.
     pub profiles: Option<Vec<FinnhubProfile>>,
     /// The closes, when the read asked: none for a symbol Finnhub's plan gives none of.
     pub closes: Option<Vec<FinnhubCloses>>,

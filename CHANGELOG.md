@@ -68,9 +68,10 @@ All notable changes to Hangar are written in this file. The format follows
   after twice as long at each failure, up to the `ttl`. Nothing calls a service while no page reads its card. A server
   keeps 1,000 cards at most per service. A call of a card that fails fails the card, which keeps its last answer whole,
   rather than leave out what it did not get: a GitHub outage no longer empties the releases card, nor a Forgejo or
-  Finnhub one leaves repositories, runs or profiles out of theirs. Only what a service says it has not is left out: a
-  repository with no release, an owner or runs Forgejo does not have, a symbol Finnhub does not know or its plan does
-  not quote, the closes its plan refuses (#277).
+  Finnhub one leaves repositories, runs or profiles out of theirs. Only what a service says it has not, or withholds
+  from the key, is left out: a repository, an owner, runs or a symbol of a card that answers 404, 403 or 451, a symbol
+  Finnhub does not know, and a part of a symbol Finnhub's plan refuses, its quote, its profile or its closes. GitHub's
+  rate limit, a 429 or a 403 that says so, fails the card (#277).
 
 ### Removed
 

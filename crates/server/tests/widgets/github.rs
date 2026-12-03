@@ -13,7 +13,7 @@ use serde_json::json;
 
 use std::time::Duration;
 
-use super::{Calls, Down, Fixture, Server, advance, settle};
+use super::{Calls, Down, Fixture, Server, keeps_through_a_failed_reload};
 
 /// A GitHub on port 0 with a release of `4thlabs/hangar` and one of `glanceapp/glance`, none of any other repository,
 /// and a 500 for `4thlabs/broken`; it counts its calls; its URL.
@@ -21,7 +21,7 @@ async fn github(calls: Calls) -> String {
     github_down(calls, Down::default()).await
 }
 
-/// The GitHub of [`github`], which answers 500 to every call once `down` is set; its URL.
+/// The GitHub of [`github`], which answers 500 to the calls of `4thlabs/hangar` once `down` is set; its URL.
 async fn github_down(calls: Calls, down: Down) -> String {
     let router = axum::Router::new()
         .route("/repos/{owner}/{repo}/releases/latest", get(latest))
@@ -37,8 +37,39 @@ async fn latest(
 ) -> Response {
     calls.count();
 
-    if down.is() || (owner.as_str(), repo.as_str()) == ("4thlabs", "broken") {
+    let named = (owner.as_str(), repo.as_str());
+
+    if named == ("4thlabs", "broken") || (named == ("4thlabs", "hangar") && down.fails()) {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+
+    let refusal = |status: StatusCode, header: Option<(&'static str, &'static str)>| {
+        let mut response = (status, Json(json!({ "message": "refused" }))).into_response();
+
+        if let Some((name, value)) = header {
+            response
+                .headers_mut()
+                .insert(name, value.parse().expect("a header's value"));
+        }
+
+        response
+    };
+
+    match named {
+        ("4thlabs", "private") => {
+            return refusal(StatusCode::FORBIDDEN, Some(("x-ratelimit-remaining", "59")));
+        }
+        ("4thlabs", "blocked") => return refusal(StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS, None),
+        ("4thlabs", "limited") => {
+            return refusal(StatusCode::FORBIDDEN, Some(("x-ratelimit-remaining", "0")));
+        }
+        ("4thlabs", "waited") => {
+            return refusal(StatusCode::FORBIDDEN, Some(("retry-after", "60")));
+        }
+        ("4thlabs", "throttled") => {
+            return refusal(StatusCode::TOO_MANY_REQUESTS, Some(("retry-after", "60")));
+        }
+        _ => {}
     }
 
     assert_eq!(headers["accept"], "application/vnd.github+json");
@@ -251,19 +282,64 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
     let read = GithubRead { releases: true };
     let card = server.api().services().github(&key, read).await?;
 
-    down.set();
-    advance(Duration::from_secs(61)).await;
+    keeps_through_a_failed_reload(&down, Duration::from_secs(60), &card, || async {
+        server.api().services().github(&key, read).await
+    })
+    .await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn leaves_out_a_repository_github_does_not_show_the_key() -> quoll::Result<()> {
+    let url = github(Calls::default()).await;
+    let (_fixture, server) = serve(
+        "  - { type: github-releases, column: 3, repositories: [4thlabs/private, 4thlabs/hangar, 4thlabs/blocked] }\n",
+        url,
+    )
+    .await;
+    let key = server.key("github-releases").await;
 
     assert_eq!(
-        server.api().services().github(&key, read).await?,
-        card,
-        "past its ttl, at once"
-    );
-    settle().await;
-    assert_eq!(
-        server.api().services().github(&key, read).await?,
-        card,
-        "kept whole through the failed reload"
+        server
+            .api()
+            .services()
+            .github(&key, GithubRead { releases: true })
+            .await?,
+        GithubData {
+            releases: Some(vec![release(
+                "4thlabs/hangar",
+                "v1.0.0",
+                "2026-11-20T10:00:00Z"
+            )]),
+        },
+        "a 403 that is no rate limit, and a 451"
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn fails_a_card_github_rate_limits_rather_than_leave_its_repositories_out() {
+    let url = github(Calls::default()).await;
+
+    for repository in ["4thlabs/limited", "4thlabs/waited", "4thlabs/throttled"] {
+        let (_fixture, server) = serve(
+            &format!(
+                "  - {{ type: github-releases, column: 3, repositories: [4thlabs/hangar, {repository}] }}\n"
+            ),
+            url.clone(),
+        )
+        .await;
+        let key = server.key("github-releases").await;
+
+        assert_eq!(
+            server
+                .problem(&format!("/api/services/github/{key}?releases=true"))
+                .await,
+            (
+                StatusCode::BAD_GATEWAY,
+                Some("widgets.unavailable".to_owned())
+            ),
+            "{repository}"
+        );
+    }
 }

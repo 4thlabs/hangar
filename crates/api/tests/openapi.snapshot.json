@@ -3435,7 +3435,7 @@
             ]
           },
           "profiles": {
-            "description": "The profiles, when the read asked: one per symbol, its fields `null` when Finnhub has none.",
+            "description": "The profiles, when the read asked: one per symbol, its fields `null` when Finnhub has none or refuses it.",
             "items": {
               "$ref": "#/components/schemas/FinnhubProfile"
             },
@@ -3445,7 +3445,7 @@
             ]
           },
           "quotes": {
-            "description": "The quotes, when the read asked: a symbol Finnhub does not know, or its plan does not quote, is left out.",
+            "description": "The quotes, when the read asked: a symbol Finnhub does not know, or does not quote the key, is left out.",
             "items": {
               "$ref": "#/components/schemas/FinnhubQuote"
             },
@@ -3769,7 +3769,7 @@
         "description": "GitHub's parts, those the read asked for.",
         "properties": {
           "releases": {
-            "description": "The releases, in the order `hangar.yml` lists the repositories: a repository with none, renamed, or private is\nleft out, as GitHub answers it has none. When the read asked.",
+            "description": "The releases, in the order `hangar.yml` lists the repositories: a repository with none, renamed, or private is\nleft out, as GitHub answers it has none or withholds it. When the read asked.",
             "items": {
               "$ref": "#/components/schemas/GithubRelease"
             },

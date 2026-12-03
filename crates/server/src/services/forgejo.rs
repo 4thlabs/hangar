@@ -1,6 +1,7 @@
 //! Forgejo: the repositories, and the runs of Forgejo Actions that have not finished. Forgejo has no list of the runs
 //! of the whole instance, so each repository that runs Actions is asked for its own. An owner, or a repository's runs,
-//! that Forgejo does not have, a 404, is left out of the card; any other failure fails it, and it keeps its last value.
+//! that Forgejo does not have or withholds from the key, a 404, a 403 or a 451, is left out of the card; any other
+//! failure fails it, and it keeps its last value.
 
 use std::sync::Arc;
 
@@ -283,14 +284,14 @@ impl Calls<'_> {
                 .repos()
                 .owned(owner, PAGE_SIZE, page)
                 .await
-                .found()
+                .item()
                 .map_err(LoadError::call(format!(
                     "list the repositories of {owner} on Forgejo"
                 )))?;
             let Some(found) = found else {
                 tracing::warn!(
                     owner,
-                    "leaving an owner Forgejo does not have out of the card"
+                    "leaving an owner Forgejo does not have, or does not show the key, out of the card"
                 );
 
                 break;
@@ -320,7 +321,7 @@ impl Calls<'_> {
             .repos()
             .runs(owner, name, ACTIVE_STATUSES.to_vec(), PAGE_SIZE, 1)
             .await
-            .found()
+            .item()
             .map_err(LoadError::call(format!(
                 "list the runs of {} on Forgejo",
                 repository.full_name
@@ -328,7 +329,7 @@ impl Calls<'_> {
         let Some(runs) = runs else {
             tracing::warn!(
                 repository = repository.full_name,
-                "leaving the runs Forgejo does not have of a repository out of the card"
+                "leaving the runs Forgejo does not have, or does not show the key, of a repository out of the card"
             );
 
             return Ok(Vec::new());

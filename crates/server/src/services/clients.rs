@@ -102,7 +102,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::Clients;
-    use crate::services::{Service, ServiceKey};
+    use crate::services::{Declared, Service, ServiceKey};
+    use crate::widgets::Placement;
 
     static BUILDS: AtomicUsize = AtomicUsize::new(0);
 
@@ -184,6 +185,48 @@ mod tests {
             OF_A_READ.load(Ordering::SeqCst),
             1,
             "built once, for the first read"
+        );
+    }
+
+    #[tokio::test]
+    async fn drops_the_client_of_a_declaration_moved_to_another_address() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let store = crate::services::tests::store(&dir);
+        let reads = crate::services::tests::reads(&store);
+        let clients = Clients::new(|service: &Service| Ok(service.api.clone()));
+        let config = dir.path().join("app-store/config");
+
+        std::fs::create_dir_all(&config).expect("created");
+
+        for url in ["http://a", "http://b"] {
+            let widgets = format!("  - {{ type: miniflux-entries, column: 1, url: '{url}' }}\n");
+
+            std::fs::write(
+                config.join("hangar.yml"),
+                format!("categories: []\nwidgets:\n{widgets}"),
+            )
+            .expect("written");
+
+            let parsed =
+                hangar_core::Config::parse(&format!("categories: []\nwidgets:\n{widgets}"))
+                    .expect("valid");
+            let key = Placement::all(parsed.widgets).remove(0).key;
+            let placement = reads.card_placement(&key).await.expect("placed");
+            let locator = reads
+                .card_locator(&Declared::of(&placement.widget.kind))
+                .expect("a service");
+
+            assert_eq!(clients.of(&locator).await.ok().as_deref(), Some(url));
+        }
+
+        assert_eq!(
+            clients
+                .lock()
+                .keys()
+                .map(|key| key.address.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("http://b")],
+            "the client of the address no declaration names any more is dropped"
         );
     }
 }
