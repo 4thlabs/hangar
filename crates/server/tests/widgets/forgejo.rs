@@ -590,18 +590,17 @@ impl Captured {
             .count()
     }
 
-    /// Once `count` warnings name Forgejo, within 5 s, and none more a while after.
+    /// Once `count` warnings name Forgejo, within 5 s.
     async fn warned(&self, count: usize) {
-        for _ in 0..250 {
-            if self.warnings() >= count {
-                break;
-            }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
 
+        while self.warnings() < count {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{count} warnings within 5 s"
+            );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(self.warnings(), count, "one log per failure");
     }
 }
 
@@ -640,6 +639,7 @@ async fn logs_each_failed_load_of_a_card_once_whether_a_reader_waited_for_it_or_
     tokio::time::timeout(Duration::from_secs(5), down.failed(1))
         .await
         .expect("the reload calls Forgejo");
+    // The load and quoll-cache log in one poll of its worker, with no await between them: both are in once one is.
     log.warned(1).await;
 
     // A first load that fails, which two readers wait for.
@@ -649,7 +649,9 @@ async fn logs_each_failed_load_of_a_card_once_whether_a_reader_waited_for_it_or_
     );
 
     assert!(first.is_err() && second.is_err(), "no card kept");
-    log.warned(2).await;
+
+    // A reader logs before it answers: every log of both cases is in.
+    assert_eq!(log.warnings(), 2, "one log per failure");
     Ok(())
 }
 

@@ -69,6 +69,9 @@ struct Values {
     env: Cache<Arc<BTreeMap<String, String>>>,
     apps: Cache<Arc<Apps>>,
     changes: Arc<watch::Sender<()>>,
+    /// The paths of each event that dropped the values, in order: what a test awaits, rather than a sleep.
+    #[cfg(test)]
+    dropped_by: Arc<std::sync::Mutex<Vec<Vec<PathBuf>>>>,
 }
 
 impl Values {
@@ -92,7 +95,7 @@ struct NoEnv;
 /// failure of the apps themselves, as its code is the file's.
 #[derive(Debug, thiserror::Error)]
 #[error("hangar.yml cannot be read")]
-struct ConfigFailed(#[source] quoll_cache::Error);
+struct ConfigFailed(#[source] StoreError);
 
 /// What a load of a file fails with: the store's error, or the one of a value it waited for.
 pub(crate) type LoadFailure = Box<dyn StdError + Send + Sync>;
@@ -139,6 +142,7 @@ impl StoreFiles {
             store,
             _watch: Arc::new(Watch {
                 stop: mpsc::channel().0,
+                watching: watch::channel(true).1,
             }),
         }
     }
@@ -152,27 +156,28 @@ impl StoreFiles {
             .source(store)
             .expire_after(FRESH)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_env(&store).await });
-        // An app the store shares is no app: the apps read `hangar.yml` from its value, and keep it.
-        let apps: Cache<Arc<Apps>> = Cache::builder()
-            .source(&(Arc::clone(store), config.clone()))
-            .expire_after(FRESH)
-            .build(
-                |(store, config): (Arc<Store<Runtime>>, Cache<Arc<Config>>), _| async move {
-                    let config = config.get().await.map_err(ConfigFailed)?;
-                    let all = if store.is_installed().await {
-                        store.apps_with(&config).await?
-                    } else {
-                        Vec::new()
-                    };
+        // An app the store shares is no app. The apps read `hangar.yml` from the disk, not from its value, and keep it:
+        // the one copy of it for the readers of both, which the value, loaded at another time, may not be.
+        let apps: Cache<Arc<Apps>> = Cache::builder().source(store).expire_after(FRESH).build(
+            |store: Arc<Store<Runtime>>, _| async move {
+                let config = Arc::new(store.config().await.map_err(ConfigFailed)?);
+                let all = if store.is_installed().await {
+                    store.apps_with(&config).await?
+                } else {
+                    Vec::new()
+                };
 
-                    Ok::<_, LoadFailure>(Arc::new(Apps { config, all }))
-                },
-            );
+                Ok::<_, LoadFailure>(Arc::new(Apps { config, all }))
+            },
+        );
+
         Values {
             config,
             env,
             apps,
             changes: Arc::new(watch::Sender::new(())),
+            #[cfg(test)]
+            dropped_by: Arc::default(),
         }
     }
 
@@ -220,6 +225,11 @@ impl StoreFiles {
     /// When it cannot be read, or does not parse.
     pub(crate) async fn config_on_disk(&self) -> Result<Config, StoreError> {
         self.store.config().await
+    }
+
+    /// Whether the store's repository has been cloned: before, there is no `hangar.yml` to read.
+    pub(crate) async fn is_installed(&self) -> bool {
+        self.store.is_installed().await
     }
 
     /// The store's apps as they are on the disk now, with the `hangar.yml` read again they are read with: for a
@@ -302,6 +312,41 @@ impl StoreFiles {
         Ok(self.apps().await?.installed())
     }
 
+    /// Once the watcher's first watches are in place, or it gave up.
+    #[cfg(test)]
+    pub(crate) async fn watching(&self) {
+        let mut watching = self._watch.watching.clone();
+
+        // A watcher that gave up drops its sender: nothing more to wait for.
+        let _ = watching.wait_for(|ready| *ready).await;
+    }
+
+    /// Once the watcher has dropped the values for an event of `marker`, a folder it creates: as the watcher takes the
+    /// events in order, every one before it has been taken. Whether it is the first event that dropped them.
+    #[cfg(test)]
+    pub(crate) async fn is_first_drop(&self, marker: &Path) -> bool {
+        std::fs::create_dir(marker).expect("the marker created");
+
+        let dropped = || {
+            self.values
+                .dropped_by
+                .lock()
+                .expect("no test panics with the lock")
+                .clone()
+        };
+
+        tests::seen("the marker's event", || async {
+            dropped()
+                .iter()
+                .any(|paths| paths.iter().any(|path| path == marker))
+        })
+        .await;
+
+        dropped()
+            .first()
+            .is_some_and(|paths| paths.iter().any(|path| path == marker))
+    }
+
     /// Says that a file of the store changed, `hangar.yml`, `.env.global` or an app's, or an app was linked or
     /// unlinked: the three values are read again, and the followers of [`changes`](Self::changes) told. The watcher
     /// says so of every writer it sees; the server of each write it makes, so that the next read sees it without
@@ -316,18 +361,20 @@ impl StoreFiles {
         self.values.changes.subscribe()
     }
 
-    /// The store's error that `error` carries, through the read of `hangar.yml` that the apps' load waited for.
+    /// The store's error that `error` carries, the apps' read of `hangar.yml` included.
     pub(crate) fn store_error(error: &quoll_cache::Error) -> Option<&StoreError> {
-        error.downcast_ref::<StoreError>().or_else(|| {
-            error
-                .downcast_ref::<quoll_cache::Error>()
-                .or_else(|| {
-                    error
-                        .downcast_ref::<ConfigFailed>()
-                        .map(|ConfigFailed(error)| error)
-                })
-                .and_then(Self::store_error)
-        })
+        error
+            .downcast_ref::<StoreError>()
+            .or_else(|| {
+                error
+                    .downcast_ref::<ConfigFailed>()
+                    .map(|ConfigFailed(error)| error)
+            })
+            .or_else(|| {
+                error
+                    .downcast_ref::<quoll_cache::Error>()
+                    .and_then(Self::store_error)
+            })
     }
 
     /// The code of `error`, a read of a file of the store that failed: for an invalid `hangar.yml`, its field at fault;
@@ -335,7 +382,7 @@ impl StoreFiles {
     /// `hangar.yml`.
     pub(crate) fn code(failed: ErrorCode, error: &quoll_cache::Error) -> ErrorCode {
         let failed = if error.downcast_ref::<ConfigFailed>().is_some() {
-            hangar_api::ErrorCode::ConfigUnreadable
+            ErrorCode::ConfigUnreadable
         } else {
             failed
         };
@@ -364,6 +411,9 @@ enum Watched {
 #[derive(Debug)]
 struct Watch {
     stop: mpsc::Sender<Watched>,
+    /// Whether the first watches are in place, or the watcher gave up: what a test awaits, rather than a sleep.
+    #[cfg(test)]
+    watching: watch::Receiver<bool>,
 }
 
 impl Drop for Watch {
@@ -421,15 +471,23 @@ impl Watch {
             installed: data_dir.installed().to_owned(),
         };
         let notified = sender.clone();
+        let (ready, watching) = watch::channel(false);
         let started = std::thread::Builder::new()
             .name("store-files".to_owned())
-            .spawn(move || Self::run(&folders, &values, notified, &events));
+            .spawn(move || Self::run(&folders, &values, notified, &events, &ready));
 
         if let Err(error) = started {
             Self::not_watched(&error);
         }
 
-        Self { stop: sender }
+        #[cfg(not(test))]
+        drop(watching);
+
+        Self {
+            stop: sender,
+            #[cfg(test)]
+            watching,
+        }
     }
 
     /// The watcher's thread: drops `values` at each event, an error or a rescan included, until told to stop; and
@@ -439,6 +497,7 @@ impl Watch {
         values: &Values,
         notified: mpsc::Sender<Watched>,
         events: &mpsc::Receiver<Watched>,
+        ready: &watch::Sender<bool>,
     ) {
         // The core kinds alone: with the access events, each read of a file would drop the values.
         let config = notify::Config::default().with_event_kinds(EventKindMask::CORE);
@@ -471,6 +530,8 @@ impl Watch {
             Self::appeared(&mut watcher, folders, values, folder);
         }
 
+        ready.send_replace(true);
+
         while let Ok(Watched::Event(event)) = events.recv() {
             if let Ok(event) = &event
                 && folders.is_in_git(event)
@@ -478,6 +539,17 @@ impl Watch {
                 continue;
             }
 
+            #[cfg(test)]
+            values
+                .dropped_by
+                .lock()
+                .expect("no test panics with the lock")
+                .push(
+                    event
+                        .as_ref()
+                        .map(|event| event.paths.clone())
+                        .unwrap_or_default(),
+                );
             values.changed();
 
             let Ok(event) = event else { continue };
@@ -491,12 +563,14 @@ impl Watch {
     }
 
     /// Whether an event of `kind` may put a folder in place: created, or renamed to it, as by `mv app-store.bak
-    /// app-store`.
+    /// app-store`; a rename of no side, as macOS and the BSDs report one, may be.
     fn puts_in_place(kind: EventKind) -> bool {
         matches!(
             kind,
             EventKind::Create(_)
-                | EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Both))
+                | EventKind::Modify(ModifyKind::Name(
+                    RenameMode::To | RenameMode::Both | RenameMode::Any
+                ))
         )
     }
 
@@ -585,8 +659,8 @@ pub(crate) mod tests {
         std::fs::write(dir.path().join(".env.global"), "TOKEN=1\n").expect("written");
 
         let files = files(&dir);
-        // The watcher's first event, if any, is in before the first reads.
-        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        files.watching().await;
 
         let first = (
             files.config().await.expect("read"),
@@ -595,13 +669,13 @@ pub(crate) mod tests {
         );
 
         for _ in 0..100 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-
-            // A read is no event: each answer is the value of the first load.
             assert!(Arc::ptr_eq(&first.0, &files.config().await.expect("read")));
             assert!(Arc::ptr_eq(&first.1, &files.env().await.expect("read")));
             assert!(Arc::ptr_eq(&first.2, &files.apps().await.expect("read")));
         }
+
+        // A read is no event: the marker made after them is the first that drops the values.
+        assert!(files.is_first_drop(&dir.path().join("marker")).await);
     }
 
     #[tokio::test]
@@ -613,23 +687,17 @@ pub(crate) mod tests {
         write_config(&dir.path().join("app-store"), "Before");
 
         let files = files(&dir);
-        // The watcher's first event, if any, is in before the first read.
-        tokio::time::sleep(Duration::from_millis(200)).await;
 
-        let first = files.config().await.expect("read");
-        let mut changes = files.changes();
-
-        changes.borrow_and_update();
+        files.watching().await;
 
         // As a pull writes git's objects, its index and its refs.
         for n in 0..50 {
             std::fs::write(git.join(format!("objects/{n}")), "object").expect("written");
         }
         std::fs::write(git.join("index"), "index").expect("written");
-        tokio::time::sleep(Duration::from_millis(300)).await;
 
-        assert!(Arc::ptr_eq(&first, &files.config().await.expect("read")));
-        assert!(!changes.has_changed().expect("a sender"), "no cron woken");
+        // None of them drops the values, nor so wakes the crons: the marker made after them is the first.
+        assert!(files.is_first_drop(&dir.path().join("marker")).await);
 
         // What the pull writes outside `.git` is seen.
         write_config(&dir.path().join("app-store"), "After");
@@ -704,8 +772,7 @@ pub(crate) mod tests {
         // Kept: no `hangar.yml` places no category.
         assert!(categories(&files).await.is_empty());
 
-        // Past the watcher's start.
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        files.watching().await;
         write_config(&root.join("app-store"), "Late");
 
         seen(

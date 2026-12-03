@@ -75,9 +75,9 @@ impl HangarJobs {
     }
 
     /// Gives `jobs` the crons of the backups of `hangar.yml`, read from the disk by `backups` at once, then each time
-    /// `config_changes` tells it changed, and at the latest `every`: on a mount that sends no event, a schedule edited
-    /// by hand starts within as long as a value is kept. A read that gives the same crons leaves them as they are. Ends
-    /// once `config_changes` has no sender.
+    /// `config_changes` tells it changed, and at the latest `every`, once the store is cloned: on a mount that sends no
+    /// event, a schedule edited by hand starts within as long as a value is kept. A read that gives the same crons
+    /// leaves them as they are. Ends once `config_changes` has no sender.
     async fn follow_backups<R: JobRunner>(
         jobs: Arc<Scheduler<R>>,
         backups: Arc<Backups>,
@@ -87,13 +87,16 @@ impl HangarJobs {
         loop {
             config_changes.mark_unchanged();
 
-            match backups.config_on_disk().await {
-                Ok(config) => Self::schedule_backups(&jobs, &config),
-                // Logged with its cause: the crons stay as they were.
-                Err(code) => tracing::warn!(
-                    code = code.code(),
-                    "the crons of the backups are not read again"
-                ),
+            // Before the clone there is no `hangar.yml`, whose read would say so each time: no cron to read.
+            if backups.is_store_installed().await {
+                match backups.config_on_disk().await {
+                    Ok(config) => Self::schedule_backups(&jobs, &config),
+                    // Logged with its cause: the crons stay as they were.
+                    Err(code) => tracing::warn!(
+                        code = code.code(),
+                        "the crons of the backups are not read again"
+                    ),
+                }
             }
 
             tokio::select! {
@@ -240,6 +243,7 @@ mod tests {
         let file = data.join("app-store/config/hangar.yml");
 
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("created");
+        std::fs::create_dir_all(data.join("app-store/.git")).expect("created");
         std::fs::write(
             &file,
             "categories: []\nbackups:\n  - { app: beta, schedule: '0 4 * * *' }\n",

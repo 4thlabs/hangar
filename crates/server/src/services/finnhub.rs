@@ -10,7 +10,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::future::OptionFuture;
 use hangar_api::{FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead};
 use jiff::Timestamp;
 use quoll::client;
@@ -18,7 +17,7 @@ use serde::Deserialize;
 
 use super::card::Card;
 use super::error::{LoadError, Missing, gathered, is_withheld};
-use super::fan_out::FanOut;
+use super::fan_out::{FanOut, part};
 use super::{Declared, Service};
 use crate::failure::Failure;
 
@@ -114,16 +113,16 @@ impl Card for Finnhub {
         } = read;
         // One bound for the three parts: 3 calls a symbol.
         let fan_out = FanOut::new();
-        let (quotes, profiles, closes) = tokio::join!(
-            OptionFuture::from(quotes.then(|| Self::quotes(client, &fan_out, symbols))),
-            OptionFuture::from(profiles.then(|| Self::profiles(client, &fan_out, symbols))),
-            OptionFuture::from(closes.then(|| Self::closes(client, &fan_out, symbols))),
-        );
+        let (quotes, profiles, closes) = tokio::try_join!(
+            part(quotes.then(|| Self::quotes(client, &fan_out, symbols))),
+            part(profiles.then(|| Self::profiles(client, &fan_out, symbols))),
+            part(closes.then(|| Self::closes(client, &fan_out, symbols))),
+        )?;
 
         Ok(FinnhubData {
-            quotes: quotes.transpose()?,
-            profiles: profiles.transpose()?,
-            closes: closes.transpose()?,
+            quotes,
+            profiles,
+            closes,
         })
     }
 }

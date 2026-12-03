@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 
-use futures::future::OptionFuture;
 use hangar_api::{JellyfinCounts, JellyfinData, JellyfinItem, JellyfinRead, Limit};
 use quoll::Bytes;
 use serde::Deserialize;
 
 use super::card::Card;
 use super::error::{Found, LoadError};
+use super::fan_out::part;
 use super::{Declared, Image, Service};
 
 quoll::api! {
@@ -126,15 +126,12 @@ impl Card for Jellyfin {
     ) -> Result<JellyfinData, LoadError> {
         // Destructured whole, built whole: a part added to the read is a compile error here.
         let JellyfinRead { counts, latest } = read;
-        let (counts, latest) = tokio::join!(
-            OptionFuture::from(counts.then(|| Self::counts(client))),
-            OptionFuture::from(latest.map(|limit| Self::latest(client, user, limit))),
-        );
+        let (counts, latest) = tokio::try_join!(
+            part(counts.then(|| Self::counts(client))),
+            part(latest.map(|limit| Self::latest(client, user, limit))),
+        )?;
 
-        Ok(JellyfinData {
-            counts: counts.transpose()?,
-            latest: latest.transpose()?,
-        })
+        Ok(JellyfinData { counts, latest })
     }
 }
 

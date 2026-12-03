@@ -1,12 +1,12 @@
 //! Miniflux: how many entries are unread, and the newest.
 
-use futures::future::OptionFuture;
 use hangar_api::{Limit, MinifluxData, MinifluxEntry, MinifluxRead};
 use quoll::client;
 use serde::Deserialize;
 
 use super::card::Card;
 use super::error::LoadError;
+use super::fan_out::part;
 use super::{Declared, Service};
 
 quoll::api! {
@@ -86,15 +86,12 @@ impl Card for Miniflux {
         read: MinifluxRead,
     ) -> Result<MinifluxData, LoadError> {
         let MinifluxRead { unread, entries } = read;
-        let (unread, entries) = tokio::join!(
-            OptionFuture::from(unread.then(|| Self::unread(client))),
-            OptionFuture::from(entries.map(|limit| Self::entries(client, limit))),
-        );
+        let (unread, entries) = tokio::try_join!(
+            part(unread.then(|| Self::unread(client))),
+            part(entries.map(|limit| Self::entries(client, limit))),
+        )?;
 
-        Ok(MinifluxData {
-            unread: unread.transpose()?,
-            entries: entries.transpose()?,
-        })
+        Ok(MinifluxData { unread, entries })
     }
 }
 

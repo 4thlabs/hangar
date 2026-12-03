@@ -1,6 +1,5 @@
 //! tcg-collector: the cards a widget follows, as its catalog has them, and their prices, and their images, relayed.
 
-use futures::future::OptionFuture;
 use hangar_api::{
     TcgCard, TcgCardPrices, TcgCollectorData, TcgCollectorRead, TcgDailyPrices, TcgFollowedCard,
     TcgPrices,
@@ -11,7 +10,7 @@ use serde::Deserialize;
 
 use super::card::Card as CardOf;
 use super::error::{Found, LoadError};
-use super::fan_out::FanOut;
+use super::fan_out::{FanOut, part};
 use super::{Declared, Image, Service};
 
 quoll::api! {
@@ -115,14 +114,14 @@ impl CardOf for TcgCollector {
         } = read;
         // One bound for the two parts: 2 calls a card.
         let fan_out = FanOut::new();
-        let (listed, prices) = tokio::join!(
-            OptionFuture::from(listed.then(|| Self::cards(client, &fan_out, cards))),
-            OptionFuture::from(prices.then(|| Self::prices(client, &fan_out, days, cards))),
-        );
+        let (listed, prices) = tokio::try_join!(
+            part(listed.then(|| Self::cards(client, &fan_out, cards))),
+            part(prices.then(|| Self::prices(client, &fan_out, days, cards))),
+        )?;
 
         Ok(TcgCollectorData {
-            cards: listed.transpose()?,
-            prices: prices.transpose()?,
+            cards: listed,
+            prices,
         })
     }
 }
