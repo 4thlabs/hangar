@@ -1,13 +1,9 @@
 //! Beszel: the systems a hub monitors, from its PocketBase.
 
-use std::sync::Arc;
-
 use futures::future::OptionFuture;
 use hangar_api::{BeszelData, BeszelRead, BeszelSystem};
 use serde::Deserialize;
 
-use super::cache::Part;
-use super::clients::Clients;
 use super::error::LoadError;
 use super::{Locator, Service};
 
@@ -67,30 +63,15 @@ const PER_PAGE: u32 = 100;
 /// The status of a system whose readings are current.
 const UP: &str = "up";
 
-/// Beszel, as the widgets read it: its clients, and its parts, each kept by its call.
-#[derive(Debug)]
-pub(super) struct Beszel {
-    clients: Arc<Clients<BeszelApiClient>>,
-    systems: Part<(), Vec<BeszelSystem>>,
-}
+/// Beszel, as the widgets read it.
+pub(super) struct Beszel;
 
 impl Beszel {
-    /// No client and no part kept yet.
-    pub(super) fn new() -> Self {
-        Self {
-            clients: Clients::new(Self::client),
-            systems: Part::new("Beszel systems"),
-        }
-    }
-
     /// The parts `read` asks of the Beszel hub `locator` finds.
-    pub(super) async fn read(
-        &self,
-        locator: &Locator,
-        read: BeszelRead,
-    ) -> Result<BeszelData, Arc<LoadError>> {
+    pub(super) async fn read(locator: &Locator, read: BeszelRead) -> Result<BeszelData, LoadError> {
         let BeszelRead { systems } = read;
-        let systems = OptionFuture::from(systems.then(|| self.systems(locator))).await;
+        let client = &Self::client(&locator.service().await?)?;
+        let systems = OptionFuture::from(systems.then(|| Self::systems(client))).await;
 
         Ok(BeszelData {
             systems: systems.transpose()?,
@@ -112,33 +93,29 @@ impl Beszel {
     }
 
     /// The systems, by name, as the hub's own page lists them.
-    async fn systems(&self, locator: &Locator) -> Result<Vec<BeszelSystem>, Arc<LoadError>> {
-        self.systems
-            .get(locator, &self.clients, (), |client| async move {
-                let page = client
-                    .records()
-                    .systems("name", FIELDS, PER_PAGE)
-                    .await
-                    .map_err(LoadError::call("list Beszel's systems"))?;
-
-                Ok(page
-                    .items
-                    .into_iter()
-                    .map(|system| BeszelSystem {
-                        up: system.status == UP,
-                        id: system.id,
-                        name: system.name,
-                        status: system.status,
-                        // Whole seconds: an agent reports them so, and a float the page would round anyway.
-                        uptime: system.info.u.map(|seconds| seconds.max(0.0) as u64),
-                        cpu: system.info.cpu.unwrap_or_default(),
-                        memory: system.info.mp.unwrap_or_default(),
-                        disk: system.info.dp.unwrap_or_default(),
-                        temperature: system.info.dt,
-                        cpu_model: system.info.m,
-                    })
-                    .collect())
-            })
+    async fn systems(client: &BeszelApiClient) -> Result<Vec<BeszelSystem>, LoadError> {
+        let page = client
+            .records()
+            .systems("name", FIELDS, PER_PAGE)
             .await
+            .map_err(LoadError::call("list Beszel's systems"))?;
+
+        Ok(page
+            .items
+            .into_iter()
+            .map(|system| BeszelSystem {
+                up: system.status == UP,
+                id: system.id,
+                name: system.name,
+                status: system.status,
+                // Whole seconds: an agent reports them so, and a float the page would round anyway.
+                uptime: system.info.u.map(|seconds| seconds.max(0.0) as u64),
+                cpu: system.info.cpu.unwrap_or_default(),
+                memory: system.info.mp.unwrap_or_default(),
+                disk: system.info.dp.unwrap_or_default(),
+                temperature: system.info.dt,
+                cpu_model: system.info.m,
+            })
+            .collect())
     }
 }

@@ -256,6 +256,23 @@ impl Calls {
     }
 }
 
+/// `router`, each call it answers counted in `calls`.
+fn counted(router: axum::Router, calls: &Calls) -> axum::Router {
+    let calls = calls.clone();
+
+    router.layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let calls = calls.clone();
+
+            async move {
+                calls.count();
+
+                next.run(request).await
+            }
+        },
+    ))
+}
+
 /// Whether a fake service is down, as a test sets it, and how many calls it failed since: a fake asks it for the same
 /// calls in each read of a card, so that each reload fails as many.
 #[derive(Debug, Clone, Default)]
