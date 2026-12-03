@@ -537,12 +537,16 @@ A widget on known parts needs nothing more. A new service, or a new part of one,
    `Services` of `crates/api/src/services.rs`.
 2. Its variant of `Declared`, with what its declaration gives it, in `Declared::of` and the other `match`es rustc then
    lists, and its `ServicesState::origin`.
-3. Its contract and its parts in `crates/server/src/services/<service>.rs`, `#[server(none)]`, its key sent by
-   `client::key` or `client::bearer` in its `client`, each part a `Part` kept by its call. A key that goes in
-   `Authorization` in a form of its own, as Beszel's raw token and Jellyfin's `MediaBrowser Token="..."`, goes through
-   `Service::authorization`: quoll's header schemes leave that header to its `Bearer` and `Basic`. An image it names is
-   a variant of `Image`, relayed by `GET /services/images/{widget}/{id}`. The service is a field of `ServicesState`,
-   built in its `new`.
-4. Its route in `crates/server/src/services/routes.rs`, through `ServicesState::read`.
+3. Its contract and its `impl Card` in `crates/server/src/services/<service>.rs`. The contract is `#[server(none)]`
+   and `pub(super)`, with its groups, its schemes and the types its calls answer, which the trait's `Client` names.
+   `Card` (`crates/server/src/services/card.rs`) is how the module reads its API, and nothing else: its `Read` and
+   its `Data`, its `NAME`, the `Options` its declaration gives a load (`options`, `None` for another service's widget),
+   its `client`, its key sent by `client::key` or `client::bearer`, and its `load`, each part read with that one client.
+   A key that goes in `Authorization` in a form of its own, as Beszel's raw token and Jellyfin's `MediaBrowser
+Token="..."`, goes through `Service::authorization`: quoll's header schemes leave that header to its `Bearer` and
+   `Basic`. An image it names is a variant of `Image`, relayed by `GET /services/images/{widget}/{id}`. The service is
+   a `Cards<Service>` field of `ServicesState`, built in its `new` by `Cards::new`, which keeps its cards in
+   quoll-cache, resolves the service, builds the client, and logs a failed load with its `NAME` and the read.
+4. Its route in `crates/server/src/services/routes.rs`, one line: `self.services.<service>.get(&widget, read)`.
 5. Its read in `web/src/modules/widgets/api/services-queries.ts`, on orval's options.
 6. A test in `crates/server/tests/widgets/`, against its service faked on port 0.
