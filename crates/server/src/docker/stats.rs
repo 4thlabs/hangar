@@ -9,6 +9,7 @@ use futures::{Stream, StreamExt, stream};
 use hangar_api::StatsFrame;
 use hangar_core::DockerError;
 use tokio::sync::broadcast::{self, error::TryRecvError};
+use tokio::sync::watch;
 
 use super::views::Views;
 use super::{DockerChange, DockerState};
@@ -22,13 +23,16 @@ pub(super) struct InstalledStats {
     frames: Frames,
     /// What changed since the last frame, which says when the installed containers are to be read again.
     changes: broadcast::Receiver<DockerChange>,
+    /// The changes of the store's files, an app linked or unlinked by hand included, which the watcher sees and sends
+    /// no [`DockerChange`] of.
+    files_changes: watch::Receiver<()>,
     /// The ids of the containers of the installed apps.
     installed: HashSet<String>,
 }
 
 impl InstalledStats {
     /// The frames of `frames` that `state` lets the page see: the containers of the installed apps, read now, and
-    /// again on each change of the containers.
+    /// again on each change of the containers or of the store's files.
     ///
     /// # Errors
     ///
@@ -39,11 +43,16 @@ impl InstalledStats {
     ) -> quoll::Result<impl Stream<Item = quoll::Result<StatsFrame>> + Send + 'static> {
         // Subscribed first: a change while the containers are read is seen at the next frame.
         let changes = state.subscribe();
+        let mut files_changes = state.files.changes();
+
+        files_changes.mark_unchanged();
+
         let installed = state.installed_containers().await?;
         let stats = Self {
             state: Arc::clone(state),
             frames: Box::pin(frames),
             changes,
+            files_changes,
             installed,
         };
 
@@ -72,9 +81,12 @@ impl InstalledStats {
         Some((frame, self))
     }
 
-    /// Whether the containers changed since the last frame, or too many changes went by to tell.
+    /// Whether the containers or the store's files changed since the last frame, or too many changes went by to tell.
     fn has_changed(&mut self) -> bool {
-        let mut has_changed = false;
+        // A sender gone, the server stopping, is no change.
+        let mut has_changed = self.files_changes.has_changed().unwrap_or(false);
+
+        self.files_changes.mark_unchanged();
 
         loop {
             match self.changes.try_recv() {

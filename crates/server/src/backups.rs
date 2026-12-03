@@ -69,14 +69,15 @@ impl Backups {
         self.files.is_installed().await
     }
 
-    /// `hangar.yml` as it is on the disk now, not kept.
+    /// `hangar.yml` as it is on the disk now, not kept; `None` while there is none, as in the middle of a pull, which
+    /// is not a file that declares no backup.
     ///
     /// # Errors
     ///
     /// The code of a `hangar.yml` that cannot be read.
-    pub(crate) async fn config_on_disk(&self) -> Result<Config, ErrorCode> {
+    pub(crate) async fn written_config(&self) -> Result<Option<Config>, ErrorCode> {
         self.files
-            .config_on_disk()
+            .written_config()
             .await
             .map_err(|error| Failure::store_code(ErrorCode::ConfigUnreadable, &error))
     }
@@ -177,10 +178,19 @@ impl Backups {
     ///
     /// # Errors
     ///
-    /// The code of a `hangar.yml` that cannot be read, and `backups.not_declared` when it declares none.
+    /// The code of a `hangar.yml` that cannot be read, `config.unreadable` while there is none, as in the middle of a
+    /// pull, and `backups.not_declared` when it declares none.
     pub(crate) async fn declared(&self, app: &str) -> Result<Backup, ErrorCode> {
-        self.config_on_disk()
-            .await?
+        let Some(config) = self.written_config().await? else {
+            tracing::warn!(
+                app,
+                "no hangar.yml to read the backup from: nothing is backed up"
+            );
+
+            return Err(ErrorCode::ConfigUnreadable);
+        };
+
+        config
             .backup(app)
             .cloned()
             .ok_or_else(|| ErrorCode::BackupNotDeclared {

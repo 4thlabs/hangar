@@ -250,11 +250,12 @@ commands read them again at once: the end of a compose batch, which the server's
 output cut short, an install, an uninstall, a save of `hangar.yml`, the end of a store sync, and a save of a compose
 file. A batch started from another tab shows at the next read. An open stack's tasks are read again every 10 seconds
 too. A daemon down shows once the cache no longer serves its last value, as a failed read with its Retry, and the apps
-come back at the next read once it answers.
-The stats of the installed apps' containers, a frame a second, and the log of a
-container, its last 200 lines then followed, are streamed from the daemon, never kept; a log ends with an `end` event
-once its container stops, and an app Hangar did not install, or an id that is not one of a container of the app, is a 404. A daemon that does not answer is a 503, `docker.unavailable`. An app the last image check found an update for has
-the badge **Update**, and the filter **Update** keeps those apps or the others (see [Jobs](#jobs)). An app's page shows its
+come back at the next read once it answers. The stats of the installed apps' containers, a frame a second, the installed
+apps read again at each change of the containers or of the store's files, an app linked by hand included, and the log of
+a container, its last 200 lines then followed, are streamed from the daemon, never kept; a log ends with an `end` event
+once its container stops, and an app Hangar did not install, or an id of no container of the app, is a 404. A daemon
+that does not answer is a 503, `docker.unavailable`. An app the last image check found an update for has the badge
+**Update**, and the filter **Update** keeps those apps or the others (see [Jobs](#jobs)). An app's page shows its
 backups (see [Backups](#backups)), and a container's console comes with the terminal.
 
 **Apps → Up**, **Restart** and **Down** run `docker compose up -d`, with `--pull always` and `--force-recreate` as Up's
@@ -433,24 +434,30 @@ not. Any other event, an error or a rescan drops the values, with no debounce, a
 nothing; a folder of the store that appears, `app-store/` or `app-installed/`, created, as by a new clone after a `rm
 -rf`, or renamed into place, as by `mv app-store.bak app-store`, is watched, then the values dropped again, so that what
 was written in it before its watch is read. A folder not there is watched once it appears; a watch that fails otherwise,
-as past inotify's `max_user_watches`, logs a `WARN`. A data directory not there at the start is made, and its watch,
-once in place, drops the values too, for a `.env.global` written meanwhile. The thread stops once the last `StoreFiles`
-is dropped. As a net for an event lost or a watcher that does not start, which logs one `WARN`, each value is fresh for
-10 minutes, then loaded again at its next read. A read that fails is not kept, nor a `.env.global` not there yet: the
-next one reads the file again. A decision that acts, or that guards a secret or an access, reads the disk, not what is
-kept, as Docker's uninstall reads the daemon, through the `_on_disk` reads of `StoreFiles`, decided with the maintainer
-on 2026-12-03: the users of `auth`, read from `hangar.yml` at each sign-in and each request's session check, so that a
-user removed by hand is refused at their next request; the masking of a compose batch's and a swarm deploy's output, its
-`Secrets` read from `.env.global` as the batch or the deploy starts, so that a secret added by hand is masked; the
-Configuration tab, which shows `hangar.yml` as it is written, and its save; compose's batch, which checks the apps asked
-against the links of `app-installed/`, what compose runs, and orders them by `hangar.yml` as it is; a backup, which runs
-and stops what `hangar.yml` declares now; the crons of the backups, read from `hangar.yml` at each change and every 10
-minutes at the latest, so that a schedule edited by hand starts with no watcher; the update of the apps, which lists and
-orders the apps it updates; and an install or an uninstall, which reads the app's link as it is now, before it acts and
-to check what it did. The core reads the disk for the writes it makes. A reader of both `hangar.yml` and the apps, as
-the projects' page, the check of the updates, the placements of the widgets and a card's route, which finds its widget
-there, takes them from the one value of the apps, which reads `hangar.yml` from the disk and keeps it: an event between
-two reads, or two values loaded at different times with no event, never give it one newer than the other.
+as past inotify's `max_user_watches`, logs a `WARN`. A data directory not there at the start is not made, as it is the
+operator's to mount: the watcher gives up, logs one `WARN`, and each value is read again once it is no longer fresh. The
+data directory's watch, once in place, drops the values too, for a `.env.global` written before it. The thread stops
+once the last `StoreFiles` is dropped. As a net for an event lost or a watcher that does not start, which logs one
+`WARN`, each value is fresh for 10 minutes, then loaded again at its next read. A read that fails is not kept, nor a
+`.env.global` not there yet: the next one reads the file again. A decision that acts, or that guards a secret or an
+access, reads the disk, not what is kept, as Docker's uninstall reads the daemon, through the `_on_disk` reads of
+`StoreFiles`, decided with the maintainer on 2026-12-03: the users of `auth`, read from `hangar.yml` at each sign-in and
+each request's session check, so that a user removed by hand is refused at their next request; the masking of a compose
+batch's and a swarm deploy's output, its `Secrets` read from `.env.global` as the batch or the deploy starts, so that a
+secret added by hand is masked; the Configuration tab, which shows `hangar.yml` as it is written, and its save;
+compose's batch, which checks the apps asked against the links of `app-installed/`, what compose runs, and orders them
+by `hangar.yml` as it is; a backup, which runs and stops what `hangar.yml` declares now; the crons of the backups, read
+from `hangar.yml` at each change and every 10 minutes at the latest, so that a schedule edited by hand starts with no
+watcher; the update of the apps, which lists and orders the apps it updates; and an install or an uninstall, which reads
+the app's link as it is now, before it acts and to check what it did. Once the store is cloned, a `hangar.yml` not there
+is not a file that declares nothing, as a pull removes it before it writes it back: the crons of the backups keep what
+they have, and a backup fails as `config.unreadable` rather than undeclared; before the clone, the crons read nothing.
+The core reads the disk for the writes it makes. A reader of both `hangar.yml` and the apps, as the projects' page, the
+check of the updates, the placements of the widgets and a card's route, which finds its widget there, takes them from
+the one value of the apps, which reads `hangar.yml` from the disk and keeps it: an event between two reads, or two
+values loaded at different times with no event, never give it one newer than the other. So a card fails while the apps
+cannot be read, one that reads no app, as GitHub's or Finnhub's, too: one copy of `hangar.yml` for every card, as
+decided with the maintainer.
 
 Behind a card there is nothing else kept but its service's client: no call. Two cards that name one service, one
 repository or one symbol each call it in their own load, and a card asking another limit is another card. A service that

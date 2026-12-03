@@ -319,8 +319,8 @@ The hash goes in one of two places:
   history, where it can be attacked offline: keep the store private.
 
 With neither, no password signs the user in, and the identity provider alone may. The environment, and the file each
-`_FILE` names, are read when Hangar starts: restart Hangar after changing one. `hangar.yml` is read each time it
-changes.
+`_FILE` names, are read when Hangar starts: restart Hangar after changing one. `hangar.yml` is read at each sign-in and
+each request.
 
 A hash of the environment is checked as the file's is. While one that a user takes is wrong, the server signs
 nobody in, and its log names the variable, and the file for a `_FILE` that cannot be read or holds no hash. So too
