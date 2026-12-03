@@ -3,7 +3,9 @@
 use futures::try_join;
 
 use super::super::Docker;
-use super::super::engine::{Nodes as _, ServiceInfo, Services as _, TaskInfo, Tasks as _};
+use super::super::engine::{
+    NO_FILTER, Nodes as _, ServiceInfo, Services as _, TaskInfo, Tasks as _,
+};
 use super::{SwarmError, hostnames, rejected, service_name, stack_name, task_filters, task_name};
 
 /// One task of a stack, current or past.
@@ -80,7 +82,12 @@ impl Docker {
     /// with a 503, and [`SwarmError::Docker`] when it cannot be reached.
     pub async fn stack_tasks(&self, stack: &str) -> Result<Vec<StackTask>, SwarmError> {
         let listing = |error| rejected("list a stack's tasks", error);
-        let services = self.engine.services().list(false).await.map_err(listing)?;
+        let services = self
+            .engine
+            .services()
+            .list(false, NO_FILTER)
+            .await
+            .map_err(listing)?;
         let services: Vec<&ServiceInfo> = services
             .iter()
             .filter(|service| stack_name(service) == stack)

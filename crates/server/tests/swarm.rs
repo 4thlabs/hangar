@@ -70,8 +70,8 @@ struct Request {
 #[derive(Debug, Default)]
 struct FakeDaemon {
     answers: Mutex<HashMap<String, (StatusCode, Value)>>,
-    /// The routes that never answer, as a daemon that hangs.
-    hanging: Mutex<Vec<String>>,
+    /// How long each route waits before it answers: as a daemon that is slow, or that hangs.
+    delays: Mutex<HashMap<String, Duration>>,
     requests: Mutex<Vec<Request>>,
 }
 
@@ -143,12 +143,17 @@ impl FakeDaemon {
         self
     }
 
-    /// Makes `route` never answer.
-    fn hang(&self, route: &str) {
-        self.hanging
+    /// Makes `route` wait `delay` before it answers.
+    fn delay(&self, route: &str, delay: Duration) {
+        self.delays
             .lock()
             .expect("no test panics with the lock")
-            .push(route.to_owned());
+            .insert(route.to_owned(), delay);
+    }
+
+    /// Makes `route` never answer.
+    fn hang(&self, route: &str) {
+        self.delay(route, Duration::MAX);
     }
 
     /// The requests that were not reads.
@@ -185,14 +190,15 @@ impl FakeDaemon {
                 body: serde_json::from_slice(&body).ok(),
             });
 
-        let hangs = daemon
-            .hanging
+        let delay = daemon
+            .delays
             .lock()
             .expect("no test panics with the lock")
-            .contains(&route);
+            .get(&route)
+            .copied();
 
-        if hangs {
-            return std::future::pending().await;
+        if let Some(delay) = delay {
+            tokio::time::sleep(delay).await;
         }
 
         let (status, body) = daemon
@@ -824,8 +830,8 @@ async fn removes_no_stack_on_an_uninstall_once_it_was_removed_outside_hangar() {
 }
 
 /// Uninstalls `alpha`, which runs in a stack, while the daemon hangs on its info, after a read of the swarm when
-/// `is_kept`: the uninstall ends within a settle's wait, well before the client's deadline of 30 s, removes no stack,
-/// and notifies it as left over.
+/// `is_kept`: the uninstall ends at the client's deadline, 30 s, not after its retries, removes no stack, and notifies
+/// that it may be left.
 async fn uninstall_while_the_daemon_hangs(is_kept: bool) {
     let fixture = Fixture::new();
     let (daemon, docker_host) = FakeDaemon::serve().await;
@@ -847,9 +853,9 @@ async fn uninstall_while_the_daemon_hangs(is_kept: bool) {
 
     daemon.hang("GET /info");
 
-    let uninstalled = tokio::time::timeout(Duration::from_secs(20), api.store().uninstall("alpha"))
+    let uninstalled = tokio::time::timeout(Duration::from_secs(45), api.store().uninstall("alpha"))
         .await
-        .expect("within a settle's wait")
+        .expect("within the client's deadline")
         .expect("uninstalled");
     let notifications = api.notifications().list().await.expect("the notifications");
     let calls = fixture.docker_calls();
@@ -859,20 +865,73 @@ async fn uninstall_while_the_daemon_hangs(is_kept: bool) {
     assert!(calls[0].ends_with(" down"), "{calls:?}");
     assert_eq!(
         notifications.notifications[0].message,
-        NotificationMessage::StackLeftover {
+        NotificationMessage::StackMaybeLeft {
             stack: "alpha".to_owned()
         }
     );
 }
 
 #[tokio::test]
-async fn notifies_a_stack_left_over_when_the_daemon_hangs_on_an_uninstall_with_a_view_kept() {
+async fn notifies_a_stack_maybe_left_when_the_daemon_hangs_on_an_uninstall_with_a_view_kept() {
     uninstall_while_the_daemon_hangs(true).await;
 }
 
 #[tokio::test]
-async fn notifies_a_stack_left_over_when_the_daemon_hangs_on_an_uninstall_with_nothing_kept() {
+async fn notifies_a_stack_maybe_left_when_the_daemon_hangs_on_an_uninstall_with_nothing_kept() {
     uninstall_while_the_daemon_hangs(false).await;
+}
+
+#[tokio::test]
+async fn removes_on_an_uninstall_the_stack_of_a_daemon_slower_than_a_settle_s_wait() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+
+    daemon.on(
+        "GET /services",
+        &json!([{
+            "ID": "s2",
+            "Spec": { "Name": "alpha_web", "Labels": { "com.docker.stack.namespace": "alpha" } },
+        }]),
+    );
+
+    let api = fixture.serve(&docker_host, "none").await;
+
+    // Past the 5 s a settle waits, within the client's deadline.
+    daemon.delay("GET /services", Duration::from_secs(6));
+
+    api.store().uninstall("alpha").await.expect("uninstalled");
+
+    let notifications = api.notifications().list().await.expect("the notifications");
+
+    assert_eq!(fixture.docker_calls()[1], "stack rm alpha");
+    assert!(
+        notifications.notifications.is_empty(),
+        "{:?}",
+        notifications.notifications
+    );
+}
+
+#[tokio::test]
+async fn notifies_no_stack_on_an_uninstall_the_daemon_fails_of_an_app_with_no_compose_swarm_yml() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+    let api = fixture.serve(&docker_host, "none").await;
+
+    daemon.answer_with(
+        "GET /info",
+        StatusCode::INTERNAL_SERVER_ERROR,
+        &json!({ "message": "the daemon fails" }),
+    );
+
+    let uninstalled = api.store().uninstall("beta").await.expect("uninstalled");
+    let notifications = api.notifications().list().await.expect("the notifications");
+
+    assert!(!uninstalled.installed);
+    assert!(
+        notifications.notifications.is_empty(),
+        "{:?}",
+        notifications.notifications
+    );
 }
 
 #[tokio::test]

@@ -16,8 +16,8 @@ use hangar_api::{
     SwarmInit, SwarmJoin,
 };
 use hangar_core::{
-    DataDir, DockerError, GlobalEnv, JoinRequest, LabelChanges, NodeRefusal, Runtime, Secrets,
-    StackCommand, StackError, Stacks, Store, SwarmError,
+    DataDir, Docker, DockerError, GlobalEnv, JoinRequest, LabelChanges, NodeRefusal, Runtime,
+    Secrets, StackCommand, StackError, Stacks, Store, SwarmError,
 };
 use quoll::{Error, Events, Result};
 use regex::Regex;
@@ -261,45 +261,38 @@ impl SwarmState {
     }
 
     /// Removes the stack of `app`, which an uninstall holds, when this node is a manager and the swarm runs one of it,
-    /// as the daemon tells it now: read from the daemon, not from what is kept, which a stack deployed or removed
-    /// outside Hangar may have left behind, and within a settle's wait. A daemon that does not tell in time, or fails,
-    /// leaves the stack unknown: logged and notified as left over, never decided from a kept view. A failure of the
-    /// removal leaves the stack, and is logged and notified too, as the app must still be able to leave Hangar: only a
-    /// manager can remove a stack.
+    /// as the daemon tells it now: asked of the daemon, not of what is kept, which a stack deployed or removed outside
+    /// Hangar may have left behind, and only the services of the stack's label, within the client's deadline whatever
+    /// its retries. A daemon that fails, or does not answer in time, leaves the stack unknown: logged, and notified as
+    /// maybe left when the app could have one; never decided from a kept view. A failure of the removal
+    /// leaves the stack, and is logged and notified too, as the app must still be able to leave Hangar: only a manager
+    /// can remove a stack.
     pub(crate) async fn remove_on_uninstall(&self, app: &str) {
-        let view = match tokio::time::timeout(DockerState::SETTLE, self.docker.docker().swarm())
-            .await
-        {
-            Ok(Ok(view)) => view,
+        let asked =
+            tokio::time::timeout(Docker::DEADLINE, self.docker.docker().runs_stack(app)).await;
+        let has_stack = match asked {
+            Ok(Ok(has_stack)) => has_stack,
             Ok(Err(error)) => {
                 tracing::warn!(
                     %app,
                     value = "swarm",
                     error = %Failure::chain(&error),
-                    "could not tell whether an app uninstalled has a stack: any is left to remove from a manager"
+                    "could not tell whether an app uninstalled has a stack: any it has may be left in the swarm"
                 );
-                self.notify_leftover(app);
 
-                return;
+                return self.stack_unknown(app).await;
             }
             Err(_) => {
                 tracing::warn!(
                     %app,
                     value = "swarm",
-                    wait = ?DockerState::SETTLE,
-                    "the Docker daemon did not tell in time whether an app uninstalled has a stack: any is left to \
-                     remove from a manager"
+                    wait = ?Docker::DEADLINE,
+                    "the Docker daemon did not tell in time whether an app uninstalled has a stack: any it has may \
+                     be left in the swarm"
                 );
-                self.notify_leftover(app);
 
-                return;
+                return self.stack_unknown(app).await;
             }
-        };
-        let has_stack = match &view {
-            hangar_core::SwarmView::Manager(cluster) => {
-                cluster.stacks.iter().any(|stack| stack.name == app)
-            }
-            hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => false,
         };
 
         if !has_stack {
@@ -323,17 +316,28 @@ impl SwarmState {
                 error = %Failure::chain(&error),
                 "the stack of an app uninstalled could not be removed: it is left to remove from a manager"
             );
-            self.notify_leftover(app);
+            self.warn_of(NotificationMessage::StackLeftover {
+                stack: app.to_owned(),
+            });
         }
     }
 
-    /// Notifies that the stack of `app`, uninstalled, may be left to remove from a manager.
-    fn notify_leftover(&self, app: &str) {
+    /// Notifies that the stack of `app`, uninstalled, which the daemon did not tell of, may be left in the swarm, when
+    /// the app could have one: its `compose.swarm.yml`, still in reach. An app that has none was never deployed by
+    /// Hangar, and is told of in the log alone.
+    async fn stack_unknown(&self, app: &str) {
+        if self.stacks.is_manageable(app).await {
+            self.warn_of(NotificationMessage::StackMaybeLeft {
+                stack: app.to_owned(),
+            });
+        }
+    }
+
+    /// Notifies `message`, a warning about the stack of an app uninstalled, which links to the cluster's page.
+    fn warn_of(&self, message: NotificationMessage) {
         self.notifier.notify(Notification {
             level: NotificationLevel::Warning,
-            message: NotificationMessage::StackLeftover {
-                stack: app.to_owned(),
-            },
+            message,
             href: Some(Self::HREF.to_owned()),
             dedupe_key: None,
         });

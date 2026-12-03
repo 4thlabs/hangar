@@ -227,8 +227,11 @@ daemon's events, never with no page and no event; a first load that fails is not
 after a quiet spell, once a value is kept. Hangar's own commands, a compose batch after each app, an update, a change of
 the swarm, read again what they changed before they go on, 5 seconds at most: a daemon that hangs holds them no longer,
 and the page reads what is kept until the load ends. An uninstall decides whether to remove the app's stack from the
-swarm as the daemon tells it then, read from the daemon and not from what is kept, 5 seconds at most: a daemon that
-fails or does not answer in time leaves the stack unknown, and the uninstall removes none and notifies it as left over. The server follows the daemon's events from its start too, and loads again what they make
+daemon's answer then, not from what is kept: it asks for the services that carry the stack's label, and nothing else of
+the swarm, within the client's deadline of 30 seconds, whatever its retries. A daemon that fails or does not answer in
+time leaves the stack unknown: the uninstall removes none, and notifies that it may be left when the app ships a
+`compose.swarm.yml`; for an app that has none, the log alone tells it. The updates an app is due wait 5 seconds at most
+for the images when none are kept: past that, a page shows no update until they load. The server follows the daemon's events from its start too, and loads again what they make
 stale, whatever the wait after a failure: the events of a quarter of a second gathered in one load, two seconds for the
 overview; when the events are followed again after the daemon went away, everything is loaded again, and when the
 daemon refuses them for good, the values are still loaded and kept warm.

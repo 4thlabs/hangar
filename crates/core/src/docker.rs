@@ -54,8 +54,10 @@ pub use swarm::{
     SwarmError, SwarmLocalState, SwarmNode, SwarmStack, SwarmView,
 };
 
+use std::time::Duration;
+
 use engine::EngineClient;
-use host::Host;
+use host::{DEADLINE, Host};
 
 /// The most calls of one read in flight at once, one per container: a host with many containers is read in turns
 /// rather than in one burst.
@@ -71,6 +73,9 @@ pub struct Docker {
 }
 
 impl Docker {
+    /// How long a call waits for the head of its answer, per attempt.
+    pub const DEADLINE: Duration = DEADLINE;
+
     /// A client of the daemon that `DOCKER_HOST` names, else of Docker's own socket. It connects at its first call, so
     /// a daemon that does not answer yet is not an error here, nor a host that does not resolve: those fail the
     /// calls. A call that gets no answer within 30 seconds fails too; on a followed log and on the events, the

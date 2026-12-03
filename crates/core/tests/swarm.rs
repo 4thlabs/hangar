@@ -269,6 +269,64 @@ async fn makes_no_cluster_wide_call_on_a_worker() {
 }
 
 #[tokio::test]
+async fn tells_whether_a_stack_runs_from_the_services_of_its_label_alone() {
+    let (daemon, docker) = FakeDaemon::serve().await;
+
+    daemon.on("GET /info", manager_info()).on(
+        "GET /services",
+        Answer::json(&json!([{
+            "ID": "s1",
+            "Spec": { "Name": "miniflux_db", "Labels": { "com.docker.stack.namespace": "miniflux" } },
+        }])),
+    );
+
+    assert!(docker.runs_stack("miniflux").await.expect("asked"));
+    assert_eq!(
+        daemon.query_of("/services")["filters"],
+        r#"{"label":["com.docker.stack.namespace=miniflux"]}"#
+    );
+    // A daemon that left the filter out: its answer is checked.
+    assert!(!docker.runs_stack("alpha").await.expect("asked"));
+
+    let paths: Vec<String> = daemon
+        .requests
+        .lock()
+        .expect("no test panics with the lock")
+        .iter()
+        .map(|request| request.path.clone())
+        .collect();
+
+    assert!(
+        paths
+            .iter()
+            .all(|path| path == "/info" || path == "/services"),
+        "{paths:?}"
+    );
+}
+
+#[tokio::test]
+async fn runs_no_stack_it_could_remove_on_a_worker_and_asks_it_no_service() {
+    let (daemon, docker) = FakeDaemon::serve().await;
+
+    daemon.on(
+        "GET /info",
+        Answer::json(&json!({
+            "Swarm": { "LocalNodeState": "active", "ControlAvailable": false },
+        })),
+    );
+
+    assert!(!docker.runs_stack("miniflux").await.expect("asked"));
+    assert_eq!(
+        daemon
+            .requests
+            .lock()
+            .expect("no test panics with the lock")
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn promotes_a_node_by_sending_its_whole_spec_back_at_its_version() {
     let (daemon, docker) = FakeDaemon::serve().await;
 
