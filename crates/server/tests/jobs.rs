@@ -254,7 +254,7 @@ async fn checks_the_images_as_its_jobs_start_and_says_which_apps_have_an_update(
 
     let mut notifications = api.notifications().events(None, None).await?;
 
-    app.start_jobs();
+    app.start_jobs().await;
 
     let runs = api.jobs().list().await?;
 

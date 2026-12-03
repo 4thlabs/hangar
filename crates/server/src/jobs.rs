@@ -46,9 +46,10 @@ impl HangarJobs {
     }
 
     /// Starts the crons of `jobs`, and an image check at once, without waiting for the first cron: the registries'
-    /// answers are kept in memory alone. The crons of the backups are those of the `hangar.yml` of `files`, as
-    /// [`follow_backups`](Self::follow_backups) reads it.
-    pub(crate) fn start(jobs: &Arc<Jobs>, files: StoreFiles) {
+    /// answers are kept in memory alone. The crons of the backups are those of each `hangar.yml` `config_changes`
+    /// gives, as [`follow_backups`](Self::follow_backups) reads them: it holds no `StoreFiles`, whose last one dropped
+    /// stops the watcher.
+    pub(crate) fn start(jobs: &Arc<Jobs>, config_changes: Changes<Arc<Config>>) {
         for (job, cron) in [
             (Job::ImageCheck, Self::IMAGE_CHECK),
             (Job::AutoUpdate, Self::AUTO_UPDATE),
@@ -61,13 +62,7 @@ impl HangarJobs {
 
         jobs.enqueue(Job::ImageCheck);
 
-        let jobs = Arc::clone(jobs);
-
-        tokio::spawn(async move {
-            let changes = files.config_changes().await;
-
-            Self::follow_backups(jobs, changes).await;
-        });
+        tokio::spawn(Self::follow_backups(Arc::clone(jobs), config_changes));
     }
 
     /// Gives `jobs` the crons of the backups of each whole `hangar.yml` that `changes` gives: at once, then at each
@@ -81,8 +76,9 @@ impl HangarJobs {
         while let Some(change) = changes.next().await {
             match change {
                 Ok(config) => Self::schedule_backups(&jobs, &config),
-                // Logged by the load: the last whole file stands.
-                Err(_) => tracing::debug!(
+                // The first failure of a row, its cause logged with its code: the last whole file stands.
+                Err(error) => tracing::warn!(
+                    code = StoreFiles::code(ErrorCode::ConfigUnreadable, &error).code(),
                     "hangar.yml not read whole: the crons of the backups stay as they were"
                 ),
             }

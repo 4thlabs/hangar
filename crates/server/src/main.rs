@@ -70,7 +70,7 @@ async fn serve(settings: &Settings, docker: Docker) -> ExitCode {
     let app = App::new(settings, docker).await;
 
     app.start().await;
-    app.start_jobs();
+    app.start_jobs().await;
 
     let served = hangar_server::server(settings)
         .serve(address, hangar_server::router(app.clone()))

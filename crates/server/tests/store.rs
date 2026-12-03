@@ -378,6 +378,28 @@ async fn installs_an_app_and_seeds_the_variables_it_references() {
 }
 
 #[tokio::test]
+async fn installs_and_uninstalls_an_app_while_hangar_yml_is_written() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(None).await;
+
+    // Read whole once, then not there, as in a pull: an install acts on the last whole read.
+    assert_eq!(server.get("/api/store/apps").await.0, StatusCode::OK);
+    fs::remove_file(fixture.data.join("app-store/config/hangar.yml")).expect("removed");
+
+    let (status, beta) = server.post("/api/store/apps/beta/install").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(beta["installed"], true);
+    assert!(fixture.installed("beta"));
+
+    let (status, beta) = server.post("/api/store/apps/beta/uninstall").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(beta["installed"], false);
+    assert!(!fixture.installed("beta"));
+}
+
+#[tokio::test]
 async fn an_app_the_store_does_not_carry_is_a_404() {
     let fixture = Fixture::new();
     let server = fixture.serve(None).await;

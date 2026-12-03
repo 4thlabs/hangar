@@ -124,8 +124,8 @@ impl App {
     /// Starts the jobs' crons, those of the backups read from `hangar.yml` and again each time it is saved or pulled,
     /// and an image check at once: apart from [`start`](Self::start), so that a test of the routes runs no job it does
     /// not ask for.
-    pub fn start_jobs(&self) {
-        HangarJobs::start(&self.jobs, self.store.files().clone());
+    pub async fn start_jobs(&self) {
+        HangarJobs::start(&self.jobs, self.store.files().config_changes().await);
     }
 
     /// Ends the state once the server has stopped serving: the jobs are stopped, those that run waited for, as a

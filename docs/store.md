@@ -345,7 +345,9 @@ it: a pull signs nobody out. The users are read apart from the rest of the file,
 the CLI, compose or the editor. While it is there, the last whole list of users stands, and the log says which field
 is at fault: a user removed in the same edit as the mistake keeps their access until the file is fixed. Only a server
 that has read no whole list since it started signs nobody in. A file deleted while Hangar runs leaves the last whole
-one in use until it is back, or Hangar restarts. `.env.global` is read the same way.
+one in use until it is back, or Hangar restarts. `.env.global` is read the same way, and so is an app's `compose.yml`:
+while one is not there or does not load, the store's pages keep the apps as last read whole, and an uninstall of that
+app goes by its link alone, as compose cannot read it.
 **Settings → Configuration** checks them too, and refuses to save a file with a user
 wrong, naming the field: saved from the page, the file would sign out everyone, the one who would
 fix it included.
