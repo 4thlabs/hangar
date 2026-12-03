@@ -442,8 +442,9 @@ impl fmt::Debug for FixedService {
     }
 }
 
-/// The service a widget reads, resolved: where the server calls it, and its key.
-#[derive(Clone, PartialEq, Eq)]
+/// The service a widget reads, resolved: where the server calls it, and its key. The key of its kept client: a changed
+/// address or key is another service, with a client of its own.
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Service {
     /// Where the server calls it: a store app's `url`, else its link, `link` or `https://<container>.<DOMAIN>`.
     pub(crate) api: String,

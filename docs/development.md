@@ -398,7 +398,10 @@ GitHub's at the server's own address with `GITHUB_TOKEN`, and Finnhub's with `FI
 service's widget, the clock's or Docker's stats', is a 404, `widgets.unknown_placement`. The address and the key are
 read by a card's load, never for a value kept fresh. Each service's contract is a quoll contract of its own in
 `crates/server/src/services/`, and its `impl Card` says how a load reads it; `Cards<C>`, the same for every service,
-does the rest. A load resolves the service, builds its client, and reads every part the card asks with that one client.
+does the rest. A load resolves the service, takes its client, and reads every part the card asks with that one client.
+`Cards<C>` keeps one client per service in quoll-cache, keyed by the resolved `Service`, its address and its key:
+fresh for ever, 16 at most, built by `C::client` in the cache's loader alone. Every load and image of the service calls
+with it, on its connections; a changed address or key is another `Service`, so another client, with nothing to drop.
 A call is given 10 seconds and tried again once.
 
 Each card is kept by quoll-cache, one cache per service's route, keyed by the widget's declaration and the card's read:
@@ -433,8 +436,9 @@ disk: the Configuration tab, which shows `hangar.yml` as it is written, and its 
 the apps asked against the links of `app-installed/`, what compose runs. The core reads the disk for the writes it
 makes.
 
-Behind a card there is nothing else kept: no call, no client. Two cards that name one service, one repository or one
-symbol each call it in their own load, and a card asking another limit is another card. A service that does not answer a part asked, or not as the server reads it, fails the card's load, which keeps
+Behind a card there is nothing else kept but its service's client: no call. Two cards that name one service, one
+repository or one symbol each call it in their own load, and a card asking another limit is another card. A service
+that does not answer a part asked, or not as the server reads it, fails the card's load, which keeps
 its last card whole: a module leaves out only the facts of the data it names. A 404 is an item the service has not
 (`Found::found`), and one item of a fan-out, a repository, an owner or a symbol, is left out on a 404, a 403 or a 451 too,
 an item the service withholds from the key (`Found::item`), unless the service withholds every item of the fan-out: that
@@ -562,7 +566,8 @@ A widget on known parts needs nothing more. A new service, or a new part of one,
    and `pub(super)`, with its groups, its schemes and the types its calls answer, which the trait's `Client` names.
    `Card` (`crates/server/src/services/card.rs`) is how the module reads its API, and nothing else: its `Read` and
    its `Data`, its `NAME`, the `Options` its declaration gives a load (`options`, `None` for another service's widget),
-   its `client`, its key sent by `client::key` or `client::bearer`, and its `load`, each part read with that one client.
+   its `client`, its key sent by `client::key` or `client::bearer`, which `Cards<C>` calls once per service, and its
+   `load`, each part read with that one client.
    A key that goes in `Authorization` in a form of its own, as Beszel's raw token and Jellyfin's `MediaBrowser
 Token="..."`, goes through `Service::authorization`: quoll's header schemes leave that header to its `Bearer` and
    `Basic`. An image it names is a variant of `Image`, relayed by `GET /services/images/{widget}/{id}`. The service is

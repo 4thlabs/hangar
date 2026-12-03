@@ -1,6 +1,7 @@
 //! Jellyfin's route, `jellyfin-latest`'s service, on a fake Jellyfin, and the relay of its posters.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Json;
@@ -40,7 +41,34 @@ async fn jellyfin(calls: Calls) -> String {
 
 /// A Jellyfin on port 0 that holds `movies` movies, which answers its key alone and counts its calls; its URL.
 async fn jellyfin_holding(calls: Calls, movies: u64) -> String {
-    let router = axum::Router::new()
+    quoll::test::spawn(router(calls, movies)).await
+}
+
+/// The Jellyfin of [`jellyfin`], which counts the connections it accepts in `connections`: each client opens its own,
+/// and keeps it for the calls that follow. Its URL.
+async fn jellyfin_connected(calls: Calls, connections: Arc<AtomicUsize>) -> String {
+    use axum::serve::ListenerExt as _;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let url = format!("http://{}", listener.local_addr().expect("an address"));
+    let listener = listener.tap_io(move |_| {
+        connections.fetch_add(1, Ordering::SeqCst);
+    });
+
+    tokio::spawn(async move {
+        axum::serve(listener, router(calls, 120))
+            .await
+            .expect("served");
+    });
+
+    url
+}
+
+/// The routes of a Jellyfin that holds `movies` movies.
+fn router(calls: Calls, movies: u64) -> axum::Router {
+    axum::Router::new()
         .route(
             "/Items/Counts",
             get(move |state, headers| counts(state, headers, movies)),
@@ -48,9 +76,7 @@ async fn jellyfin_holding(calls: Calls, movies: u64) -> String {
         .route("/Users", get(users))
         .route("/Items/Latest", get(latest))
         .route("/Items/{id}/Images/Primary", get(poster))
-        .with_state(calls);
-
-    quoll::test::spawn(router).await
+        .with_state(calls)
 }
 
 fn refused(headers: &HeaderMap) -> bool {
@@ -454,4 +480,90 @@ async fn answers_404_for_an_image_it_would_not_relay() {
             "{path}"
         );
     }
+}
+
+#[tokio::test]
+async fn reads_two_cards_and_an_image_of_one_jellyfin_with_one_client() -> quoll::Result<()> {
+    let connections = Arc::new(AtomicUsize::new(0));
+    let url = jellyfin_connected(Calls::default(), Arc::clone(&connections)).await;
+    let (_fixture, server) = serve(&url, "ana").await;
+    let key = server.key("jellyfin-latest").await;
+    let api = server.api();
+
+    api.services()
+        .jellyfin(
+            &key,
+            JellyfinRead {
+                counts: true,
+                latest: None,
+            },
+        )
+        .await?;
+    api.services()
+        .jellyfin(
+            &key,
+            JellyfinRead {
+                counts: false,
+                latest: limit(10),
+            },
+        )
+        .await?;
+
+    assert_eq!(
+        server
+            .get(&format!("/api/services/images/{key}/poster.m1"))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        connections.load(Ordering::SeqCst),
+        1,
+        "one client for the two loads and the image, on its one connection"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn builds_another_client_once_the_key_of_env_global_changes() -> quoll::Result<()> {
+    let connections = Arc::new(AtomicUsize::new(0));
+    let url = jellyfin_connected(Calls::default(), Arc::clone(&connections)).await;
+    let (_fixture, server) = serve(&url, "ana").await;
+    let key = server.key("jellyfin-latest").await;
+    let counted = JellyfinRead {
+        counts: true,
+        latest: None,
+    };
+
+    server.api().services().jellyfin(&key, counted).await?;
+    server.save_env("JELLYFIN_API_KEY", "rotated-key").await;
+
+    // Two cards of other reads, loaded with the one client of the rotated key, which Jellyfin refuses.
+    for limit in [limit(10), limit(20)] {
+        let refused = server
+            .api()
+            .services()
+            .jellyfin(
+                &key,
+                JellyfinRead {
+                    counts: false,
+                    latest: limit,
+                },
+            )
+            .await;
+
+        assert_eq!(
+            refused
+                .expect_err("Jellyfin refuses the rotated key")
+                .status(),
+            Some(StatusCode::BAD_GATEWAY)
+        );
+    }
+
+    assert_eq!(
+        connections.load(Ordering::SeqCst),
+        2,
+        "the rotated key is another service: a client of its own, on a connection of its own"
+    );
+    Ok(())
 }

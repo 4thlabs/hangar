@@ -19,6 +19,9 @@ pub(crate) enum LoadError {
     /// The service answered, but not with what the widget shows, or the widget cannot ask it.
     #[error("{0}")]
     Refused(String),
+    /// The service's client could not be built, or its key cannot be sent.
+    #[error("could not build the client of the service")]
+    Client(#[source] quoll_cache::Error),
     /// What the store says of the widget's app could not be read.
     #[error("could not read the {what} of the store")]
     Store {

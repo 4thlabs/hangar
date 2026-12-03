@@ -142,10 +142,13 @@ impl Jellyfin {
     /// What "latest" mixes, as Glance's widget does.
     const TYPES: &str = "Movie,Episode,MusicAlbum";
 
-    /// The poster of the item `id`, `None` when Jellyfin has none, from a client built for it: an image is not kept,
-    /// the browser keeps it a day.
-    pub(super) async fn poster(service: &Service, id: &str) -> Result<Option<Bytes>, LoadError> {
-        Self::client(service)?
+    /// The poster of the item `id`, `None` when Jellyfin has none, with `client`, the one its cards keep: an image is
+    /// not kept, the browser keeps it a day.
+    pub(super) async fn poster(
+        client: &JellyfinApiClient,
+        id: &str,
+    ) -> Result<Option<Bytes>, LoadError> {
+        client
             .items()
             .poster(id)
             .await

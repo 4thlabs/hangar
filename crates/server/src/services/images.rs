@@ -8,10 +8,11 @@ use hangar_api::ErrorCode;
 use quoll::Bytes;
 use strum::{EnumIter, IntoEnumIterator};
 
+use super::error::LoadError;
 use super::frigate::Frigate;
 use super::jellyfin::Jellyfin;
 use super::tcg_collector::TcgCollector;
-use super::{Declared, ServicesState};
+use super::{Declared, Service, ServicesState};
 
 /// An image a service holds, as the server names it in a part: `<kind>.<the service's id>`. `parse` walks every variant,
 /// as `EnumIter` gives them, each with an empty id.
@@ -139,8 +140,9 @@ impl ServicesState {
         let reads = &self.reads;
         let placement = reads.placement(key).await?;
         let found = Declared::of(&placement.widget.kind);
-        // Exhaustive on the image: one of another service than the widget's is not the widget's to relay. The service is
-        // resolved as the image is fetched: an image is not kept, the browser keeps it a day.
+        // Exhaustive on the image: one of another service than the widget's is not the widget's to relay. The service
+        // is resolved as the image is fetched, with the client its cards keep: an image is not kept, the browser keeps
+        // it a day.
         let is_the_widget_s = match &image {
             Image::JellyfinPoster(_) => matches!(found, Declared::Jellyfin { .. }),
             Image::FrigateThumbnail(_) => matches!(found, Declared::Frigate(_)),
@@ -152,16 +154,27 @@ impl ServicesState {
         }
 
         let fetched = match reads.service(&found).await {
-            Ok(service) => match &image {
-                Image::JellyfinPoster(item) => Jellyfin::poster(&service, item).await,
-                Image::FrigateThumbnail(event) => Frigate::thumbnail(&service, event).await,
-                Image::TcgCard(card) => TcgCollector::image(&service, card).await,
-            },
+            Ok(service) => self.fetch(&image, service).await,
             Err(error) => Err(error),
         };
         let fetched = fetched.map_err(|error| Self::unavailable(&placement, &error))?;
 
         Image::raster(fetched.ok_or_else(unknown)?).ok_or_else(|| unknown().into())
+    }
+
+    /// `image`, fetched from `service` with the client its cards keep.
+    async fn fetch(&self, image: &Image, service: Service) -> Result<Option<Bytes>, LoadError> {
+        match image {
+            Image::JellyfinPoster(item) => {
+                Jellyfin::poster(&self.jellyfin.client(service).await?, item).await
+            }
+            Image::FrigateThumbnail(event) => {
+                Frigate::thumbnail(&self.frigate.client(service).await?, event).await
+            }
+            Image::TcgCard(card) => {
+                TcgCollector::image(&self.tcg_collector.client(service).await?, card).await
+            }
+        }
     }
 }
 

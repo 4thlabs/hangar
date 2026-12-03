@@ -152,10 +152,13 @@ impl Card for Frigate {
 }
 
 impl Frigate {
-    /// The thumbnail of the event `id`, `None` when Frigate has no such event, from a client built for it: an image is
-    /// not kept, the browser keeps it a day.
-    pub(super) async fn thumbnail(service: &Service, id: &str) -> Result<Option<Bytes>, LoadError> {
-        Self::client(service)?
+    /// The thumbnail of the event `id`, `None` when Frigate has no such event, with `client`, the one its cards keep:
+    /// an image is not kept, the browser keeps it a day.
+    pub(super) async fn thumbnail(
+        client: &FrigateApiClient,
+        id: &str,
+    ) -> Result<Option<Bytes>, LoadError> {
+        client
             .nvr()
             .thumbnail(id)
             .await
