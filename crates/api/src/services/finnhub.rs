@@ -1,5 +1,5 @@
-//! Finnhub's parts, each for every symbol of the widget, in the order `hangar.yml` lists them: a symbol a part cannot
-//! give is left out of it.
+//! Finnhub's parts, each for every symbol of the widget, in the order `hangar.yml` lists them: a symbol Finnhub cannot
+//! quote is left out of the quotes.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,9 +21,9 @@ pub struct FinnhubRead {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FinnhubData {
-    /// The quotes, when the read asked: a symbol Finnhub cannot quote is left out.
+    /// The quotes, when the read asked: a symbol Finnhub does not know, or its plan does not quote, is left out.
     pub quotes: Option<Vec<FinnhubQuote>>,
-    /// The profiles, when the read asked: a symbol Finnhub has no profile of is left out.
+    /// The profiles, when the read asked: one per symbol, its fields `null` when Finnhub has none.
     pub profiles: Option<Vec<FinnhubProfile>>,
     /// The closes, when the read asked: none for a symbol Finnhub's plan gives none of.
     pub closes: Option<Vec<FinnhubCloses>>,

@@ -7,15 +7,13 @@ use std::sync::Arc;
 
 use futures::future::{self, OptionFuture};
 use hangar_api::{GithubData, GithubRead, GithubRelease};
-use http::StatusCode;
 use quoll::client;
 use serde::Deserialize;
 
 use super::cache::Part;
 use super::clients::Clients;
-use super::error::LoadError;
+use super::error::{Found, LoadError};
 use super::{Locator, Service};
-use crate::failure::Failure;
 
 /// The version of GitHub's REST API the contract follows.
 const VERSION: &str = "2022-11-28";
@@ -82,7 +80,9 @@ impl Github {
         let releases =
             OptionFuture::from(releases.then(|| self.releases(locator, repositories))).await;
 
-        Ok(GithubData { releases })
+        Ok(GithubData {
+            releases: releases.transpose()?,
+        })
     }
 
     /// The client of GitHub at the address of `service`, with its token when there is one.
@@ -90,32 +90,22 @@ impl Github {
         service.client::<GithubApi>("GitHub", service.key().map(client::bearer))
     }
 
-    /// The latest release of each of `repositories`, in their order. A repository with none, renamed, or private is
-    /// left out, as one whose call failed, logged, so that one bad entry does not take the card down.
-    async fn releases(&self, locator: &Locator, repositories: &[String]) -> Vec<GithubRelease> {
-        let releases = future::join_all(
+    /// The latest release of each of `repositories`, in their order. A repository GitHub shows no release of, or a
+    /// name that is not one, is left out: a fact of the data. Any other failure fails the card, which keeps its last
+    /// value, so that an outage or a rate limit never replaces it with one that lacks repositories.
+    async fn releases(
+        &self,
+        locator: &Locator,
+        repositories: &[String],
+    ) -> Result<Vec<GithubRelease>, Arc<LoadError>> {
+        let releases = future::try_join_all(
             repositories
                 .iter()
                 .map(|repository| self.latest(locator, repository)),
         )
-        .await;
+        .await?;
 
-        repositories
-            .iter()
-            .zip(releases)
-            .filter_map(|(repository, release)| match release {
-                Ok(release) => release,
-                Err(error) => {
-                    tracing::warn!(
-                        repository,
-                        error = %Failure::chain(&*error),
-                        "leaving a repository out of GitHub's releases"
-                    );
-
-                    None
-                }
-            })
-            .collect()
+        Ok(releases.into_iter().flatten().collect())
     }
 
     /// The latest release of `repository`, `owner/repo`; `None` when GitHub shows none, as for a repository with no
@@ -133,24 +123,29 @@ impl Github {
                 &self.clients,
                 owned.clone(),
                 move |client| async move {
-                    let (owner, repo) = owned.split_once('/').ok_or_else(|| {
-                        LoadError::refused(format!("{owned} is not a repository, owner/repo"))
-                    })?;
-                    let release = match client.releases().latest(owner, repo).await {
-                        Ok(release) => release,
-                        Err(error) if error.status() == Some(StatusCode::NOT_FOUND) => {
-                            tracing::warn!(
-                                repository = owned,
-                                "GitHub shows no release of a repository"
-                            );
+                    let Some((owner, repo)) = owned.split_once('/') else {
+                        tracing::warn!(
+                            repository = owned,
+                            "leaving a name that is not a repository, owner/repo, out of GitHub's releases"
+                        );
 
-                            return Ok(None);
-                        }
-                        Err(error) => {
-                            return Err(LoadError::call(format!(
-                                "read the latest release of {owned} on GitHub"
-                            ))(error));
-                        }
+                        return Ok(None);
+                    };
+                    let release = client
+                        .releases()
+                        .latest(owner, repo)
+                        .await
+                        .found()
+                        .map_err(LoadError::call(format!(
+                            "read the latest release of {owned} on GitHub"
+                        )))?;
+                    let Some(release) = release else {
+                        tracing::warn!(
+                            repository = owned,
+                            "GitHub shows no release of a repository"
+                        );
+
+                        return Ok(None);
                     };
 
                     Ok(Some(GithubRelease {

@@ -40,12 +40,18 @@ reads the `frigate` app. From that app Hangar takes the `container_name` of its 
   is optional: without one, the request is sent unauthenticated.
 
 Hangar keeps each card it reads until it restarts. Within the widget's `ttl`, a card is served as
-it is. Past it, the card is still served at once, and Hangar reads the service again behind it: the
-next read shows the new card. When a service cannot be reached, its card keeps its last good
-answer for as long as Hangar runs. After a failed read, Hangar asks the service again no sooner
-than 2 seconds later, then waits twice as long after each failure, up to the `ttl`. Nothing calls a
-service while no page reads its card. Only a card not read since Hangar started waits for its
-service, and shows the error when the service does not answer.
+it is. Past it, the card is still served at once, however old, and Hangar reads the service again
+behind it: the next read shows the new card. Nothing yet tells an open page that a card was read
+again: until then, the page shows the new card at its next focus or mount.
+
+When a service cannot be reached, or fails one of the calls a card needs, the card keeps its last
+good answer whole for as long as Hangar runs. A card never shows part of an answer in place of a
+good one: only what the service says it has not, as a repository with no release, is left out.
+After a failed read, Hangar asks the service again no sooner than 2 seconds later, then waits twice
+as long after each failure, up to the `ttl`. Nothing calls a service while no page reads its card.
+A card Hangar does not hold waits for its service, and shows the error when the service does not
+answer: one not read since Hangar started, one whose first read failed, one whose declaration
+changed in `hangar.yml`, and one of the least read past the 1,000 cards a service keeps.
 
 ## Available widgets
 
@@ -89,16 +95,17 @@ Key: a Beszel API token in `BESZEL_API_KEY`, sent as `Authorization`.
 How many repositories [Forgejo](https://forgejo.org) holds, every Actions run that is running or
 queued, and the three repositories updated last (archived ones left out). Forgejo has no
 instance-wide list of runs, so Hangar asks each repository that has Actions enabled (archived and
-empty ones excluded): one call per repository per refresh. A repository whose runs cannot be
-listed is skipped and logged.
+empty ones excluded): one call per repository per refresh. A repository whose runs Forgejo does
+not have is skipped and logged; one whose runs fail fails the card, which keeps its last answer,
+and the logs name the repository.
 
 ```yaml
 - { type: forgejo-ci, column: 2, url: http://forgejo:3000, owners: [thomas, 4thlabs] }
 ```
 
 `owners` limits the card to the repositories of these users and organizations. Without it, the
-card covers every repository the key can see, other people's public ones included. An owner the
-key cannot see is skipped and logged.
+card covers every repository the key can see, other people's public ones included. An owner
+Forgejo does not show the key is skipped and logged; one whose repositories fail fails the card.
 
 Key: a Forgejo access token in `FORGEJO_API_KEY`, sent as `Authorization: token …`, with the
 `read:repository` scope. Without one, only public repositories are counted and listed.
@@ -171,10 +178,12 @@ The latest release of each repository, newest first.
   repositories: [4thlabs/hangar, immich-app/immich]
 ```
 
-`repositories` is **required**, at least one, each written `owner/repo`. GitHub limits calls, 60
+`repositories` is **required**, at least one, each written `owner/repo`. A repository with no
+release, renamed or private is left out of the card and named in the logs. GitHub limits calls, 60
 an hour without a token: each repository is asked once per `ttl`, and a longer `ttl` keeps the card
-under it. Set `GITHUB_TOKEN` in Hangar's own environment to lift the limit, or `GITHUB_TOKEN_FILE` for a token in
-a [Docker secret](getting-started.md#secrets-in-files).
+under it. Past the limit the card keeps its last answer. Set `GITHUB_TOKEN` in Hangar's own
+environment to lift the limit, or `GITHUB_TOKEN_FILE` for a token in a
+[Docker secret](getting-started.md#secrets-in-files).
 
 ### `stock-prices`
 
@@ -192,8 +201,9 @@ that mixes `AAPL` and `AIR.PA` shows dollars next to euros.
 
 `tickers` is **required**: one to ten distinct symbols, written as Finnhub writes them, in capitals.
 A listing outside the US carries its exchange suffix (`AIR.PA` for Paris, `SHOP.TO` for Toronto).
-A symbol Finnhub does not know is left out of the card and named in the logs; the other stocks
-still show.
+A symbol Finnhub does not know, or that the plan does not quote, is left out of the card and named
+in the logs; the other stocks still show. Any other failure of Finnhub's fails the card, which
+keeps its last answer.
 
 The widget reads the public Finnhub API, not a store app: no `url` or `link`. Set
 `FINNHUB_API_KEY` in Hangar's own environment, a key from a free Finnhub account, or `FINNHUB_API_KEY_FILE` for a
@@ -209,8 +219,9 @@ Hangar's server knows the services, and the page the cards. Each service has one
 parts it shows, as `?counts=true&latest=100` for Jellyfin's counts and its hundred latest items:
 the answer holds those parts, the others empty. A part is one call of the service, kept by that
 call for the widget's `ttl`: two cards asking the same call share it, and a card asking another
-limit makes another call. A card may ask only booleans and limits; what names data, a user, the
-symbols, the repositories or the cards, comes from `hangar.yml`. Images are relayed by
+limit makes another call. A part that fails fails the card's read, which keeps its last answer;
+only what the service says it has not is left out. A card may ask only booleans and limits; what
+names data, a user, the symbols, the repositories or the cards, comes from `hangar.yml`. Images are relayed by
 `/api/services/images/<key>/<id>`, for the ids the server wrote, and only from the card's own
 service.
 

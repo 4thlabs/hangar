@@ -15,7 +15,8 @@ mod tcg_collector;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use axum::http::HeaderMap;
 use cookie::Cookie;
@@ -213,6 +214,34 @@ impl Calls {
 
     fn get(&self) -> usize {
         self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// Whether a fake service is down, answering 500 to every call, as a test sets it.
+#[derive(Debug, Clone, Default)]
+struct Down(Arc<AtomicBool>);
+
+impl Down {
+    fn set(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    fn is(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// Moves the clock `by`, paused from now on: tokio's, which a card's `ttl` is counted on, and which the server runs on,
+/// in the test's runtime.
+async fn advance(by: Duration) {
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+}
+
+/// Lets what the server runs behind its readers end, as a card's reload: its calls to a fake service and back.
+async fn settle() {
+    for _ in 0..200 {
+        tokio::task::yield_now().await;
     }
 }
 

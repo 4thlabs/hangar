@@ -51,3 +51,24 @@ impl LoadError {
         Self::Refused(reason.into())
     }
 }
+
+/// What a call that may name an item its service does not have gives: `None` for a 404, a fact of the data that a card
+/// leaves out, as a repository with no release. Any other error stays one, and fails the card's load.
+pub(crate) trait Found<T, E> {
+    /// The value, `None` for a 404.
+    ///
+    /// # Errors
+    ///
+    /// The call's error, when it is not a 404.
+    fn found(self) -> Result<Option<T>, quoll::Error<E>>;
+}
+
+impl<T, E> Found<T, E> for Result<T, quoll::Error<E>> {
+    fn found(self) -> Result<Option<T>, quoll::Error<E>> {
+        match self {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.status() == Some(http::StatusCode::NOT_FOUND) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}

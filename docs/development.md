@@ -398,15 +398,24 @@ read only when a call is made, once a read, never for a value kept fresh. Each s
 its own in `crates/server/src/services/`, its client built once per service, as its declarations write where it is,
 and again once its address or its key changes. A call is given 10 seconds and tried again once.
 
-Each part is one call of its service, kept by the call: the service, as its declaration writes where it is, and the
-call's parameters, a limit and a user included. Two cards that make the same call share it, two placements of the same
-options too; a different limit is another call. A call is fresh for the widget's `ttl`, 30 minutes unless `hangar.yml`
-says, then served while it is made again behind its reader for 15 minutes more, which is also how long a service that
-stopped answering keeps its last answer. A failed first call is not kept. An entry is forgotten once no reader would be
-served it any more, as a later read of the same part finds it. Nothing is called without a reader. The readers of a call
-share one load, which runs on its own, so a page that leaves does not cancel it. GitHub's releases and Finnhub's calls
-are kept per repository and per symbol, shared by every placement. A service that does not answer a part asked, or not
-as the server reads it, is a 502, `widgets.unavailable`, the cause in the server's log. Docker's stats read
+Each card is kept by quoll-cache, one cache per service's route, keyed by the widget's declaration and the card's read:
+two placements of the same options share it, and a declaration changed in `hangar.yml` is another key, read anew. A card
+is fresh for the widget's `ttl`, 30 minutes unless `hangar.yml` says, then served at once while it is read again behind
+its reader, for ever, until the server restarts: a service that stopped answering keeps its last answer. After a failed
+reload, a read starts no other one for 2 seconds, then twice as long at each failure, up to the `ttl`. A failed first
+load is not kept. A route keeps 1,000 cards at most, and the least recently read go first. Nothing is called without a
+reader: a card is not warm, nor loaded at the start. The readers of a card share one load, which runs on its own, so a
+page that leaves does not cancel it. A read of a card reads `hangar.yml` once, before its cache, and its load not again.
+
+Behind a card, each part is one call of its service, kept by the call: the service, as its declaration writes where it
+is, and the call's parameters, a limit and a user included. A call is kept for the widget's `ttl` and not past it, so
+that a card read again past its `ttl` calls its service. Two cards that make the same call within it share it; a
+different limit is another call. GitHub's releases and Finnhub's calls are kept per repository and per symbol, shared by
+every placement. An entry is forgotten once no reader would be served it any more, as a later read of the same part
+finds it. A service that does not answer a part asked, or not as the server reads it, fails the card's load, which keeps
+its last card whole: a module leaves out only the facts of the data it names, a 404 for an item the service has not
+(`Found::found`), a symbol Finnhub does not know or its plan does not quote, closes its plan refuses. A failed load is
+logged with the widget's type, and answered 502, `widgets.unavailable`, when no card is kept. Docker's stats read
 `GET /api/docker/overview`, and the apps due an update from `GET /api/docker/apps`, as the image check marks them, both
 read again as the daemon's changes come.
 

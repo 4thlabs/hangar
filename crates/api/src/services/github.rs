@@ -16,7 +16,7 @@ pub struct GithubRead {
 #[serde(rename_all = "camelCase")]
 pub struct GithubData {
     /// The releases, in the order `hangar.yml` lists the repositories: a repository with none, renamed, or private is
-    /// left out. When the read asked.
+    /// left out, as GitHub answers it has none. When the read asked.
     pub releases: Option<Vec<GithubRelease>>,
 }
 

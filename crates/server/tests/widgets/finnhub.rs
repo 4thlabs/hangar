@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use axum::Json;
-use axum::extract::Query;
+use axum::extract::{Query, Request};
 use axum::http::HeaderMap;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -14,29 +14,44 @@ use hangar_server::Settings;
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::{Calls, Fixture, Server};
+use std::time::Duration;
+
+use super::{Calls, Down, Fixture, Server, advance, settle};
 
 /// A Finnhub on port 0 that answers its key alone. It quotes `AAPL`, with its profile and its closes, and `AIR.PA`,
-/// with no profile and its closes refused, as on the free plan; it knows no `NOPE`. Its URL.
+/// with no profile and its closes refused, as on the free plan; it knows no `NOPE`, and its plan quotes no `SAN.MC`, a
+/// 403. It quotes `BRKN`, whose profile fails, and `CNDL`, whose closes fail, a 500. Its URL.
 async fn finnhub() -> String {
     counting(Calls::default()).await
 }
 
 /// The Finnhub of [`finnhub`], which counts every call it answers; its URL.
 async fn counting(calls: Calls) -> String {
+    counting_down(calls, Down::default()).await
+}
+
+/// The Finnhub of [`counting`], which answers 500 to every call but the quotes once `down` is set, so that a card
+/// whose quotes still come fails on its other parts alone; its URL.
+async fn counting_down(calls: Calls, down: Down) -> String {
     let router = axum::Router::new()
         .route("/api/v1/quote", get(quote))
         .route("/api/v1/stock/profile2", get(profile))
         .route("/api/v1/stock/candle", get(candles))
-        .layer(axum::middleware::from_fn(move |request, next: Next| {
-            let calls = calls.clone();
+        .layer(axum::middleware::from_fn(
+            move |request: Request, next: Next| {
+                let (calls, down) = (calls.clone(), down.clone());
 
-            async move {
-                calls.count();
+                async move {
+                    calls.count();
 
-                next.run(request).await
-            }
-        }));
+                    if down.is() && request.uri().path() != "/api/v1/quote" {
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+
+                    next.run(request).await
+                }
+            },
+        ));
 
     quoll::test::spawn(router).await
 }
@@ -56,7 +71,16 @@ async fn quote(headers: HeaderMap, Query(query): Query<HashMap<String, String>>)
         "AAPL" => {
             json!({ "c": 190.5, "d": 2.0, "dp": 1.06, "h": 191.0, "l": 187.0, "o": 188.0, "pc": 188.5 })
         }
-        "AIR.PA" => json!({ "c": 140.0, "dp": -0.5, "h": 141.0, "l": 139.0, "o": 140.5 }),
+        "AIR.PA" | "BRKN" | "CNDL" => {
+            json!({ "c": 140.0, "dp": -0.5, "h": 141.0, "l": 139.0, "o": 140.5 })
+        }
+        "SAN.MC" => {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "error": "You don't have access to this resource." })),
+            )
+                .into_response();
+        }
         _ => json!({ "c": 0, "d": null, "dp": null, "h": 0, "l": 0, "o": 0, "pc": 0 }),
     };
 
@@ -70,6 +94,7 @@ async fn profile(headers: HeaderMap, Query(query): Query<HashMap<String, String>
 
     let profile: Value = match query["symbol"].as_str() {
         "AAPL" => json!({ "name": "Apple Inc", "currency": "USD", "ticker": "AAPL" }),
+        "BRKN" => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         // Finnhub writes an unknown currency as empty, which no number format takes.
         _ => json!({ "name": "", "currency": "" }),
     };
@@ -94,6 +119,7 @@ async fn candles(headers: HeaderMap, Query(query): Query<HashMap<String, String>
         "AAPL" => {
             Json(json!({ "s": "ok", "c": [180.0, 185.0, 190.5], "t": [1, 2, 3] })).into_response()
         }
+        "CNDL" => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         _ => (
             StatusCode::FORBIDDEN,
             Json(json!({ "error": "You don't have access to this resource." })),
@@ -236,6 +262,88 @@ async fn shares_a_symbol_s_calls_between_the_placements_that_read_it() -> quoll:
         calls.get(),
         6,
         "a quote, a profile and closes per symbol: the second placement reads AAPL's the first kept"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn leaves_out_a_symbol_its_plan_does_not_quote() -> quoll::Result<()> {
+    let url = finnhub().await;
+    let fixture = Fixture::new("  - { type: stock-prices, column: 3, tickers: [SAN.MC, AAPL] }\n");
+    let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
+    let key = server.key("stock-prices").await;
+    let read = FinnhubRead {
+        quotes: true,
+        profiles: false,
+        closes: false,
+    };
+    let quoted: Vec<_> = server
+        .api()
+        .services()
+        .finnhub(&key, read)
+        .await?
+        .quotes
+        .expect("asked")
+        .into_iter()
+        .map(|quote| quote.symbol)
+        .collect();
+
+    assert_eq!(quoted, ["AAPL"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn fails_a_card_whose_profile_or_closes_fail_rather_than_leave_them_out() {
+    let url = finnhub().await;
+
+    for (ticker, part) in [("BRKN", "profiles"), ("CNDL", "closes")] {
+        let fixture = Fixture::new(&format!(
+            "  - {{ type: stock-prices, column: 3, tickers: [AAPL, {ticker}] }}\n"
+        ));
+        let server = serve(&fixture, url.clone(), &[("FINNHUB_API_KEY", "finnhub-key")]).await;
+        let key = server.key("stock-prices").await;
+
+        assert_eq!(
+            server
+                .problem(&format!("/api/services/finnhub/{key}?{part}=true"))
+                .await,
+            (
+                StatusCode::BAD_GATEWAY,
+                Some("widgets.unavailable".to_owned())
+            ),
+            "{part}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
+    let down = Down::default();
+    let url = counting_down(Calls::default(), down.clone()).await;
+    let fixture =
+        Fixture::new("  - { type: stock-prices, column: 3, ttl: 60, tickers: [AIR.PA, AAPL] }\n");
+    let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
+    let key = server.key("stock-prices").await;
+    let read = FinnhubRead {
+        quotes: true,
+        profiles: true,
+        closes: true,
+    };
+    let card = server.api().services().finnhub(&key, read).await?;
+
+    down.set();
+    advance(Duration::from_secs(61)).await;
+
+    assert_eq!(
+        server.api().services().finnhub(&key, read).await?,
+        card,
+        "past its ttl, at once"
+    );
+    settle().await;
+    assert_eq!(
+        server.api().services().finnhub(&key, read).await?,
+        card,
+        "kept whole through the failed reload"
     );
     Ok(())
 }

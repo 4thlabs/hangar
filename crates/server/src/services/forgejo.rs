@@ -1,11 +1,11 @@
 //! Forgejo: the repositories, and the runs of Forgejo Actions that have not finished. Forgejo has no list of the runs
-//! of the whole instance, so each repository that runs Actions is asked for its own.
+//! of the whole instance, so each repository that runs Actions is asked for its own. An owner, or a repository's runs,
+//! that Forgejo does not have, a 404, is left out of the card; any other failure fails it, and it keeps its last value.
 
-use std::error::Error as StdError;
 use std::sync::Arc;
 
 use futures::future::{BoxFuture, OptionFuture};
-use futures::{FutureExt, StreamExt, stream};
+use futures::{FutureExt, StreamExt, TryStreamExt, stream};
 use hangar_api::{ForgejoData, ForgejoRead, ForgejoRepository, ForgejoRun};
 use jiff::Timestamp;
 use quoll::client;
@@ -13,9 +13,8 @@ use serde::Deserialize;
 
 use super::cache::Part;
 use super::clients::Clients;
-use super::error::LoadError;
+use super::error::{Found, LoadError};
 use super::{Locator, Service};
-use crate::failure::Failure;
 
 quoll::api! {
     /// Forgejo's API, under `/api/v1`. Its key, an access token, goes in `Authorization: Bearer ...`, which Forgejo
@@ -173,15 +172,10 @@ impl Forgejo {
                         Some(owners) => {
                             let fetches = owners
                                 .iter()
-                                .map(|owner| {
-                                    fetch(
-                                        format!("the repositories of {owner}"),
-                                        forgejo.owned(owner),
-                                    )
-                                })
+                                .map(|owner| forgejo.owned(owner).boxed())
                                 .collect();
 
-                            settle(fetches).await
+                            gather(fetches).await
                         }
                     }
                 },
@@ -212,15 +206,10 @@ impl Forgejo {
                 let forgejo = Calls { client: &client };
                 let fetches = listed
                     .iter()
-                    .map(|repository| {
-                        fetch(
-                            format!("the runs of {}", repository.full_name),
-                            forgejo.active_runs(repository),
-                        )
-                    })
+                    .map(|repository| forgejo.active_runs(repository).boxed())
                     .collect();
 
-                settle(fetches).await
+                gather(fetches).await
             })
             .await
     }
@@ -238,52 +227,18 @@ fn rfc3339(text: &str) -> String {
         .map_or_else(|_| text.to_owned(), |time| format!("{time:.3}"))
 }
 
-/// One call of a fan-out, which gives its name beside what it loaded, for the log.
-type Fetch<'a, T> = BoxFuture<'a, (String, Result<Vec<T>, LoadError>)>;
+/// One call of a fan-out.
+type Fetch<'a, T> = BoxFuture<'a, Result<Vec<T>, LoadError>>;
 
-/// The call `name` of a fan-out, which `loading` makes.
-fn fetch<'a, T>(
-    name: String,
-    loading: impl Future<Output = Result<Vec<T>, LoadError>> + Send + 'a,
-) -> Fetch<'a, T> {
-    async move { (name, loading.await) }.boxed()
-}
-
-/// What each of `fetches` gives, merged, at most [`CONCURRENT_CALLS`] at once. A call that fails is logged, by its
-/// name, and left out, so that one private account or one broken repository does not take the part down; when every
-/// one fails, the part does.
-async fn settle<T>(fetches: Vec<Fetch<'_, T>>) -> Result<Vec<T>, LoadError> {
-    let count = fetches.len();
-    let settled: Vec<_> = stream::iter(fetches)
+/// What each of `fetches` gives, merged, at most [`CONCURRENT_CALLS`] at once. The first that fails fails the part, and
+/// the card keeps its last value: a call that fails is no fact of the data, which each call leaves out itself.
+async fn gather<T>(fetches: Vec<Fetch<'_, T>>) -> Result<Vec<T>, LoadError> {
+    let gathered: Vec<Vec<T>> = stream::iter(fetches)
         .buffer_unordered(CONCURRENT_CALLS)
-        .collect()
-        .await;
-    let mut values = Vec::new();
-    let mut failures = 0;
-    let mut last_failure = None;
+        .try_collect()
+        .await?;
 
-    for (call, loaded) in settled {
-        match loaded {
-            Ok(loaded) => values.extend(loaded),
-            Err(error) => {
-                tracing::warn!(
-                    call,
-                    error = %Failure::chain(&error),
-                    "leaving a call of a Forgejo part out"
-                );
-                failures += 1;
-                last_failure = Some(error);
-            }
-        }
-    }
-
-    match last_failure {
-        Some(error) if failures == count => Err(LoadError::Call {
-            action: "make any call of a Forgejo part".to_owned(),
-            source: Box::new(error) as Box<dyn StdError + Send + Sync>,
-        }),
-        _ => Ok(values),
-    }
+    Ok(gathered.into_iter().flatten().collect())
 }
 
 /// The calls of a part.
@@ -317,7 +272,8 @@ impl Calls<'_> {
         Ok(repositories)
     }
 
-    /// Every repository of the user or organization `owner` that the key sees.
+    /// Every repository of the user or organization `owner` that the key sees; none for an owner Forgejo does not
+    /// have, a 404, which is logged.
     async fn owned(&self, owner: &str) -> Result<Vec<Repository>, LoadError> {
         let mut repositories = Vec::new();
 
@@ -327,9 +283,18 @@ impl Calls<'_> {
                 .repos()
                 .owned(owner, PAGE_SIZE, page)
                 .await
+                .found()
                 .map_err(LoadError::call(format!(
                     "list the repositories of {owner} on Forgejo"
                 )))?;
+            let Some(found) = found else {
+                tracing::warn!(
+                    owner,
+                    "leaving an owner Forgejo does not have out of the card"
+                );
+
+                break;
+            };
             let is_last = found.len() < PAGE_SIZE as usize;
 
             repositories.extend(found);
@@ -342,7 +307,7 @@ impl Calls<'_> {
         Ok(repositories)
     }
 
-    /// The runs of `repository` that have not finished.
+    /// The runs of `repository` that have not finished; none when Forgejo has no runs of it, a 404, which is logged.
     async fn active_runs(&self, repository: &Repository) -> Result<Vec<ForgejoRun>, LoadError> {
         let Some((owner, name)) = repository.full_name.split_once('/') else {
             return Err(LoadError::refused(format!(
@@ -355,10 +320,19 @@ impl Calls<'_> {
             .repos()
             .runs(owner, name, ACTIVE_STATUSES.to_vec(), PAGE_SIZE, 1)
             .await
+            .found()
             .map_err(LoadError::call(format!(
                 "list the runs of {} on Forgejo",
                 repository.full_name
             )))?;
+        let Some(runs) = runs else {
+            tracing::warn!(
+                repository = repository.full_name,
+                "leaving the runs Forgejo does not have of a repository out of the card"
+            );
+
+            return Ok(Vec::new());
+        };
 
         Ok(runs
             .workflow_runs

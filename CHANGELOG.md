@@ -66,7 +66,11 @@ All notable changes to Hangar are written in this file. The format follows
   45 minutes after its last good answer. Within the widget's `ttl` it is served as it is; past it, a read gets it at
   once and reads the service again behind it, and a failed read is tried again no sooner than 2 seconds later, then
   after twice as long at each failure, up to the `ttl`. Nothing calls a service while no page reads its card. A server
-  keeps 1,000 cards at most per service (#277).
+  keeps 1,000 cards at most per service. A call of a card that fails fails the card, which keeps its last answer whole,
+  rather than leave out what it did not get: a GitHub outage no longer empties the releases card, nor a Forgejo or
+  Finnhub one leaves repositories, runs or profiles out of theirs. Only what a service says it has not is left out: a
+  repository with no release, an owner or runs Forgejo does not have, a symbol Finnhub does not know or its plan does
+  not quote, the closes its plan refuses (#277).
 
 ### Removed
 
