@@ -33,11 +33,9 @@ impl ServicesServer for App {
         widget: String,
         read: BeszelRead,
     ) -> Result<Response<BeszelData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::Beszel(_));
-        let card = services.card(&widget, is, &services.beszel, read).await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.beszel.get(&widget, read).await?,
+        ))
     }
 
     async fn finnhub(
