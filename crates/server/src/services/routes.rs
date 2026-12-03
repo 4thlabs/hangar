@@ -20,11 +20,9 @@ impl ServicesServer for App {
         widget: String,
         read: BackrestRead,
     ) -> Result<Response<BackrestData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::Backrest(_));
-        let card = services.card(&widget, is, &services.backrest, read).await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.backrest.get(&widget, read).await?,
+        ))
     }
 
     async fn beszel(

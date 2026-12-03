@@ -6,19 +6,20 @@ use quoll::client;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 
+use super::card::Card;
 use super::error::LoadError;
-use super::{Locator, Moment, Service};
+use super::{Declared, Moment, Service};
 
 quoll::api! {
     /// Backrest's Connect-RPC API, at the root: every call, a read too, is a `POST` of JSON.
     #[server(none)]
-    api BackrestApi = "";
+    pub(super) api BackrestApi = "";
 
     /// A key, when Backrest is given one.
-    scheme ApiKey = header "X-API-Key";
+    pub(super) scheme ApiKey = header "X-API-Key";
 
     #[auth(ApiKey)]
-    group Summaries {
+    pub(super) group Summaries {
         POST "/v1.Backrest/GetSummaryDashboard" => summary(request: &Empty) -> Summary;
     }
 }
@@ -30,7 +31,7 @@ struct Empty {}
 /// The summary, with the fields the card reads: Connect leaves out a field of its default value, an empty list or a 0.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct Summary {
+pub(super) struct Summary {
     repo_summaries: Vec<RepoSummary>,
 }
 
@@ -131,20 +132,19 @@ impl RepoSummary {
 /// Backrest, as the widgets read it.
 pub(super) struct Backrest;
 
-impl Backrest {
-    /// The parts `read` asks of the Backrest `locator` finds.
-    pub(super) async fn read(
-        locator: &Locator,
-        read: BackrestRead,
-    ) -> Result<BackrestData, LoadError> {
-        let BackrestRead { repositories } = read;
-        let client = &Self::client(&locator.service().await?)?;
-        let repositories =
-            OptionFuture::from(repositories.then(|| Self::repositories(client))).await;
+impl Card for Backrest {
+    type Read = BackrestRead;
+    type Data = BackrestData;
+    type Client = BackrestApiClient;
+    type Options<'a> = ();
 
-        Ok(BackrestData {
-            repositories: repositories.transpose()?,
-        })
+    const NAME: &'static str = "Backrest";
+
+    fn options<'a>(found: Declared<'a>) -> Option<()> {
+        match found {
+            Declared::Backrest(_) => Some(()),
+            _ => None,
+        }
     }
 
     /// The client of the Backrest of `service`, with its key.
@@ -152,6 +152,23 @@ impl Backrest {
         service.client::<BackrestApi>("Backrest", service.key().map(client::key::<ApiKey>))
     }
 
+    /// The parts `read` asks of the Backrest.
+    async fn load<'a>(
+        client: &BackrestApiClient,
+        (): Self::Options<'a>,
+        read: BackrestRead,
+    ) -> Result<BackrestData, LoadError> {
+        let BackrestRead { repositories } = read;
+        let repositories =
+            OptionFuture::from(repositories.then(|| Self::repositories(client))).await;
+
+        Ok(BackrestData {
+            repositories: repositories.transpose()?,
+        })
+    }
+}
+
+impl Backrest {
     /// The repositories, in Backrest's order.
     async fn repositories(
         client: &BackrestApiClient,
