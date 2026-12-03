@@ -164,9 +164,10 @@ impl ComposeState {
     /// The values a batch's output may echo, which the page must not see: those of `.env.global`, as it is when the
     /// batch starts, and of the server's environment.
     async fn secrets(&self) -> Secrets {
-        let variables = self.files.env().await.unwrap_or_else(|error| {
+        // Read from the disk, not kept: a secret added by hand is masked whether or not the watcher saw it.
+        let variables = self.files.env_on_disk().await.unwrap_or_else(|error| {
             tracing::warn!(
-                error = %Failure::chain(&error),
+                error = %Failure::chain(&*error),
                 "could not read .env.global: the output of a batch is masked of the server's environment alone"
             );
 
@@ -495,6 +496,28 @@ mod tests {
                     action,
                 },
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn masks_a_secret_added_to_env_global_by_hand_unseen() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let state = state_of(&dir, false).await;
+        let env = dir.path().join("data/.env.global");
+
+        std::fs::write(&env, "TOKEN=first-secret\n").expect("written");
+        // Kept, with the first secret alone.
+        state.files.env().await.expect("read");
+
+        // Added by hand, on a mount that sends no event.
+        std::fs::write(&env, "TOKEN=first-secret\nPASSWORD=added-by-hand\n").expect("written");
+
+        let secrets = state.secrets().await;
+
+        assert_eq!(
+            secrets.mask("first-secret added-by-hand"),
+            "*** ***",
+            "both masked"
         );
     }
 }

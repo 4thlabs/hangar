@@ -1,5 +1,5 @@
-//! The users of `hangar.yml`, as the store's files keep them, taken at each sign-in and each request, so that a user
-//! removed is signed out, with the hashes of Hangar's environment for those the file gives none.
+//! The users of `hangar.yml`, read from the disk at each sign-in and each request, so that a user removed is signed
+//! out, with the hashes of Hangar's environment for those the file gives none.
 
 use std::sync::Arc;
 
@@ -10,9 +10,9 @@ use crate::store_files::StoreFiles;
 /// The users the store's `hangar.yml` lists, each one with no `passwordHash` given the hash of their
 /// `<NAME>_PASSWORD_HASH`, when Hangar's environment sets it.
 ///
-/// The users are taken from the store's files at each call, which read `hangar.yml` again each time it changes, by the
-/// server or outside it: a user added can sign in at once, and one removed, or whose credentials changed, is refused at
-/// their next request, which a signed cookie alone cannot do.
+/// The users are read from `hangar.yml` on the disk at each call, never kept: a user added can sign in at once, and one
+/// removed, or whose credentials changed, is refused at their next request, whoever changed the file and whether or not
+/// the watcher of the store's files saw it, which a signed cookie alone cannot do.
 ///
 /// The users are read apart from the rest of the file, with [`User::list`]: a mistake among them leaves the store's
 /// other readers, the CLI, compose and the editor, working. The server then signs nobody in, and logs why, until the
@@ -56,7 +56,7 @@ impl Users {
     async fn read(&self) -> Result<Vec<User>, String> {
         let users = self
             .files
-            .users()
+            .users_on_disk()
             .await
             .map_err(|error| error.to_string())?;
 
@@ -72,13 +72,13 @@ mod tests {
 
     use super::Users;
     use crate::store_files::StoreFiles;
-    use crate::store_files::tests::seen;
 
-    /// The store's files of the data directory at `dir`.
+    /// The store's files of the data directory at `dir`, not watched, as on a mount that sends no event: what the
+    /// users read, the disk, does not wait for the watcher.
     fn files(dir: &tempfile::TempDir) -> StoreFiles {
         let data_dir = DataDir::new(dir.path()).expect("a data directory");
 
-        StoreFiles::new(Store::new(String::new(), data_dir, Runtime::new()))
+        StoreFiles::unwatched(Store::new(String::new(), data_dir, Runtime::new()))
     }
 
     /// The users of the data directory at `dir`.
@@ -108,7 +108,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sees_the_users_of_a_file_edited_by_hand() {
+    async fn refuses_a_user_removed_by_hand_at_the_next_request_with_no_watcher() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let users = users(&dir);
 
@@ -124,10 +124,8 @@ mod tests {
 
         write(&dir, "categories: []\n");
 
-        seen("Ana removed by hand", || async {
-            users.find("ana@example.com").await.is_none()
-        })
-        .await;
+        // At the next request, with no watcher to see it.
+        assert!(users.find("ana@example.com").await.is_none());
     }
 
     #[tokio::test]

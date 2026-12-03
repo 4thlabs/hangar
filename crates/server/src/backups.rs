@@ -64,6 +64,18 @@ impl Backups {
             .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))
     }
 
+    /// `hangar.yml` as it is on the disk now, not kept.
+    ///
+    /// # Errors
+    ///
+    /// The code of a `hangar.yml` that cannot be read.
+    pub(crate) async fn config_on_disk(&self) -> Result<Config, ErrorCode> {
+        self.files
+            .config_on_disk()
+            .await
+            .map_err(|error| Failure::store_code(ErrorCode::ConfigUnreadable, &error))
+    }
+
     /// The plan of `backup`, as the page shows it.
     pub(crate) fn plan(backup: &Backup) -> BackupPlan {
         BackupPlan {
@@ -162,10 +174,8 @@ impl Backups {
     ///
     /// The code of a `hangar.yml` that cannot be read, and `backups.not_declared` when it declares none.
     pub(crate) async fn declared(&self, app: &str) -> Result<Backup, ErrorCode> {
-        self.files
-            .config_on_disk()
-            .await
-            .map_err(|error| Failure::store_code(ErrorCode::ConfigUnreadable, &error))?
+        self.config_on_disk()
+            .await?
             .backup(app)
             .cloned()
             .ok_or_else(|| ErrorCode::BackupNotDeclared {

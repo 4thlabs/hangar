@@ -11,20 +11,16 @@ use crate::services::{Declared, Service};
 use crate::store_files::StoreFiles;
 
 impl WidgetsState {
-    /// The widgets `hangar.yml` places, with their links.
+    /// The widgets `hangar.yml` places, with their links: both from the one value of the apps, the widgets those of the
+    /// `hangar.yml` the apps were read with.
     async fn placements(&self) -> Result<Vec<WidgetPlacement>> {
-        let config = self
-            .files
-            .config()
-            .await
-            .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))?;
         let apps = self
             .files
             .apps()
             .await
             .map_err(|error| StoreFiles::code(ErrorCode::AppsUnreadable, &error))?;
 
-        Ok(Placement::all(config.widgets.clone())
+        Ok(Placement::all(apps.config.widgets.clone())
             .into_iter()
             .map(|placement| self.placement(placement, &apps.all))
             .collect())

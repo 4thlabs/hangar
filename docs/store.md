@@ -333,13 +333,13 @@ or else one with no `oidcSubject` whose `email` it gives as verified. Anyone els
 the sign-in page, which says so. A user with an `oidcSubject` signs in by it alone, so that a
 provider where anyone can claim an email cannot sign in as them.
 
-The users are checked at each request, against the file as it is: a user added in **Settings →
-Configuration** can sign in at once, and one removed, or whose password's hash or `oidcSubject` changed, is
-signed out at their next request, wherever the hash comes from. Hangar watches the file, so an edit by hand on the
-disk, or a store installed with the CLI, is seen within moments too. On a data directory whose file system sends no
-inotify events, as some network mounts, such a change is seen within 10 minutes. The users are read apart from the
-rest of the file: a mistake among them never stops the CLI, compose or the editor, but while it is there the server
-signs nobody in, and its log says which field is at fault.
+The users are checked at each sign-in and each request, against the file as it is on the disk: a user added in
+**Settings → Configuration**, by hand or by a store installed with the CLI, can sign in at once, and one removed, or
+whose password's hash or `oidcSubject` changed, is signed out at their next request, wherever the hash comes from. The
+rest of the file is kept, and Hangar watches it, so an edit by hand is seen within moments; on a data directory whose
+file system sends no inotify events, as some network mounts, such an edit is seen within 10 minutes. The users are read
+apart from the rest of the file: a mistake among them never stops the CLI, compose or the editor, but while it is there
+the server signs nobody in, and its log says which field is at fault.
 **Settings → Configuration** checks them too, and refuses to save a file with a user
 wrong, naming the field: saved from the page, the file would sign out everyone, the one who would
 fix it included.

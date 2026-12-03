@@ -1,10 +1,12 @@
-//! The store's files as the server reads them: `hangar.yml` parsed, its users, the variables of `.env.global`, and the
-//! store's apps. Each is one value of quoll-cache, loaded at its first read and kept until it changes, which drops all
-//! four: the next read loads it again. Every reader of the server takes them from here, but a decision that acts,
-//! which reads the disk: the editor of `hangar.yml`, which shows the file as it is written; compose's batch, which
-//! checks the apps asked against the links of `app-installed/`, what compose runs, and orders them by `hangar.yml` as
-//! it is; a backup, which runs as `hangar.yml` declares it now; and an install or an uninstall, which reads the app's
-//! link as it is now. The core reads the disk for the writes it makes.
+//! The store's files as the server reads them: `hangar.yml` parsed, the variables of `.env.global`, and the store's
+//! apps. Each is one value of quoll-cache, loaded at its first read and kept until it changes, which drops all three:
+//! the next read loads it again. Every reader of the server takes them from here, but a decision that acts, or guards a
+//! secret or an access, which reads the disk, through the `_on_disk` reads of [`StoreFiles`]: the users of `hangar.yml`
+//! at each sign-in and request; the masking of a compose batch's and a swarm deploy's output, from `.env.global`; the
+//! editor of `hangar.yml`, which shows the file as it is written; compose's batch, which checks the apps asked against
+//! the links of `app-installed/`, what compose runs, and orders them by `hangar.yml` as it is; a backup, which runs as
+//! `hangar.yml` declares it now, and the crons of the backups; the update of the apps; and an install or an uninstall,
+//! which reads the app's link as it is now. The core reads the disk for the writes it makes.
 //!
 //! A change is seen two ways. The server says so of each write it makes, so that it reads its own writes at once.
 //! A watcher of the data directory sees the writers outside it, the CLI, git, an editor over SSH, within moments: the
@@ -29,7 +31,7 @@ use tokio::sync::watch;
 use crate::Settings;
 use crate::failure::Failure;
 
-/// `hangar.yml`, its users, `.env.global` and the store's apps, each kept until it changes, and the watcher that sees
+/// `hangar.yml`, `.env.global` and the store's apps, each kept until it changes, and the watcher that sees
 /// a change no writer of the server says. A clone reads and drops the same values; the watcher stops once the last
 /// clone is dropped.
 #[derive(Debug, Clone)]
@@ -60,22 +62,20 @@ impl Apps {
     }
 }
 
-/// The four values, dropped together, and what tells their followers.
+/// The three values, dropped together, and what tells their followers.
 #[derive(Debug, Clone)]
 struct Values {
     config: Cache<Arc<Config>>,
-    users: Cache<Arc<[User]>>,
     env: Cache<Arc<BTreeMap<String, String>>>,
     apps: Cache<Arc<Apps>>,
     changes: Arc<watch::Sender<()>>,
 }
 
 impl Values {
-    /// Drops the four values, then tells their followers: the next read of each loads it again, a follower's included.
+    /// Drops the three values, then tells their followers: the next read of each loads it again, a follower's included.
     /// A load that runs keeps nothing.
     fn changed(&self) {
         self.config.invalidate();
-        self.users.invalidate();
         self.env.invalidate();
         self.apps.invalidate();
         self.changes.send_replace(());
@@ -88,12 +88,21 @@ impl Values {
 #[error(".env.global is not there yet")]
 struct NoEnv;
 
+/// What the load of the apps fails with when `hangar.yml`, which they are read with, cannot be read: told apart from a
+/// failure of the apps themselves, as its code is the file's.
+#[derive(Debug, thiserror::Error)]
+#[error("hangar.yml cannot be read")]
+struct ConfigFailed(#[source] quoll_cache::Error);
+
 /// What a load of a file fails with: the store's error, or the one of a value it waited for.
-type LoadFailure = Box<dyn StdError + Send + Sync>;
+pub(crate) type LoadFailure = Box<dyn StdError + Send + Sync>;
 
 /// How long a value is kept with no change seen: the net for an event the watcher lost, or a watcher that did not
 /// start.
-const FRESH: Policy = Policy::fresh(Duration::from_secs(600));
+pub(crate) const FRESH_FOR: Duration = Duration::from_secs(600);
+
+/// [`FRESH_FOR`], as quoll-cache's policy.
+const FRESH: Policy = Policy::fresh(FRESH_FOR);
 
 impl StoreFiles {
     /// The files of the store of `settings`, read with `runtime`, and watched. Nothing is read before a value is.
@@ -134,15 +143,11 @@ impl StoreFiles {
         }
     }
 
-    /// The four values of `store`'s files, none read yet.
+    /// The three values of `store`'s files, none read yet.
     fn values(store: &Arc<Store<Runtime>>) -> Values {
         let config: Cache<Arc<Config>> = Cache::builder().source(store).expire_after(FRESH).build(
             |store: Arc<Store<Runtime>>, _| async move { store.config().await.map(Arc::new) },
         );
-        let users: Cache<Arc<[User]>> = Cache::builder()
-            .source(store)
-            .expire_after(FRESH)
-            .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_users(&store).await });
         let env: Cache<Arc<BTreeMap<String, String>>> = Cache::builder()
             .source(store)
             .expire_after(FRESH)
@@ -153,7 +158,7 @@ impl StoreFiles {
             .expire_after(FRESH)
             .build(
                 |(store, config): (Arc<Store<Runtime>>, Cache<Arc<Config>>), _| async move {
-                    let config = config.get().await?;
+                    let config = config.get().await.map_err(ConfigFailed)?;
                     let all = if store.is_installed().await {
                         store.apps_with(&config).await?
                     } else {
@@ -165,7 +170,6 @@ impl StoreFiles {
             );
         Values {
             config,
-            users,
             env,
             apps,
             changes: Arc::new(watch::Sender::new(())),
@@ -218,13 +222,54 @@ impl StoreFiles {
         self.store.config().await
     }
 
-    /// The users `hangar.yml` lists, with no hash of the environment filled in.
+    /// The store's apps as they are on the disk now, with the `hangar.yml` read again they are read with: for a
+    /// decision that acts on them, as the update of the apps.
+    ///
+    /// # Errors
+    ///
+    /// The code of a `hangar.yml`, `store/` or `app-installed/` that cannot be read.
+    pub(crate) async fn apps_on_disk(&self) -> Result<Apps, ErrorCode> {
+        let config = self
+            .store
+            .config()
+            .await
+            .map_err(|error| Failure::store_code(ErrorCode::ConfigUnreadable, &error))?;
+        let all = if self.store.is_installed().await {
+            self.store
+                .apps_with(&config)
+                .await
+                .map_err(|error| Failure::store_code(ErrorCode::AppsUnreadable, &error))?
+        } else {
+            Vec::new()
+        };
+
+        Ok(Apps {
+            config: Arc::new(config),
+            all,
+        })
+    }
+
+    /// The users `hangar.yml` lists, with no hash of the environment filled in, read from the disk at each call, not
+    /// kept: they guard every access, and a user removed by hand is refused at once, whether or not the watcher saw it.
     ///
     /// # Errors
     ///
     /// When the file cannot be read, or its users are wrong.
-    pub(crate) async fn users(&self) -> Result<Arc<[User]>, quoll_cache::Error> {
-        self.values.users.get().await
+    pub(crate) async fn users_on_disk(&self) -> Result<Arc<[User]>, LoadFailure> {
+        Self::read_users(&self.store).await
+    }
+
+    /// The variables of `.env.global` as it is on the disk now, none while it is not there, not kept: what masks the
+    /// output the page sees, so that a secret added by hand is masked whether or not the watcher saw it.
+    ///
+    /// # Errors
+    ///
+    /// When it is there but cannot be read.
+    pub(crate) async fn env_on_disk(&self) -> Result<Arc<BTreeMap<String, String>>, LoadFailure> {
+        match Self::read_env(&self.store).await {
+            Err(error) if error.downcast_ref::<NoEnv>().is_some() => Ok(Arc::default()),
+            read => read,
+        }
     }
 
     /// The variables of `.env.global`, none while it is not there.
@@ -276,13 +321,25 @@ impl StoreFiles {
         error.downcast_ref::<StoreError>().or_else(|| {
             error
                 .downcast_ref::<quoll_cache::Error>()
+                .or_else(|| {
+                    error
+                        .downcast_ref::<ConfigFailed>()
+                        .map(|ConfigFailed(error)| error)
+                })
                 .and_then(Self::store_error)
         })
     }
 
     /// The code of `error`, a read of a file of the store that failed: for an invalid `hangar.yml`, its field at fault;
-    /// else `failed`, once `error` is logged whole.
+    /// else `failed`, once `error` is logged whole, or `config.unreadable` for a read of the apps that failed on
+    /// `hangar.yml`.
     pub(crate) fn code(failed: ErrorCode, error: &quoll_cache::Error) -> ErrorCode {
+        let failed = if error.downcast_ref::<ConfigFailed>().is_some() {
+            hangar_api::ErrorCode::ConfigUnreadable
+        } else {
+            failed
+        };
+
         match Self::store_error(error) {
             Some(error) => Failure::store_code(failed, error),
             None => Failure::logged_code(failed, error),
@@ -644,23 +701,35 @@ pub(crate) mod tests {
             Runtime::new(),
         ));
 
-        // Kept: no `hangar.yml` lists no user.
-        assert!(files.users().await.expect("read").is_empty());
+        // Kept: no `hangar.yml` places no category.
+        assert!(categories(&files).await.is_empty());
 
         // Past the watcher's start.
         tokio::time::sleep(Duration::from_millis(200)).await;
-        std::fs::create_dir_all(root.join("app-store/config")).expect("created");
-        std::fs::write(
-            root.join("app-store/config/hangar.yml"),
-            "categories: []\nusers:\n  - { name: Ana, email: ana@example.com }\n",
-        )
-        .expect("written");
+        write_config(&root.join("app-store"), "Late");
 
         seen(
-            "a user of a data directory made after the start",
-            || async { files.users().await.expect("read").len() == 1 },
+            "a hangar.yml of a data directory made after the start",
+            || async { categories(&files).await == ["Late"] },
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn says_hangar_yml_is_unreadable_when_the_apps_fail_on_it() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+
+        std::fs::create_dir_all(dir.path().join("app-store/.git")).expect("created");
+        // A folder in the file's place: it cannot be read.
+        std::fs::create_dir_all(dir.path().join("app-store/config/hangar.yml")).expect("created");
+
+        let files = files(&dir);
+        let error = files.apps().await.expect_err("hangar.yml cannot be read");
+
+        assert_eq!(
+            StoreFiles::code(hangar_api::ErrorCode::AppsUnreadable, &error),
+            hangar_api::ErrorCode::ConfigUnreadable
+        );
     }
 
     #[tokio::test]
