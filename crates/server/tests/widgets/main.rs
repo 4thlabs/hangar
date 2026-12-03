@@ -478,6 +478,24 @@ async fn answers_404_for_a_key_placed_nowhere_or_that_of_a_widget_that_reads_no_
     }
 }
 
+/// Waits until `check` holds, asked every 20 ms; panics, naming `what`, past 5 s: how long a change written outside the
+/// server takes to be seen, at most.
+async fn seen<F, Fut>(what: &str, mut check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = bool>,
+{
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+
+    while !check().await {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{what} is not seen within 5 s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// `hangar.yml` of `fixture`, edited by hand on the disk: `from` replaced by `to`.
 fn edit_by_hand(fixture: &Fixture, from: &str, to: &str) {
     let file = fixture.data.join("app-store/config/hangar.yml");
@@ -488,7 +506,7 @@ fn edit_by_hand(fixture: &Fixture, from: &str, to: &str) {
 }
 
 #[tokio::test]
-async fn reads_hangar_yml_once_for_the_placements_and_again_once_hangar_saves_it() {
+async fn reads_hangar_yml_again_for_the_placements_once_it_changes_by_hand_or_by_hangar() {
     let fixture = Fixture::new("  - { type: clock, column: 1 }\n");
     let server = fixture.serve().await;
     let types = |placements: Vec<WidgetPlacement>| {
@@ -500,18 +518,21 @@ async fn reads_hangar_yml_once_for_the_placements_and_again_once_hangar_saves_it
 
     assert_eq!(types(server.placements().await), [WidgetType::Clock]);
 
-    // Edited by hand: the `hangar.yml` the server read stands for every reader until Hangar writes it.
+    // Edited by hand: the watcher sees it.
     edit_by_hand(&fixture, "type: clock", "type: docker-general-stats");
 
-    assert_eq!(types(server.placements().await), [WidgetType::Clock]);
+    seen("a widget placed by hand", || async {
+        types(server.placements().await) == [WidgetType::DockerGeneralStats]
+    })
+    .await;
 
     server
-        .save_widgets("  - { type: docker-general-stats, column: 1 }\n")
+        .save_widgets("  - { type: clock, column: 1 }\n")
         .await;
 
     assert_eq!(
         types(server.placements().await),
-        [WidgetType::DockerGeneralStats],
-        "the next read sees the file Hangar saved"
+        [WidgetType::Clock],
+        "the next read sees the file Hangar saved, with no wait for the watcher"
     );
 }

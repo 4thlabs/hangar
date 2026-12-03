@@ -10,10 +10,9 @@ use crate::store_files::StoreFiles;
 /// The users the store's `hangar.yml` lists, each one with no `passwordHash` given the hash of their
 /// `<NAME>_PASSWORD_HASH`, when Hangar's environment sets it.
 ///
-/// The users are taken from the store's files at each call, which read `hangar.yml` again each time Hangar writes it: a
-/// user added in the editor can sign in at once, and one removed, or whose credentials changed, is refused at their
-/// next request, which a signed cookie alone cannot do. A file edited by hand is read again after the next save or sync
-/// of the store, or a restart.
+/// The users are taken from the store's files at each call, which read `hangar.yml` again each time it changes, by the
+/// server or outside it: a user added can sign in at once, and one removed, or whose credentials changed, is refused at
+/// their next request, which a signed cookie alone cannot do.
 ///
 /// The users are read apart from the rest of the file, with [`User::list`]: a mistake among them leaves the store's
 /// other readers, the CLI, compose and the editor, working. The server then signs nobody in, and logs why, until the
@@ -73,6 +72,7 @@ mod tests {
 
     use super::Users;
     use crate::store_files::StoreFiles;
+    use crate::store_files::tests::seen;
 
     /// The store's files of the data directory at `dir`.
     fn files(dir: &tempfile::TempDir) -> StoreFiles {
@@ -108,10 +108,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn keeps_the_users_until_hangar_writes_the_file() {
+    async fn sees_the_users_of_a_file_edited_by_hand() {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let files = files(&dir);
-        let users = Users::new(files.clone(), PasswordHashes::default());
+        let users = users(&dir);
 
         write(
             &dir,
@@ -125,14 +124,10 @@ mod tests {
 
         write(&dir, "categories: []\n");
 
-        assert!(
-            users.find("ana@example.com").await.is_some(),
-            "a hand edit waits for Hangar's next write"
-        );
-
-        files.config_changed();
-
-        assert_eq!(users.find("ana@example.com").await, None);
+        seen("Ana removed by hand", || async {
+            users.find("ana@example.com").await.is_none()
+        })
+        .await;
     }
 
     #[tokio::test]

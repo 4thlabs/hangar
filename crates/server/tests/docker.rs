@@ -519,6 +519,21 @@ async fn within<T>(what: &str, future: impl Future<Output = T>) -> T {
         .unwrap_or_else(|_| panic!("{what} did not come within {PATIENCE:?}"))
 }
 
+/// Waits until `check` holds, asked every 20 ms; panics, naming `what`, past 5 s: how long a change written outside the
+/// server takes to be seen, at most.
+async fn seen<F, Fut>(what: &str, mut check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = bool>,
+{
+    let deadline = Instant::now() + Duration::from_secs(5);
+
+    while !check().await {
+        assert!(Instant::now() < deadline, "{what} is not seen within 5 s");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// The next item of `stream`, within [`PATIENCE`].
 async fn next<S: Stream + Unpin>(what: &str, stream: &mut S) -> S::Item {
     within(what, stream.next())
@@ -607,7 +622,7 @@ async fn lists_the_installed_apps_with_their_icon_and_category_and_details_one()
 }
 
 #[tokio::test]
-async fn files_the_apps_in_the_categories_hangar_saves_and_not_in_those_written_by_hand()
+async fn files_the_apps_in_the_categories_of_hangar_yml_as_it_changes_by_hand_or_by_hangar()
 -> quoll::Result<()> {
     let fixture = Fixture::new();
     let (_, docker_host, _events) = FakeDaemon::serve().await;
@@ -631,11 +646,10 @@ async fn files_the_apps_in_the_categories_hangar_saves_and_not_in_those_written_
 
     fs::write(&file, source.replace("Media", "By hand")).expect("written");
 
-    assert_eq!(
-        category().await?.as_deref(),
-        Some("Media"),
-        "a hand edit waits for Hangar's next write"
-    );
+    seen("a category renamed by hand", || async {
+        category().await.expect("the projects").as_deref() == Some("By hand")
+    })
+    .await;
 
     api.config()
         .save(&ConfigSource {

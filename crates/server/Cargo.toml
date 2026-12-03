@@ -27,6 +27,8 @@ http.workspace = true
 # The times of a store sync, of the notifications, of a compose batch and of a job, in RFC 3339, as the core writes
 # those of `.env.global`, and the server's time zone, `TZ` or `/etc/localtime`, which the crons of the jobs are read in.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+# The watcher of the store's files, which sees the writers outside the server: the CLI, git, an editor over SSH.
+notify = "9"
 # The sign-in through an OpenID Connect provider. Its default features pull reqwest 0.12: the server gives it a client
 # on reqwest 0.13, quoll's.
 openidconnect = { version = "4", default-features = false }

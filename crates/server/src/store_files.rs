@@ -1,29 +1,54 @@
 //! The store's files as the server reads them: `hangar.yml` parsed, its users, the variables of `.env.global`, and the
-//! store's apps. Each is one value of quoll-cache, loaded at its first read and kept until Hangar writes the file,
-//! which invalidates it: the next read loads it again. Every reader of the server takes them from here. Two stay on the
-//! disk: the editor of `hangar.yml`, which shows the file as it is written, and compose's batch, which checks the apps
-//! asked against the links of `app-installed/`, what compose runs. The core reads the disk for the writes it makes. A
-//! file edited by hand on the disk is read again after the next save or sync of the store, or a restart of the server.
+//! store's apps. Each is one value of quoll-cache, loaded at its first read and kept until it changes, which drops all
+//! four: the next read loads it again. Every reader of the server takes them from here. Two stay on the disk: the
+//! editor of `hangar.yml`, which shows the file as it is written, and compose's batch, which checks the apps asked
+//! against the links of `app-installed/`, what compose runs. The core reads the disk for the writes it makes.
+//!
+//! A change is seen two ways. The server says so of each write it makes, so that it reads its own writes at once.
+//! A watcher of the data directory sees the writers outside it, the CLI, git, an editor over SSH, within moments: the
+//! data directory itself and `app-installed/`, not recursive, and `app-store/` recursive, never `app-data/` nor
+//! `app-backups/`. As a net for an event lost, or a watcher that does not start, each value is fresh for 10 minutes.
 
 use std::collections::BTreeMap;
 use std::error::Error as StdError;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use hangar_api::ErrorCode;
-use hangar_core::{Config, Runtime, Store, StoreApp, StoreError, User};
-use quoll_cache::Cache;
+use hangar_core::{Config, DataDir, Runtime, Store, StoreApp, StoreError, User};
+use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
+use quoll_cache::{Cache, Policy};
 
 use crate::Settings;
 use crate::failure::Failure;
 
-/// `hangar.yml`, its users, `.env.global` and the store's apps, each kept until Hangar writes it. A clone reads and
-/// invalidates the same values.
+/// `hangar.yml`, its users, `.env.global` and the store's apps, each kept until it changes, and the watcher that sees
+/// a change no writer of the server says. A clone reads and drops the same values; the watcher stops once the last
+/// clone is dropped.
 #[derive(Debug, Clone)]
 pub(crate) struct StoreFiles {
+    values: Values,
+    _watch: Arc<Watch>,
+}
+
+/// The four values, dropped together.
+#[derive(Debug, Clone)]
+struct Values {
     config: Cache<Arc<Config>>,
     users: Cache<Arc<[User]>>,
     env: Cache<Arc<BTreeMap<String, String>>>,
     apps: Cache<Arc<Vec<StoreApp>>>,
+}
+
+impl Values {
+    /// Drops the four values: the next read of each loads it again. A load that runs keeps nothing.
+    fn changed(&self) {
+        self.config.invalidate();
+        self.users.invalidate();
+        self.env.invalidate();
+        self.apps.invalidate();
+    }
 }
 
 /// What the load of `.env.global` gives while there is none: a failure, which quoll-cache does not keep, so that the
@@ -35,8 +60,12 @@ struct NoEnv;
 /// What a load of a file fails with: the store's error, or the one of a value it waited for.
 type LoadFailure = Box<dyn StdError + Send + Sync>;
 
+/// How long a value is kept with no change seen: the net for an event the watcher lost, or a watcher that did not
+/// start.
+const FRESH: Policy = Policy::fresh(Duration::from_secs(600));
+
 impl StoreFiles {
-    /// The files of the store of `settings`, read with `runtime`. Nothing is read before a value is.
+    /// The files of the store of `settings`, read with `runtime`, and watched. Nothing is read before a value is.
     pub(crate) fn of(settings: &Settings, runtime: Runtime) -> Self {
         Self::new(Store::new(
             settings.store_url.clone(),
@@ -45,24 +74,26 @@ impl StoreFiles {
         ))
     }
 
-    /// The files of `store`. Nothing is read before a value is.
+    /// The files of `store`, watched in its data directory. Nothing is read before a value is.
     pub(crate) fn new(store: Store<Runtime>) -> Self {
+        let data_dir = store.data_dir().clone();
         let store = Arc::new(store);
-        let config: Cache<Arc<Config>> =
-            Cache::builder()
-                .source(&store)
-                .build(|store: Arc<Store<Runtime>>, _| async move {
-                    store.config().await.map(Arc::new)
-                });
+        let config: Cache<Arc<Config>> = Cache::builder().source(&store).expire_after(FRESH).build(
+            |store: Arc<Store<Runtime>>, _| async move { store.config().await.map(Arc::new) },
+        );
         let users: Cache<Arc<[User]>> = Cache::builder()
             .source(&store)
+            .expire_after(FRESH)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_users(&store).await });
         let env: Cache<Arc<BTreeMap<String, String>>> = Cache::builder()
             .source(&store)
+            .expire_after(FRESH)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_env(&store).await });
         // An app the store shares is no app: the apps read `hangar.yml` from its value.
-        let apps: Cache<Arc<Vec<StoreApp>>> =
-            Cache::builder().source(&(store, config.clone())).build(
+        let apps: Cache<Arc<Vec<StoreApp>>> = Cache::builder()
+            .source(&(store, config.clone()))
+            .expire_after(FRESH)
+            .build(
                 |(store, config): (Arc<Store<Runtime>>, Cache<Arc<Config>>), _| async move {
                     if !store.is_installed().await {
                         return Ok(Arc::new(Vec::new()));
@@ -73,12 +104,17 @@ impl StoreFiles {
                     Ok::<_, LoadFailure>(Arc::new(store.apps_with(&config).await?))
                 },
             );
-
-        Self {
+        let values = Values {
             config,
             users,
             env,
             apps,
+        };
+        let watch = Watch::start(&data_dir, values.clone());
+
+        Self {
+            values,
+            _watch: Arc::new(watch),
         }
     }
 
@@ -115,7 +151,7 @@ impl StoreFiles {
     ///
     /// When it cannot be read, or does not parse: the store's error, in [`code`](Self::code).
     pub(crate) async fn config(&self) -> Result<Arc<Config>, quoll_cache::Error> {
-        self.config.get().await
+        self.values.config.get().await
     }
 
     /// The users `hangar.yml` lists, with no hash of the environment filled in.
@@ -124,7 +160,7 @@ impl StoreFiles {
     ///
     /// When the file cannot be read, or its users are wrong.
     pub(crate) async fn users(&self) -> Result<Arc<[User]>, quoll_cache::Error> {
-        self.users.get().await
+        self.values.users.get().await
     }
 
     /// The variables of `.env.global`, none while it is not there.
@@ -133,7 +169,7 @@ impl StoreFiles {
     ///
     /// When it is there but cannot be read.
     pub(crate) async fn env(&self) -> Result<Arc<BTreeMap<String, String>>, quoll_cache::Error> {
-        match self.env.get().await {
+        match self.values.env.get().await {
             Err(error) if error.downcast_ref::<NoEnv>().is_some() => Ok(Arc::default()),
             read => read,
         }
@@ -145,7 +181,7 @@ impl StoreFiles {
     ///
     /// When `hangar.yml`, `store/` or `app-installed/` cannot be read.
     pub(crate) async fn apps(&self) -> Result<Arc<Vec<StoreApp>>, quoll_cache::Error> {
-        self.apps.get().await
+        self.values.apps.get().await
     }
 
     /// The store's apps that are installed.
@@ -163,24 +199,10 @@ impl StoreFiles {
             .collect())
     }
 
-    /// Says that `hangar.yml` was written, saved or pulled: it is read again, its users, and the apps, which it lists
-    /// as shared or not.
-    pub(crate) fn config_changed(&self) {
-        self.config.invalidate();
-        self.users.invalidate();
-        self.apps.invalidate();
-    }
-
-    /// Says that `.env.global` was written, by its editor, or seeded by a sync, an install or a deploy: it is read
-    /// again.
-    pub(crate) fn env_changed(&self) {
-        self.env.invalidate();
-    }
-
-    /// Says that the store's apps may have changed, by a sync, the editor, an install or an uninstall: they are read
-    /// again.
-    pub(crate) fn apps_changed(&self) {
-        self.apps.invalidate();
+    /// Says that the server wrote a file of the store, `hangar.yml`, `.env.global` or an app's, or linked or unlinked
+    /// an app: the four values are read again, so that the next read sees the write without waiting for the watcher.
+    pub(crate) fn changed(&self) {
+        self.values.changed();
     }
 
     /// The store's error that `error` carries, through the read of `hangar.yml` that the apps' load waited for.
@@ -204,5 +226,236 @@ impl StoreFiles {
     /// The answer of `error`, as [`code`](Self::code) words it.
     pub(crate) fn failure(failed: ErrorCode, error: &quoll_cache::Error) -> quoll::Error {
         Self::code(failed, error).into()
+    }
+}
+
+/// What the watcher's thread is told: an event of notify, or to stop.
+enum Watched {
+    /// What notify saw, or its error.
+    Event(notify::Result<Event>),
+    /// The last [`StoreFiles`] is dropped.
+    Stop,
+}
+
+/// The watcher of the store's files: a thread of its own, which owns notify's watcher, and stops once this is dropped.
+#[derive(Debug)]
+struct Watch {
+    stop: mpsc::Sender<Watched>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        // A thread that ended already is told nothing.
+        let _ = self.stop.send(Watched::Stop);
+    }
+}
+
+/// The folders watched: the data directory itself, which holds `.env.global` and sees `app-store/` and
+/// `app-installed/` come and go, `app-store/` whole, and the links of `app-installed/`.
+#[derive(Debug)]
+struct Folders {
+    root: PathBuf,
+    store: PathBuf,
+    installed: PathBuf,
+}
+
+impl Folders {
+    /// How `path` is watched, when it is `app-store/` or `app-installed/`.
+    fn mode(&self, path: &Path) -> Option<RecursiveMode> {
+        if path == self.store {
+            Some(RecursiveMode::Recursive)
+        } else if path == self.installed {
+            Some(RecursiveMode::NonRecursive)
+        } else {
+            None
+        }
+    }
+}
+
+impl Watch {
+    /// Watches the store's files of `data_dir`, each event dropping `values`. A watcher that does not start is logged
+    /// once, at `WARN`: the values are then fresh for 10 minutes alone.
+    fn start(data_dir: &DataDir, values: Values) -> Self {
+        let (sender, events) = mpsc::channel();
+        let folders = Folders {
+            root: data_dir.root().to_owned(),
+            store: data_dir.store().to_owned(),
+            installed: data_dir.installed().to_owned(),
+        };
+        let notified = sender.clone();
+        let started = std::thread::Builder::new()
+            .name("store-files".to_owned())
+            .spawn(move || Self::run(&folders, &values, notified, &events));
+
+        if let Err(error) = started {
+            Self::not_watched(&error);
+        }
+
+        Self { stop: sender }
+    }
+
+    /// The watcher's thread: drops `values` at each event, an error or a rescan included, until told to stop; and
+    /// watches `app-store/` or `app-installed/` again once created.
+    fn run(
+        folders: &Folders,
+        values: &Values,
+        notified: mpsc::Sender<Watched>,
+        events: &mpsc::Receiver<Watched>,
+    ) {
+        // The core kinds alone: with the access events, each read of a file would drop the values.
+        let config = notify::Config::default().with_event_kinds(EventKindMask::CORE);
+        let watcher = RecommendedWatcher::new(
+            move |event| {
+                // A thread that stopped is told nothing.
+                let _ = notified.send(Watched::Event(event));
+            },
+            config,
+        );
+        let mut watcher = match watcher {
+            Ok(watcher) => watcher,
+            Err(error) => return Self::not_watched(&error),
+        };
+
+        if let Err(error) = watcher.watch(&folders.root, RecursiveMode::NonRecursive) {
+            return Self::not_watched(&error);
+        }
+
+        // Not there yet, each is watched once created, which the watch of the data directory sees.
+        for folder in [&folders.store, &folders.installed] {
+            if let Some(mode) = folders.mode(folder) {
+                let _ = watcher.watch(folder, mode);
+            }
+        }
+
+        while let Ok(Watched::Event(event)) = events.recv() {
+            values.changed();
+
+            let Ok(event) = event else { continue };
+
+            if let EventKind::Create(_) = event.kind {
+                for path in &event.paths {
+                    if let Some(mode) = folders.mode(path)
+                        && let Err(error) = watcher.watch(path, mode)
+                    {
+                        tracing::warn!(
+                            folder = %path.display(),
+                            error = %Failure::chain(&error),
+                            "a folder of the store is not watched: a change in it is read within 10 minutes"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Logs that the store's files are not watched.
+    fn not_watched(error: &(dyn StdError + 'static)) {
+        tracing::warn!(
+            error = %Failure::chain(error),
+            "the store's files are not watched: a change the server does not make is read within 10 minutes"
+        );
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use hangar_core::{DataDir, Runtime, Store};
+
+    use super::StoreFiles;
+
+    /// How long a change written outside the server takes to be seen, at most.
+    const SEEN_WITHIN: Duration = Duration::from_secs(5);
+
+    /// Waits until `check` holds, asked every 20 ms; panics, naming `what`, past [`SEEN_WITHIN`].
+    pub(crate) async fn seen<F, Fut>(what: &str, mut check: F)
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = bool>,
+    {
+        let deadline = tokio::time::Instant::now() + SEEN_WITHIN;
+
+        while !check().await {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{what} is not seen within {SEEN_WITHIN:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// The store's files of the data directory at `dir`, watched.
+    fn files(dir: &tempfile::TempDir) -> StoreFiles {
+        let data_dir = DataDir::new(dir.path()).expect("a data directory");
+
+        StoreFiles::new(Store::new(String::new(), data_dir, Runtime::new()))
+    }
+
+    #[tokio::test]
+    async fn loads_each_value_once_for_a_loop_of_reads_that_writes_nothing() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let config = dir.path().join("app-store/config");
+
+        std::fs::create_dir_all(dir.path().join("app-store/.git")).expect("created");
+        std::fs::create_dir_all(dir.path().join("app-installed")).expect("created");
+        std::fs::create_dir_all(&config).expect("created");
+        std::fs::write(config.join("hangar.yml"), "categories: []\n").expect("written");
+        std::fs::write(dir.path().join(".env.global"), "TOKEN=1\n").expect("written");
+
+        let files = files(&dir);
+        // The watcher's first event, if any, is in before the first reads.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let first = (
+            files.config().await.expect("read"),
+            files.env().await.expect("read"),
+            files.apps().await.expect("read"),
+        );
+
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+
+            // A read is no event: each answer is the value of the first load.
+            assert!(Arc::ptr_eq(&first.0, &files.config().await.expect("read")));
+            assert!(Arc::ptr_eq(&first.1, &files.env().await.expect("read")));
+            assert!(Arc::ptr_eq(&first.2, &files.apps().await.expect("read")));
+        }
+    }
+
+    #[tokio::test]
+    async fn sees_env_global_written_outside_the_server() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let files = files(&dir);
+        let env = dir.path().join(".env.global");
+
+        assert!(files.env().await.expect("read").is_empty(), "no file yet");
+
+        std::fs::write(&env, "TOKEN=1\n").expect("written");
+
+        seen("a .env.global created", || async {
+            files
+                .env()
+                .await
+                .expect("read")
+                .get("TOKEN")
+                .map(String::as_str)
+                == Some("1")
+        })
+        .await;
+
+        std::fs::write(&env, "TOKEN=2\n").expect("written");
+
+        seen("a .env.global changed", || async {
+            files
+                .env()
+                .await
+                .expect("read")
+                .get("TOKEN")
+                .map(String::as_str)
+                == Some("2")
+        })
+        .await;
     }
 }

@@ -307,7 +307,7 @@ async fn answers_404_for_an_image_the_service_has_not_or_that_is_none() {
 }
 
 #[tokio::test]
-async fn reads_env_global_once_and_sends_the_new_key_once_hangar_writes_it() {
+async fn sends_the_key_of_env_global_as_it_changes_by_hand_or_by_hangar() {
     let keys = Arc::new(Mutex::new(Vec::new()));
     let router = axum::Router::new()
         .route(
@@ -336,18 +336,31 @@ async fn reads_env_global_once_and_sends_the_new_key_once_hangar_writes_it() {
     assert_eq!(server.get(&thumbnail).await.0, StatusCode::OK);
     assert_eq!(server.get(&thumbnail).await.0, StatusCode::OK);
 
-    // Edited by hand: what the server read of `.env.global` stands until Hangar writes it.
+    // Edited by hand: the watcher sees it, and the next image is asked with the new key.
     fixture.env("FRIGATE_NVR_API_KEY=edited-key\n");
 
-    assert_eq!(server.get(&thumbnail).await.0, StatusCode::OK);
+    super::seen("the key edited by hand", || async {
+        server.get(&thumbnail).await;
+
+        keys.lock()
+            .expect("no test panics with the lock")
+            .last()
+            .map(String::as_str)
+            == Some("edited-key")
+    })
+    .await;
 
     server.save_env("FRIGATE_NVR_API_KEY", "rotated-key").await;
 
     assert_eq!(server.get(&thumbnail).await.0, StatusCode::OK);
+
+    let keys = keys.lock().expect("no test panics with the lock").clone();
+
+    assert_eq!(keys[..2], [KEY, KEY], "the file read once for two images");
     assert_eq!(
-        *keys.lock().expect("no test panics with the lock"),
-        [KEY, KEY, KEY, "rotated-key"],
-        "the file read once for three loads, and again once Hangar wrote it"
+        keys.last().map(String::as_str),
+        Some("rotated-key"),
+        "Hangar's own write read at once: {keys:?}"
     );
 }
 

@@ -75,12 +75,15 @@ All notable changes to Hangar are written in this file. The format follows
   429 or a 403 that says so, and a 401 do; Finnhub's refused closes give no curve on every symbol, as on the free plan.
   A card reads its service in one load, from one client, and no call is shared between cards any more: two cards
   that name one service, repository or symbol each call it, and a changed one is read anew at its next read (#277).
-- The server reads `hangar.yml`, its users, `.env.global` and the store's apps once, and again each time it writes
-  them, for every reader: sign-in and the sessions, the dashboard's cards and placements, the backups, the store's
-  pages, the Environment tab, compose, the image check, Docker's pages and the swarm. A key saved in
-  **Settings → Environment** is used from the card's next load, as a kept card is served for its `ttl`, and a user
-  removed in **Settings → Configuration** is signed out at their next request. A file edited by hand on the disk is read again after the next save, sync of the
-  store, or restart; the Configuration tab still shows the file as it is written (#277).
+- The server reads `hangar.yml`, its users, `.env.global` and the store's apps once, and again each time they
+  change, for every reader: sign-in and the sessions, the dashboard's cards and placements, the backups, the store's
+  pages, the Environment tab, compose, the image check, Docker's pages and the swarm. It watches the data directory,
+  so that a change made outside it, by the CLI's `hangar store install`, git, or an editor over SSH, is seen within
+  moments, and a value written in `.env.global` by hand is masked in compose's output; its own writes are read at
+  once. Each value is read again after 10 minutes at most, should the watcher miss a change or not start, which the
+  log says. A key saved in **Settings → Environment** is used from the card's next load, as a kept card is served
+  for its `ttl`, and a user removed in **Settings → Configuration** is signed out at their next request; the
+  Configuration tab still shows the file as it is written (#277).
 
 ### Removed
 

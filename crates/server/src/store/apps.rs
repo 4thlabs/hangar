@@ -70,10 +70,9 @@ services:
 
         let installed = self.store.install_app(&app.id).await;
 
-        // Linked, or not, and its variables seeded: the check below reads the apps again, and the others
-        // `.env.global` too. The route tells the rest of the server.
-        self.files.apps_changed();
-        self.files.env_changed();
+        // Linked, or not, and its variables seeded: the check below reads the store's files again. The route tells the
+        // rest of the server.
+        self.files.changed();
         installed.map_err(|error| Failure::store(failed(), &error))?;
 
         match self.find(&app.id).await? {
@@ -145,7 +144,7 @@ services:
         let uninstalled = self.store.uninstall_app(&app.id).await;
 
         // The check below reads the apps again; the route tells the rest of the server.
-        self.files.apps_changed();
+        self.files.changed();
         uninstalled.map_err(|error| Failure::logged(failed(), &error))?;
 
         match self.find(&app.id).await? {

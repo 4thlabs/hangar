@@ -809,6 +809,57 @@ async fn takes_the_values_of_env_global_and_the_credentials_of_a_url_out_of_the_
 }
 
 #[tokio::test]
+async fn masks_a_value_written_to_env_global_outside_the_server_within_5_s() -> quoll::Result<()> {
+    const ROTATED: &str = "ghp_r0tat3d_value";
+
+    let fixture = Fixture::new();
+    let (_, docker_host) = FakeDaemon::serve().await;
+    let behaviour = Behaviour {
+        secret: Some(ROTATED),
+        ..Behaviour::default()
+    };
+    let server = fixture.serve(&docker_host, behaviour).await;
+    let masked = async || {
+        let (_, events) = output(
+            server
+                .api()
+                .compose()
+                .run(&request(update(), &["alpha"]))
+                .await?,
+        )
+        .await;
+
+        Ok::<_, quoll::Error>(!format!("{events:?}").contains(ROTATED))
+    };
+
+    assert!(
+        !masked().await?,
+        "a value .env.global does not hold is no secret"
+    );
+
+    // Rotated as an operator would, in place, outside the server.
+    let sed = std::process::Command::new("sed")
+        .arg("-i")
+        .arg(format!("s/{}/{ROTATED}/", Fixture::SECRET))
+        .arg(fixture.data.join(".env.global"))
+        .status()
+        .expect("sed runs");
+
+    assert!(sed.success());
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+
+    while !masked().await? {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the rotated value is not masked within 5 s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn refuses_a_batch_on_an_app_another_batch_holds_until_it_ends() -> quoll::Result<()> {
     let fixture = Fixture::new();
     let (_, docker_host) = FakeDaemon::serve().await;
