@@ -215,9 +215,10 @@ that mixes `AAPL` and `AIR.PA` shows dollars next to euros.
 `tickers` is **required**: one to ten distinct symbols, written as Finnhub writes them, in capitals.
 A listing outside the US carries its exchange suffix (`AIR.PA` for Paris, `SHOP.TO` for Toronto).
 A symbol Finnhub does not know, or that the plan does not quote, is left out of the card and named
-in the logs; the other stocks still show. A stock whose company the plan refuses shows with no
-name. A key Finnhub refuses, a plan that quotes none of the symbols or gives none of their
-companies, and any other failure of Finnhub's fail the card, which keeps its last answer.
+in the logs; the other stocks still show. A stock whose company Finnhub refuses (a 403 or a 451)
+shows with no name, as one whose closes it refuses shows no curve: a plan that gives none of the
+companies still shows the quotes. A key Finnhub refuses, a plan that quotes none of the symbols,
+and any other failure of Finnhub's fail the card, which keeps its last answer.
 
 The widget reads the public Finnhub API, not a store app: no `url` or `link`. Set
 `FINNHUB_API_KEY` in Hangar's own environment, a key from a free Finnhub account, or `FINNHUB_API_KEY_FILE` for a
