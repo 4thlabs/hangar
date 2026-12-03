@@ -4,7 +4,10 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io;
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::{DataDir, Dotenv, StoreError};
@@ -37,6 +40,10 @@ impl Environment {
     /// What ends the name of a variable that names the file of another one's value: `ANA_PASSWORD_HASH_FILE` for
     /// `ANA_PASSWORD_HASH`, as the official images of Docker read `POSTGRES_PASSWORD_FILE`.
     pub const FILE_SUFFIX: &str = "_FILE";
+
+    /// The most bytes the file of a `_FILE` variable holds: 4 KiB, far more than a secret, as a hash of some 100
+    /// bytes, so that a file named by mistake is refused rather than read whole.
+    pub const FILE_MAX_LENGTH: u64 = 4096;
 
     /// The process's environment, and the `.env` of the working directory under it. A missing file adds nothing.
     ///
@@ -83,10 +90,12 @@ impl Environment {
 
     /// The value of `name`, which `variable` gives by the name of each variable, or the content of the file that
     /// `<name>_FILE` names, read now and trimmed of the whitespace around it: Docker's convention for a secret,
-    /// mounted under `/run/secrets`. `None` when neither is set; a variable that is empty is not set.
+    /// mounted under `/run/secrets`. `None` when neither is set; a variable that is empty is not set, nor a file
+    /// that is empty once trimmed.
     ///
-    /// The file is read once, by this call: Docker changes a secret only by recreating the container, which starts
-    /// the process again.
+    /// The file is read by this call alone, and its caller reads it once, at the start: a process that should see a
+    /// change of the file is restarted. It is opened without waiting for a writer, so that a FIFO named by mistake
+    /// is refused rather than waited on.
     ///
     /// ```
     /// use std::collections::HashMap;
@@ -107,7 +116,9 @@ impl Environment {
     ///
     /// # Errors
     ///
-    /// Returns [`VariableFileError::Unreadable`] when the file cannot be read, or is not UTF-8, and
+    /// Returns [`VariableFileError::Unreadable`] when the file cannot be read, or is not UTF-8,
+    /// [`VariableFileError::NotAFile`] when it is no regular file, as a FIFO, a device or a folder,
+    /// [`VariableFileError::TooLarge`] when it holds more than [`FILE_MAX_LENGTH`](Self::FILE_MAX_LENGTH) bytes, and
     /// [`VariableFileError::BothSet`] when both the variable and its `_FILE` are set, as the official images refuse.
     pub fn variable_or_file(
         name: &str,
@@ -124,19 +135,86 @@ impl Environment {
             }),
             (None, Some(path)) => {
                 let path = PathBuf::from(path);
+                let text = Self::read_secret_file(&file_variable, &path)?;
 
-                match std::fs::read_to_string(&path) {
-                    Ok(content) => Ok(Some(VariableValue {
-                        text: content.trim().to_owned(),
-                        file: Some(path),
-                    })),
-                    Err(error) => Err(VariableFileError::Unreadable {
-                        variable: file_variable,
-                        path,
-                        reason: error.to_string(),
-                    }),
-                }
+                Ok(Some(VariableValue {
+                    text,
+                    file: Some(path),
+                })
+                .filter(|value| !value.text.is_empty()))
             }
+        }
+    }
+
+    /// The content of the file at `path`, which `variable` names, trimmed: a regular file of
+    /// [`FILE_MAX_LENGTH`](Self::FILE_MAX_LENGTH) bytes at most, in UTF-8.
+    fn read_secret_file(variable: &str, path: &Path) -> Result<String, VariableFileError> {
+        let unreadable = |reason: String| VariableFileError::Unreadable {
+            variable: variable.to_owned(),
+            path: path.to_owned(),
+            reason,
+        };
+        let not_a_file = || VariableFileError::NotAFile {
+            variable: variable.to_owned(),
+            path: path.to_owned(),
+        };
+        let file = Self::open_secret_file(path).map_err(|error| {
+            if Self::is_special(&error) {
+                not_a_file()
+            } else {
+                unreadable(error.to_string())
+            }
+        })?;
+        let metadata = file
+            .metadata()
+            .map_err(|error| unreadable(error.to_string()))?;
+
+        if !metadata.is_file() {
+            return Err(not_a_file());
+        }
+
+        let mut bytes = Vec::new();
+
+        file.take(Self::FILE_MAX_LENGTH + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| unreadable(error.to_string()))?;
+
+        if bytes.len() as u64 > Self::FILE_MAX_LENGTH {
+            return Err(VariableFileError::TooLarge {
+                variable: variable.to_owned(),
+                path: path.to_owned(),
+            });
+        }
+
+        let content = String::from_utf8(bytes).map_err(|_| unreadable("not UTF-8".to_owned()))?;
+
+        Ok(content.trim().to_owned())
+    }
+
+    /// The file at `path`, opened to read without waiting for a writer: a FIFO opens at once, and `fstat` then says it
+    /// is no regular file.
+    fn open_secret_file(path: &Path) -> io::Result<File> {
+        let mut options = OpenOptions::new();
+
+        options.read(true);
+
+        #[cfg(unix)]
+        options.custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_NOCTTY);
+
+        options.open(path)
+    }
+
+    /// Whether the open failed on what is no regular file: a device with nothing behind it, as `ENXIO` says.
+    fn is_special(error: &io::Error) -> bool {
+        #[cfg(unix)]
+        {
+            error.raw_os_error() == Some(nix::libc::ENXIO)
+        }
+
+        #[cfg(not(unix))]
+        {
+            let _ = error;
+            false
         }
     }
 
@@ -204,7 +282,7 @@ impl fmt::Debug for VariableValue {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum VariableFileError {
-    /// The file that the `_FILE` variable names cannot be read: missing, unreadable, or not UTF-8.
+    /// The file that the `_FILE` variable names cannot be read: missing, not allowed, or not UTF-8.
     #[error("{variable}: {} cannot be read: {reason}", path.display())]
     Unreadable {
         /// The `_FILE` variable.
@@ -213,6 +291,24 @@ pub enum VariableFileError {
         path: PathBuf,
         /// Why the read failed.
         reason: String,
+    },
+
+    /// The file that the `_FILE` variable names is no regular file: a FIFO, a device or a folder.
+    #[error("{variable}: {} is not a regular file", path.display())]
+    NotAFile {
+        /// The `_FILE` variable.
+        variable: String,
+        /// The file it names.
+        path: PathBuf,
+    },
+
+    /// The file that the `_FILE` variable names holds more than [`Environment::FILE_MAX_LENGTH`] bytes.
+    #[error("{variable}: {} is larger than {} bytes", path.display(), Environment::FILE_MAX_LENGTH)]
+    TooLarge {
+        /// The `_FILE` variable.
+        variable: String,
+        /// The file it names.
+        path: PathBuf,
     },
 
     /// Both the variable and its `_FILE` are set.
@@ -280,6 +376,67 @@ mod tests {
             assert_eq!(value.text, "s3cret", "{content:?}");
             assert_eq!(value.file.as_deref(), Some(Path::new(&path)));
         }
+    }
+
+    #[test]
+    fn reads_a_file_empty_once_trimmed_as_not_set() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+
+        for content in ["", "\n", " \r\n\t"] {
+            let path = file(dir.path(), "token", content);
+
+            assert_eq!(
+                read("TOKEN", &[("TOKEN_FILE", &path)]),
+                Ok(None),
+                "{content:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_what_is_no_regular_file_without_waiting_on_it() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let fifo = dir.path().join("fifo");
+
+        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).expect("the FIFO is made");
+
+        for path in [fifo, "/dev/zero".into(), dir.path().to_owned()] {
+            let error = read("TOKEN", &[("TOKEN_FILE", &path.display().to_string())])
+                .expect_err("no regular file");
+
+            assert_eq!(
+                error,
+                VariableFileError::NotAFile {
+                    variable: "TOKEN_FILE".to_owned(),
+                    path: path.clone(),
+                }
+            );
+            assert_eq!(
+                error.to_string(),
+                format!("TOKEN_FILE: {} is not a regular file", path.display())
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_file_larger_than_the_most_a_secret_holds() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let most = usize::try_from(Environment::FILE_MAX_LENGTH).expect("a length");
+        let largest = file(dir.path(), "largest", &"a".repeat(most));
+        let larger = file(dir.path(), "larger", &"a".repeat(most + 1));
+
+        assert!(matches!(
+            read("TOKEN", &[("TOKEN_FILE", &largest)]),
+            Ok(Some(_))
+        ));
+        assert_eq!(
+            read("TOKEN", &[("TOKEN_FILE", &larger)]),
+            Err(VariableFileError::TooLarge {
+                variable: "TOKEN_FILE".to_owned(),
+                path: larger.clone().into(),
+            })
+        );
     }
 
     #[test]

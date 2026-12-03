@@ -319,11 +319,12 @@ The hash goes in one of two places:
   history, where it can be attacked offline: keep the store private.
 
 With neither, no password signs the user in, and the identity provider alone may. The environment, and the file each
-`_FILE` names, are read when Hangar starts; `hangar.yml` at each request.
+`_FILE` names, are read when Hangar starts: restart Hangar after changing one. `hangar.yml` is read at each request.
 
 A hash of the environment is checked as the file's is. While one that a user takes is wrong, the server signs
-nobody in, and its log names the variable, and the file for a `_FILE` that cannot be read or holds no hash. So too when two users with no `passwordHash` have names that give the
-same variable, and the environment sets it: give one of them a `passwordHash`, or another name.
+nobody in, and its log names the variable, and the file for a `_FILE` that cannot be read or holds no hash. So too
+when two users with no `passwordHash` have names that give the same variable, and the environment sets it: give one of
+them a `passwordHash`, or another name.
 
 The identity provider, when the server has one (see [development](development.md#signing-in)),
 signs in only a user this list references: the one whose `oidcSubject` is the subject it gives,
