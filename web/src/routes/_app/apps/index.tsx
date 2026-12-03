@@ -177,8 +177,11 @@ function AppsPage() {
           <h1 className="text-2xl font-semibold">{m.apps_list_title()}</h1>
           <p className="text-sm text-muted-foreground">{m.apps_list_description()}</p>
         </div>
-        {/* As wide as the three menus, the categories' shown only once the apps have some: nothing moves as they come. */}
-        <div className="flex min-w-72 flex-wrap items-center justify-end gap-2">
+        {/*
+          From `sm`, as wide as the three menus with a badge each, the categories' shown only once the apps have some
+          (347 px in Chromium): nothing moves as they come. Narrower, the menus wrap from the left, as the header does.
+        */}
+        <div className="flex flex-wrap items-center gap-2 sm:min-w-[22rem] sm:justify-end">
           <AppsFilterMenus projects={projects} />
         </div>
       </div>

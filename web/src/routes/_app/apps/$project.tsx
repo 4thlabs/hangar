@@ -3,7 +3,6 @@ import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { BoxIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, PencilIcon } from "lucide-react";
 import type { ProjectDetail, ProjectSummary } from "#libs/api";
 import { missingValue } from "#libs/format";
-import { backupsQueries } from "#modules/apps/api/backups-queries.ts";
 import { composeQueries } from "#modules/apps/api/compose-queries.ts";
 import { BackupsCard } from "#modules/apps/components/backups-card.tsx";
 import { ComposeDialogs } from "#modules/apps/components/compose-operations.tsx";
@@ -40,12 +39,12 @@ import { m } from "#paraglide/messages.js";
 export const Route = createFileRoute("/_app/apps/$project")({
   // Warmed, not waited for (ADR 0002, rule 15): from a link's hover, and on a full load before the page's code has
   // come. The client's default `staleTime` keeps them fresh for 15 seconds, so that the page that mounts reads
-  // nothing again. The stats are a stream, which the page opens.
+  // nothing again. The stats are a stream, which the page opens. The backups are not warmed: their read lists a folder
+  // on the disk, which a hover alone must not wake (#256); their card, the last block, reads them as it mounts.
   loader: ({ context, params }) => {
     void context.queryClient.prefetchQuery(dockerQueries.project(params.project));
     void context.queryClient.prefetchQuery(dockerQueries.overview());
     void context.queryClient.prefetchQuery(composeQueries.batches());
-    void context.queryClient.prefetchQuery(backupsQueries.status(params.project));
   },
   component: AppDetailPage,
 });
@@ -127,13 +126,14 @@ type AppHeaderProps = {
 };
 
 /**
- * The head of an app's page: its name at once, then how it runs and what it is made of once read, on a line kept
- * meanwhile, so that nothing below moves as they come.
+ * The head of an app's page: its name at once, then its icon, how it runs and what it is made of once read, in places
+ * kept meanwhile, so that nothing moves as they come but for an app with no icon, whose name takes its place.
  */
 function AppHeader({ project, summary }: AppHeaderProps) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
+        {summary === undefined && <span aria-hidden="true" className="size-7" />}
         {summary?.icon && <img src={summary.icon} alt="" className="size-7 object-contain" />}
         <h1 className="text-2xl font-semibold">{project}</h1>
         {summary && (
@@ -218,7 +218,8 @@ function AppDetailPage() {
  */
 function AppDetail({ project }: { project: string }) {
   const { data, error, refetch, isRefetching } = useQuery(dockerQueries.project(project));
-  const compose = useComposeCommand([project]);
+  // No command, nor its editor, on an app that may not be installed: the buttons show disabled until it is read.
+  const compose = useComposeCommand(data ? [project] : []);
 
   return (
     <main>
@@ -234,10 +235,17 @@ function AppDetail({ project }: { project: string }) {
           <AppHeader project={project} summary={data?.summary} />
           <ProjectActions compose={compose} project={project}>
             {/* A link, not a button: a middle click opens the editor in a new tab. */}
-            <Link to="/store/$id/edit" params={{ id: project }} className={buttonVariants({ variant: "outline" })}>
-              <PencilIcon data-icon="inline-start" />
-              {m.apps_detail_edit()}
-            </Link>
+            {data ? (
+              <Link to="/store/$id/edit" params={{ id: project }} className={buttonVariants({ variant: "outline" })}>
+                <PencilIcon data-icon="inline-start" />
+                {m.apps_detail_edit()}
+              </Link>
+            ) : (
+              <Button type="button" variant="outline" disabled>
+                <PencilIcon data-icon="inline-start" />
+                {m.apps_detail_edit()}
+              </Button>
+            )}
           </ProjectActions>
           <AppLiveStats detail={data} />
         </>
