@@ -1,18 +1,14 @@
 //! Frigate: how its detection runs, and its latest events, and the thumbnail of each event, relayed.
 
-use std::collections::HashMap;
-use std::fmt;
-use std::marker::PhantomData;
-use std::sync::Arc;
-
 use futures::future::OptionFuture;
 use hangar_api::{FrigateData, FrigateDetector, FrigateEvent, FrigateRead, FrigateStats, Limit};
 use quoll::{Bytes, client};
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
+use std::collections::HashMap;
+use std::fmt;
+use std::marker::PhantomData;
 
-use super::cache::Part;
-use super::clients::Clients;
 use super::error::{Found, LoadError};
 use super::{Image, Locator, Moment, Service};
 
@@ -112,35 +108,20 @@ struct Detector {
     inference_speed: f64,
 }
 
-/// Frigate, as the widgets read it: its clients, and its parts, each kept by its call.
-#[derive(Debug)]
-pub(super) struct Frigate {
-    clients: Arc<Clients<FrigateApiClient>>,
-    stats: Part<(), FrigateStats>,
-    /// The latest events, by how many.
-    events: Part<Limit<50>, Vec<FrigateEvent>>,
-}
+/// Frigate, as the widgets read it.
+pub(super) struct Frigate;
 
 impl Frigate {
-    /// No client and no part kept yet.
-    pub(super) fn new() -> Self {
-        Self {
-            clients: Clients::new(Self::client),
-            stats: Part::new("Frigate stats"),
-            events: Part::new("Frigate events"),
-        }
-    }
-
     /// The parts `read` asks of the Frigate `locator` finds.
     pub(super) async fn read(
-        &self,
         locator: &Locator,
         read: FrigateRead,
-    ) -> Result<FrigateData, Arc<LoadError>> {
+    ) -> Result<FrigateData, LoadError> {
         let FrigateRead { stats, events } = read;
+        let client = &Self::client(&locator.service().await?)?;
         let (stats, events) = tokio::join!(
-            OptionFuture::from(stats.then(|| self.stats(locator))),
-            OptionFuture::from(events.map(|limit| self.events(locator, limit))),
+            OptionFuture::from(stats.then(|| Self::stats(client))),
+            OptionFuture::from(events.map(|limit| Self::events(client, limit))),
         );
 
         Ok(FrigateData {
@@ -149,15 +130,10 @@ impl Frigate {
         })
     }
 
-    /// The thumbnail of the event `id`, `None` when Frigate has no such event.
-    pub(super) async fn thumbnail(
-        &self,
-        locator: &Locator,
-        id: &str,
-    ) -> Result<Option<Bytes>, LoadError> {
-        self.clients
-            .of(locator)
-            .await?
+    /// The thumbnail of the event `id`, `None` when Frigate has no such event, from a client built for it: an image is
+    /// not kept, the browser keeps it a day.
+    pub(super) async fn thumbnail(locator: &Locator, id: &str) -> Result<Option<Bytes>, LoadError> {
+        Self::client(&locator.service().await?)?
             .nvr()
             .thumbnail(id)
             .await
@@ -171,58 +147,49 @@ impl Frigate {
     }
 
     /// How the detection runs: its cameras, its detectors in the order of Frigate's config.
-    async fn stats(&self, locator: &Locator) -> Result<FrigateStats, Arc<LoadError>> {
-        self.stats
-            .get(locator, &self.clients, (), |client| async move {
-                let stats = client
-                    .nvr()
-                    .stats()
-                    .await
-                    .map_err(LoadError::call("read Frigate's stats"))?;
-
-                Ok(FrigateStats {
-                    camera_count: stats.cameras.len() as u64,
-                    detection_fps: stats.detection_fps,
-                    detectors: stats
-                        .detectors
-                        .0
-                        .into_iter()
-                        .map(|(name, detector)| FrigateDetector {
-                            name,
-                            inference_speed: detector.inference_speed,
-                        })
-                        .collect(),
-                })
-            })
+    async fn stats(client: &FrigateApiClient) -> Result<FrigateStats, LoadError> {
+        let stats = client
+            .nvr()
+            .stats()
             .await
+            .map_err(LoadError::call("read Frigate's stats"))?;
+
+        Ok(FrigateStats {
+            camera_count: stats.cameras.len() as u64,
+            detection_fps: stats.detection_fps,
+            detectors: stats
+                .detectors
+                .0
+                .into_iter()
+                .map(|(name, detector)| FrigateDetector {
+                    name,
+                    inference_speed: detector.inference_speed,
+                })
+                .collect(),
+        })
     }
 
     /// The `limit` latest events, newest first, each with its thumbnail named for the relay.
     async fn events(
-        &self,
-        locator: &Locator,
+        client: &FrigateApiClient,
         limit: Limit<50>,
-    ) -> Result<Vec<FrigateEvent>, Arc<LoadError>> {
-        self.events
-            .get(locator, &self.clients, limit, move |client| async move {
-                let events = client
-                    .nvr()
-                    .events(limit.get())
-                    .await
-                    .map_err(LoadError::call("list Frigate's events"))?;
-
-                Ok(events
-                    .into_iter()
-                    .map(|event| FrigateEvent {
-                        thumbnail_id: Image::FrigateThumbnail(event.id.clone()).to_string(),
-                        id: event.id,
-                        camera: event.camera,
-                        label: event.label,
-                        sub_label: event.sub_label,
-                        start_time: Moment::from_seconds(event.start_time),
-                    })
-                    .collect())
-            })
+    ) -> Result<Vec<FrigateEvent>, LoadError> {
+        let events = client
+            .nvr()
+            .events(limit.get())
             .await
+            .map_err(LoadError::call("list Frigate's events"))?;
+
+        Ok(events
+            .into_iter()
+            .map(|event| FrigateEvent {
+                thumbnail_id: Image::FrigateThumbnail(event.id.clone()).to_string(),
+                id: event.id,
+                camera: event.camera,
+                label: event.label,
+                sub_label: event.sub_label,
+                start_time: Moment::from_seconds(event.start_time),
+            })
+            .collect())
     }
 }

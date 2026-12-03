@@ -90,7 +90,6 @@ struct Reads {
     /// Finnhub's public API, at the address and with the key of the server's settings.
     finnhub_api: FixedService,
     forgejo: Forgejo,
-    frigate: Frigate,
     github: Github,
     jellyfin: Jellyfin,
     tcg_collector: TcgCollector,
@@ -138,7 +137,6 @@ impl ServicesState {
                     .map(|key| key.expose().to_owned()),
             },
             forgejo: Forgejo::new(),
-            frigate: Frigate::new(),
             github: Github::new(),
             jellyfin: Jellyfin::new(),
             tcg_collector: TcgCollector::new(),
@@ -440,7 +438,7 @@ impl Reads {
     ) -> Result<FrigateData, Arc<LoadError>> {
         let locator = self.card_locator(&Declared::of(kind))?;
 
-        self.frigate.read(&locator, read).await
+        Ok(Frigate::read(&locator, read).await?)
     }
 
     async fn github(

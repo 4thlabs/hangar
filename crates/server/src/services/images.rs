@@ -8,6 +8,7 @@ use hangar_api::ErrorCode;
 use quoll::Bytes;
 use strum::{EnumIter, IntoEnumIterator};
 
+use super::frigate::Frigate;
 use super::{Declared, ServicesState};
 
 /// An image a service holds, as the server names it in a part: `<kind>.<the service's id>`. `parse` walks every variant,
@@ -151,7 +152,7 @@ impl ServicesState {
         let locator = reads.locator(&found, Some(declared)).ok_or_else(unknown)?;
         let fetched = match &image {
             Image::JellyfinPoster(item) => reads.jellyfin.poster(&locator, item).await,
-            Image::FrigateThumbnail(event) => reads.frigate.thumbnail(&locator, event).await,
+            Image::FrigateThumbnail(event) => Frigate::thumbnail(&locator, event).await,
             Image::TcgCard(card) => reads.tcg_collector.image(&locator, card).await,
         };
         let fetched = fetched.map_err(|error| Self::unavailable(&placement, &error))?;
