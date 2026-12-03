@@ -1,6 +1,6 @@
 //! tcg-collector: the cards a widget follows, as its catalog has them, and their prices, and their images, relayed.
 
-use futures::future::{self, OptionFuture};
+use futures::future::OptionFuture;
 use hangar_api::{
     TcgCard, TcgCardPrices, TcgCollectorData, TcgCollectorRead, TcgDailyPrices, TcgFollowedCard,
     TcgPrices,
@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use super::card::Card as CardOf;
 use super::error::{Found, LoadError};
+use super::fan_out::FanOut;
 use super::{Declared, Image, Service};
 
 quoll::api! {
@@ -112,9 +113,11 @@ impl CardOf for TcgCollector {
             cards: listed,
             prices,
         } = read;
+        // One bound for the two parts: 2 calls a card.
+        let fan_out = FanOut::new();
         let (listed, prices) = tokio::join!(
-            OptionFuture::from(listed.then(|| Self::cards(client, cards))),
-            OptionFuture::from(prices.then(|| Self::prices(client, days, cards))),
+            OptionFuture::from(listed.then(|| Self::cards(client, &fan_out, cards))),
+            OptionFuture::from(prices.then(|| Self::prices(client, &fan_out, days, cards))),
         );
 
         Ok(TcgCollectorData {
@@ -143,72 +146,75 @@ impl TcgCollector {
             .map_err(LoadError::call("fetch an image of tcg-collector's"))
     }
 
-    /// The catalog's entry of each of `cards`, in their order, all asked at once.
+    /// The catalog's entry of each of `cards`, in their order, a few asked at once.
     async fn cards(
         client: &TcgCollectorApiClient,
+        fan_out: &FanOut,
         cards: &[FollowedCard],
     ) -> Result<Vec<TcgFollowedCard>, LoadError> {
-        future::try_join_all(cards.iter().map(|followed| async move {
-            let (game, product) = (followed.game, followed.product);
-            let listing = client
-                .catalog()
-                .card(game, product)
-                .await
-                .map_err(LoadError::call(format!(
-                    "read the card {} of tcg-collector",
-                    image_id(followed)
-                )))?;
+        fan_out
+            .each(cards.iter().map(|followed| async move {
+                let (game, product) = (followed.game, followed.product);
+                let listing =
+                    client
+                        .catalog()
+                        .card(game, product)
+                        .await
+                        .map_err(LoadError::call(format!(
+                            "read the card {} of tcg-collector",
+                            image_id(followed)
+                        )))?;
 
-            Ok::<_, LoadError>(TcgFollowedCard {
-                game,
-                product,
-                image_id: Image::TcgCard(image_id(followed)).to_string(),
-                card: listing.card.map(|card| TcgCard {
-                    name: card.name,
-                    expansion: card.expansion,
-                    version: card.version,
-                    trend: card.trend,
-                    low: card.low,
-                    trend_foil: card.trend_foil,
-                }),
-            })
-        }))
-        .await
+                Ok::<_, LoadError>(TcgFollowedCard {
+                    game,
+                    product,
+                    image_id: Image::TcgCard(image_id(followed)).to_string(),
+                    card: listing.card.map(|card| TcgCard {
+                        name: card.name,
+                        expansion: card.expansion,
+                        version: card.version,
+                        trend: card.trend,
+                        low: card.low,
+                        trend_foil: card.trend_foil,
+                    }),
+                })
+            }))
+            .await
     }
 
-    /// The prices over `days` of each of `cards`, in their order, all asked at once.
+    /// The prices over `days` of each of `cards`, in their order, a few asked at once.
     async fn prices(
         client: &TcgCollectorApiClient,
+        fan_out: &FanOut,
         days: u16,
         cards: &[FollowedCard],
     ) -> Result<TcgPrices, LoadError> {
-        let curves = future::try_join_all(cards.iter().map(|followed| async move {
-            let (game, product) = (followed.game, followed.product);
-            let daily =
-                client
-                    .catalog()
-                    .daily(game, product, days)
-                    .await
-                    .map_err(LoadError::call(format!(
-                        "read the prices of the card {} of tcg-collector",
-                        image_id(followed)
-                    )))?;
+        let curves =
+            fan_out
+                .each(cards.iter().map(|followed| async move {
+                    let (game, product) = (followed.game, followed.product);
+                    let daily = client.catalog().daily(game, product, days).await.map_err(
+                        LoadError::call(format!(
+                            "read the prices of the card {} of tcg-collector",
+                            image_id(followed)
+                        )),
+                    )?;
 
-            Ok::<_, LoadError>(TcgCardPrices {
-                game,
-                product,
-                history: daily
-                    .days
-                    .into_iter()
-                    .map(|day| TcgDailyPrices {
-                        day: day.day,
-                        trend: day.trend,
-                        low: day.low,
+                    Ok::<_, LoadError>(TcgCardPrices {
+                        game,
+                        product,
+                        history: daily
+                            .days
+                            .into_iter()
+                            .map(|day| TcgDailyPrices {
+                                day: day.day,
+                                trend: day.trend,
+                                low: day.low,
+                            })
+                            .collect(),
                     })
-                    .collect(),
-            })
-        }))
-        .await?;
+                }))
+                .await?;
 
         Ok(TcgPrices {
             days,

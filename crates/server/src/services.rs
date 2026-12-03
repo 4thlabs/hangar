@@ -7,6 +7,7 @@ mod backrest;
 mod beszel;
 mod card;
 mod error;
+mod fan_out;
 mod finnhub;
 mod forgejo;
 mod frigate;

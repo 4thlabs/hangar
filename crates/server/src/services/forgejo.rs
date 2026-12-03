@@ -4,7 +4,6 @@
 //! failure fails it, and it keeps its last value.
 
 use futures::future::OptionFuture;
-use futures::{StreamExt, TryStreamExt, stream};
 use hangar_api::{ForgejoData, ForgejoRead, ForgejoRepository, ForgejoRun};
 use jiff::Timestamp;
 use quoll::client;
@@ -12,6 +11,7 @@ use serde::Deserialize;
 
 use super::card::Card;
 use super::error::{Found, LoadError, Missing, gathered};
+use super::fan_out::FanOut;
 use super::{Declared, Service};
 
 quoll::api! {
@@ -88,15 +88,13 @@ struct Run {
 /// Forgejo's default largest page: so the most runs a repository is asked for.
 const PAGE_SIZE: u32 = 50;
 
-/// The most pages a list of repositories is read in, 5,000 repositories at Forgejo's default limit: past them, the
-/// card fails rather than read on, as a Forgejo or a proxy that ignores `page` answers the same page for ever.
-const MAX_PAGES: u32 = 100;
+/// The most pages a list of repositories is read in: no bound of the card's, 50,000 repositories at Forgejo's default
+/// limit, but one against a Forgejo or a proxy that ignores `page` and answers the same page for ever, which fails the
+/// card rather than read on.
+const MAX_PAGES: u32 = 1000;
 
 /// The statuses of a run that has not finished: running, or waiting for a runner or an approval.
 const ACTIVE_STATUSES: [&str; 3] = ["running", "waiting", "blocked"];
-
-/// How many repositories are asked for their runs at once.
-const CONCURRENT_CALLS: usize = 8;
 
 /// Forgejo, as the widgets read it.
 pub(super) struct Forgejo;
@@ -138,7 +136,10 @@ impl Card for Forgejo {
             });
         }
 
-        let forgejo = Calls { client };
+        let forgejo = Calls {
+            client,
+            fan_out: FanOut::new(),
+        };
         let listed = forgejo.repositories(owners).await?;
         let runs = OptionFuture::from(runs.then(|| forgejo.runs(&listed))).await;
 
@@ -161,28 +162,29 @@ fn rfc3339(text: &str) -> String {
         .map_or_else(|_| text.to_owned(), |time| format!("{time:.3}"))
 }
 
-/// What each of `calls` gives, merged, at most [`CONCURRENT_CALLS`] at once, the items missing left out: each call
-/// gives what its item has, or why it is missing. The first call that fails fails the part, and the card keeps its last
-/// value: a call that fails is no fact of the data. So does a fan-out whose every item is withheld from the key, the
-/// error to `action`.
-async fn gather<T, F>(calls: Vec<F>, action: impl FnOnce() -> String) -> Result<Vec<T>, LoadError>
-where
-    F: Future<Output = Result<Result<Vec<T>, Missing>, LoadError>>,
-{
-    let items: Vec<Result<Vec<T>, Missing>> = stream::iter(calls)
-        .buffer_unordered(CONCURRENT_CALLS)
-        .try_collect()
-        .await?;
-
-    Ok(gathered(items, action)?.into_iter().flatten().collect())
-}
-
-/// The calls of a load, with its client.
+/// The calls of a load, with its client, at most [`CONCURRENT_CALLS`](super::fan_out::CONCURRENT_CALLS) at once.
 struct Calls<'a> {
     client: &'a ForgejoApiClient,
+    fan_out: FanOut,
 }
 
 impl Calls<'_> {
+    /// What each of `calls` gives, merged, the items missing left out: each call gives what its item has, or why it is
+    /// missing. The first call that fails fails the part, and the card keeps its last value: a call that fails is no
+    /// fact of the data. So does a fan-out whose every item is withheld from the key, the error to `action`.
+    async fn gather<T, F>(
+        &self,
+        calls: Vec<F>,
+        action: impl FnOnce() -> String,
+    ) -> Result<Vec<T>, LoadError>
+    where
+        F: Future<Output = Result<Result<Vec<T>, Missing>, LoadError>>,
+    {
+        let items = self.fan_out.each(calls).await?;
+
+        Ok(gathered(items, action)?.into_iter().flatten().collect())
+    }
+
     /// The repositories of `owners`, or every one the key sees.
     async fn repositories(&self, owners: Option<&[String]>) -> Result<Vec<Repository>, LoadError> {
         let Some(owners) = owners else {
@@ -190,7 +192,7 @@ impl Calls<'_> {
         };
         let calls: Vec<_> = owners.iter().map(|owner| self.owned(owner)).collect();
 
-        gather(calls, || {
+        self.gather(calls, || {
             format!(
                 "list the repositories of any of the owners on Forgejo: {}",
                 owners.join(", ")
@@ -207,7 +209,7 @@ impl Calls<'_> {
             .map(|repository| self.active_runs(repository))
             .collect();
 
-        gather(calls, || {
+        self.gather(calls, || {
             "list the runs of any of the repositories on Forgejo".to_owned()
         })
         .await

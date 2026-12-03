@@ -303,9 +303,9 @@ impl StoreFiles {
     }
 
     /// Says that a file of the store changed, `hangar.yml`, `.env.global` or an app's, or an app was linked or
-    /// unlinked: the four values are read again, and the followers of [`changes`](Self::changes) told. The watcher says
-    /// so of every writer it sees; the server of each write it makes, so that the next read sees it without waiting for
-    /// the watcher.
+    /// unlinked: the three values are read again, and the followers of [`changes`](Self::changes) told. The watcher
+    /// says so of every writer it sees; the server of each write it makes, so that the next read sees it without
+    /// waiting for the watcher.
     pub(crate) fn changed(&self) {
         self.values.changed();
     }

@@ -112,7 +112,7 @@ All notable changes to Hangar are written in this file. The format follows
   (#271).
 - The Forgejo card lists every repository of a Forgejo that caps its pages below 50, with `MAX_RESPONSE_ITEMS`: it
   read a short page as the last, and left out the rest. A listing now ends on an empty page, and fails the card past
-  100 pages rather than read on for ever (#277).
+  1,000 pages rather than read on for ever, as on a proxy that ignores the page asked (#277).
 
 ## [2.1.0] - 2026-11-29
 

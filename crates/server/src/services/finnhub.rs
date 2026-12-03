@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::future::{self, OptionFuture};
+use futures::future::OptionFuture;
 use hangar_api::{FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead};
 use jiff::Timestamp;
 use quoll::client;
@@ -18,6 +18,7 @@ use serde::Deserialize;
 
 use super::card::Card;
 use super::error::{LoadError, Missing, gathered, is_withheld};
+use super::fan_out::FanOut;
 use super::{Declared, Service};
 use crate::failure::Failure;
 
@@ -111,10 +112,12 @@ impl Card for Finnhub {
             profiles,
             closes,
         } = read;
+        // One bound for the three parts: 3 calls a symbol.
+        let fan_out = FanOut::new();
         let (quotes, profiles, closes) = tokio::join!(
-            OptionFuture::from(quotes.then(|| Self::quotes(client, symbols))),
-            OptionFuture::from(profiles.then(|| Self::profiles(client, symbols))),
-            OptionFuture::from(closes.then(|| Self::closes(client, symbols))),
+            OptionFuture::from(quotes.then(|| Self::quotes(client, &fan_out, symbols))),
+            OptionFuture::from(profiles.then(|| Self::profiles(client, &fan_out, symbols))),
+            OptionFuture::from(closes.then(|| Self::closes(client, &fan_out, symbols))),
         );
 
         Ok(FinnhubData {
@@ -134,10 +137,12 @@ impl Finnhub {
     /// keeps its last value.
     async fn quotes(
         client: &FinnhubApiClient,
+        fan_out: &FanOut,
         symbols: &[String],
     ) -> Result<Vec<FinnhubQuote>, LoadError> {
-        let quotes =
-            future::try_join_all(symbols.iter().map(|symbol| Self::quote(client, symbol))).await?;
+        let quotes = fan_out
+            .each(symbols.iter().map(|symbol| Self::quote(client, symbol)))
+            .await?;
         let mut quoted = Vec::with_capacity(quotes.len());
         let mut refused = None;
 
@@ -200,11 +205,12 @@ impl Finnhub {
     /// rather than of the data.
     async fn profiles(
         client: &FinnhubApiClient,
+        fan_out: &FanOut,
         symbols: &[String],
     ) -> Result<Vec<FinnhubProfile>, LoadError> {
-        let profiles =
-            future::try_join_all(symbols.iter().map(|symbol| Self::profile(client, symbol)))
-                .await?;
+        let profiles = fan_out
+            .each(symbols.iter().map(|symbol| Self::profile(client, symbol)))
+            .await?;
 
         gathered(
             profiles
@@ -284,11 +290,12 @@ impl Finnhub {
     /// The daily closes of each of `symbols` over the last month, in their order.
     async fn closes(
         client: &FinnhubApiClient,
+        fan_out: &FanOut,
         symbols: &[String],
     ) -> Result<Vec<FinnhubCloses>, LoadError> {
-        let closes =
-            future::try_join_all(symbols.iter().map(|symbol| Self::closes_of(client, symbol)))
-                .await?;
+        let closes = fan_out
+            .each(symbols.iter().map(|symbol| Self::closes_of(client, symbol)))
+            .await?;
 
         Ok(symbols
             .iter()

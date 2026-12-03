@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use std::time::Duration;
 
-use super::{Down, Fixture, keeps_through_a_failed_reload};
+use super::{Down, Fixture, advance, keeps_through_a_failed_reload};
 
 /// The repositories the fake was asked the runs of, in no order.
 #[derive(Debug, Clone, Default)]
@@ -526,6 +526,131 @@ async fn fails_a_card_whose_owner_goes_missing_past_its_first_page_rather_than_c
 
         assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY), "{owners}");
     }
+}
+
+/// What the server logs on the thread of a test that captures it: a buffer the test reads.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+thread_local! {
+    /// The buffer of this thread's test, when it captures what is logged.
+    static CAPTURED: std::cell::RefCell<Option<Captured>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The writer of the one subscriber of the tests: into the buffer of the thread that logs, if its test captures, else
+/// nowhere. One global subscriber rather than one per thread, whose interest tracing caches across threads.
+struct OnThisThread;
+
+impl std::io::Write for OnThisThread {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        CAPTURED.with(|captured| {
+            if let Some(Captured(log)) = &*captured.borrow() {
+                log.lock()
+                    .expect("one writer at a time")
+                    .extend_from_slice(bytes);
+            }
+        });
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Captured {
+    /// What is logged on this thread from now on, the test's runtime running every task of the server on it.
+    fn start() -> Self {
+        static SUBSCRIBER: std::sync::Once = std::sync::Once::new();
+
+        SUBSCRIBER.call_once(|| {
+            tracing::subscriber::set_global_default(
+                tracing_subscriber::fmt()
+                    .with_writer(|| OnThisThread)
+                    .with_ansi(false)
+                    .finish(),
+            )
+            .expect("the one subscriber of the tests");
+        });
+
+        let log = Self::default();
+
+        CAPTURED.with(|captured| *captured.borrow_mut() = Some(log.clone()));
+        log
+    }
+
+    /// How many warnings name Forgejo so far.
+    fn warnings(&self) -> usize {
+        let written = self.0.lock().expect("written").clone();
+
+        String::from_utf8(written)
+            .expect("UTF-8")
+            .lines()
+            .filter(|line| line.contains(" WARN ") && line.contains("Forgejo"))
+            .count()
+    }
+
+    /// Once `count` warnings name Forgejo, within 5 s, and none more a while after.
+    async fn warned(&self, count: usize) {
+        for _ in 0..250 {
+            if self.warnings() >= count {
+                break;
+            }
+
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(self.warnings(), count, "one log per failure");
+    }
+}
+
+#[tokio::test]
+async fn logs_each_failed_load_of_a_card_once_whether_a_reader_waited_for_it_or_not()
+-> quoll::Result<()> {
+    let log = Captured::start();
+    let down = Down::default();
+    let url = forgejo_down(Asked::default(), down.clone()).await;
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: forgejo-ci, column: 2, url: '{url}', ttl: 60, owners: [ana, fay] }}\n  - {{ type: forgejo-ci, \
+         column: 2, url: '{url}', owners: [eve] }}\n"
+    ));
+
+    fixture.env("FORGEJO_API_KEY=forgejo-token\n");
+
+    let server = fixture.serve().await;
+    let services = server.api().services();
+    // In the order of `hangar.yml`: the card of `ana` and `fay`, then that of `eve`, whose repositories fail.
+    let keys: Vec<String> = server
+        .placements()
+        .await
+        .into_iter()
+        .map(|placement| placement.key)
+        .collect();
+    let card = services.forgejo(&keys[0], BOTH).await?;
+
+    // A reload behind the stale card, which no reader waits for.
+    down.set();
+    advance(Duration::from_secs(61)).await;
+    assert_eq!(
+        services.forgejo(&keys[0], BOTH).await?,
+        card,
+        "served stale"
+    );
+    tokio::time::timeout(Duration::from_secs(5), down.failed(1))
+        .await
+        .expect("the reload calls Forgejo");
+    log.warned(1).await;
+
+    // A first load that fails, which two readers wait for.
+    let (first, second) = tokio::join!(
+        services.forgejo(&keys[1], BOTH),
+        services.forgejo(&keys[1], BOTH)
+    );
+
+    assert!(first.is_err() && second.is_err(), "no card kept");
+    log.warned(2).await;
+    Ok(())
 }
 
 #[tokio::test]
