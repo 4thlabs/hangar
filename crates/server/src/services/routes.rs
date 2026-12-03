@@ -92,11 +92,9 @@ impl ServicesServer for App {
         widget: String,
         read: GluetunRead,
     ) -> Result<Response<GluetunData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::Gluetun(_));
-        let card = services.card(&widget, is, &services.gluetun, read).await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.gluetun.get(&widget, read).await?,
+        ))
     }
 
     async fn jellyfin(

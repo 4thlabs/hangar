@@ -31,8 +31,7 @@ use std::time::Duration;
 
 use hangar_api::{
     ErrorCode, ForgejoData, ForgejoRead, FrigateData, FrigateRead, GithubData, GithubRead,
-    GluetunData, GluetunRead, JellyfinData, JellyfinRead, MinifluxData, MinifluxRead,
-    TcgCollectorData, TcgCollectorRead,
+    JellyfinData, JellyfinRead, MinifluxData, MinifluxRead, TcgCollectorData, TcgCollectorRead,
 };
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
@@ -72,7 +71,7 @@ pub(crate) struct ServicesState {
     forgejo: Cache<ForgejoData, (WidgetKind, ForgejoRead)>,
     frigate: Cache<FrigateData, (WidgetKind, FrigateRead)>,
     github: Cache<GithubData, (WidgetKind, GithubRead)>,
-    gluetun: Cache<GluetunData, (WidgetKind, GluetunRead)>,
+    gluetun: Cards<Gluetun>,
     jellyfin: Cache<JellyfinData, (WidgetKind, JellyfinRead)>,
     miniflux: Cache<MinifluxData, (WidgetKind, MinifluxRead)>,
     tcg_collector: Cache<TcgCollectorData, (WidgetKind, TcgCollectorRead)>,
@@ -159,11 +158,7 @@ impl ServicesState {
 
                 Reads::logged(&kind, &read, loaded)
             }),
-            gluetun: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.gluetun(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            gluetun: Cards::new(&reads),
             jellyfin: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
                 let loaded = reads.jellyfin(&kind, read).await;
 
@@ -416,16 +411,6 @@ impl Reads {
         let locator = self.card_locator(&found)?;
 
         self.github.read(&locator, repositories, read).await
-    }
-
-    async fn gluetun(
-        &self,
-        kind: &WidgetKind,
-        read: GluetunRead,
-    ) -> Result<GluetunData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind))?;
-
-        Ok(Gluetun::read(&locator, read).await?)
     }
 
     async fn jellyfin(
