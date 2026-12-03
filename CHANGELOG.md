@@ -22,9 +22,10 @@ All notable changes to Hangar are written in this file. The format follows
 - `HANGAR_SECRET`, `HANGAR_OIDC_CLIENT_SECRET`, `GITHUB_TOKEN` and `FINNHUB_API_KEY` can come from Docker secrets too,
   each through its `_FILE`, as `HANGAR_SECRET_FILE=/run/secrets/hangar_secret`, by the rules of the hashes' files: read
   once, when Hangar starts, the whitespace around the value left out, an empty file not set. A file that cannot be
-  read, is no regular file or is larger than 4 KiB, or a variable set beside its `_FILE`, stops the server, as any bad
-  setting does, and the log names the variable and the file, never the value. The `compose.yml` example shows
-  `HANGAR_SECRET_FILE` in its commented `secrets:` block (#286).
+  read, is no regular file or is larger than 4 KiB, an empty `HANGAR_SECRET_FILE`, or a variable set beside its
+  `_FILE`, stops the server, as any bad setting does, and the log names the `_FILE` variable and the file, never the
+  value. A value read from a file is not in Hangar's environment, so a stack that interpolates it from there needs it
+  in `.env.global`. The `compose.yml` example shows `HANGAR_SECRET_FILE` in its commented `secrets:` block (#286).
 
 ### Changed
 

@@ -7,7 +7,9 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
-use hangar_core::{DataDir, Environment, PasswordHashes, StoreError, VariableFileError};
+use hangar_core::{
+    DataDir, Environment, PasswordHashes, StoreError, VariableFileError, VariableValue,
+};
 
 pub use auth::{AuthSettings, OidcSettings};
 
@@ -294,19 +296,25 @@ impl Settings {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
 
+/// The value of `name`, from its variable or from the file its `_FILE` names, as [`Environment::variable_or_file`]
+/// reads it; `None` when neither is set.
+fn variable_or_file(
+    name: &str,
+    variable: impl Fn(&str) -> Option<String>,
+) -> Result<Option<VariableValue>, SettingError> {
+    Environment::variable_or_file(name, variable).map_err(|error| SettingError::File {
+        variable: Environment::file_variable(name),
+        error,
+    })
+}
+
 impl Secret {
-    /// The secret `name`, from its variable or from the file its `_FILE` names, as [`Environment::variable_or_file`]
-    /// reads it; `None` when neither is set.
+    /// The secret `name`, from its variable or from the file its `_FILE` names; `None` when neither is set.
     fn read(
-        name: &'static str,
+        name: &str,
         variable: impl Fn(&str) -> Option<String>,
     ) -> Result<Option<Self>, SettingError> {
-        Environment::variable_or_file(name, variable)
-            .map(|value| value.map(|value| Self(value.text)))
-            .map_err(|error| SettingError::File {
-                variable: name,
-                error,
-            })
+        variable_or_file(name, variable).map(|value| value.map(|value| Self(value.text)))
     }
 
     /// The value itself, for the call that sends it.
@@ -387,6 +395,18 @@ pub enum SettingError {
     #[error("HANGAR_SECRET must be at least 32 bytes: `openssl rand -base64 32` prints one")]
     ShortSecret,
 
+    /// The file `HANGAR_SECRET_FILE` names holds fewer than 32 bytes, once trimmed.
+    #[error(
+        "{variable}: {} must hold at least 32 bytes: `openssl rand -base64 32` prints one",
+        path.display()
+    )]
+    ShortSecretFile {
+        /// The `_FILE` variable.
+        variable: String,
+        /// The file it names.
+        path: PathBuf,
+    },
+
     /// A variable that another one set needs, as the provider's client id beside its issuer.
     #[error("{variable} is not set, which {by} needs")]
     NeededBy {
@@ -400,24 +420,36 @@ pub enum SettingError {
     /// the variables and the file, never the value.
     #[error("{error}")]
     File {
-        /// The secret's variable, without its `_FILE`.
-        variable: &'static str,
+        /// The `_FILE` variable.
+        variable: String,
         /// What is wrong with the file.
         error: VariableFileError,
+    },
+
+    /// A secret the server needs whose `_FILE` names a file that is empty, once trimmed: as an empty variable, it is
+    /// not set.
+    #[error("{variable}: {} is empty", path.display())]
+    EmptyFile {
+        /// The `_FILE` variable.
+        variable: String,
+        /// The file it names.
+        path: PathBuf,
     },
 }
 
 impl SettingError {
-    /// The variable at fault.
-    pub fn variable(&self) -> &'static str {
+    /// The variable at fault: a `_FILE` variable for an error of its file.
+    pub fn variable(&self) -> &str {
         match self {
             Self::NotSet { variable }
             | Self::NotAnAddress { variable, .. }
             | Self::NotAPort { variable, .. }
             | Self::NotAUrl { variable, .. }
             | Self::NotAnOrigin { variable, .. }
-            | Self::NeededBy { variable, .. }
-            | Self::File { variable, .. } => variable,
+            | Self::NeededBy { variable, .. } => variable,
+            Self::File { variable, .. }
+            | Self::ShortSecretFile { variable, .. }
+            | Self::EmptyFile { variable, .. } => variable,
             Self::DataDir { .. } => DataDir::VARIABLE,
             Self::NoPage { .. } => Settings::PAGE_DIR,
             Self::ShortSecret => AuthSettings::SECRET,
@@ -719,12 +751,15 @@ mod tests {
             ]))
             .expect_err("the file is missing");
 
-            assert_eq!(error.to_string(), format!("invalid environment: {name}"));
+            assert_eq!(
+                error.to_string(),
+                format!("invalid environment: {file_variable}")
+            );
             assert!(
                 matches!(
                     error.errors(),
                     [SettingError::File { variable, error: VariableFileError::Unreadable { .. } }]
-                        if *variable == name
+                        if *variable == file_variable
                 ),
                 "{name}: {:?}",
                 error.errors()
@@ -751,6 +786,7 @@ mod tests {
         .expect_err("both are set");
         let message = error.errors()[0].to_string();
 
+        assert_eq!(error.to_string(), "invalid environment: GITHUB_TOKEN_FILE");
         assert_eq!(
             message,
             "GITHUB_TOKEN and GITHUB_TOKEN_FILE are both set: keep one"
@@ -776,16 +812,18 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "invalid environment: PORT, FINNHUB_API_KEY, HANGAR_SECRET"
+            "invalid environment: PORT, FINNHUB_API_KEY_FILE, HANGAR_SECRET_FILE"
         );
         assert_eq!(
             error.errors()[2].to_string(),
-            "HANGAR_SECRET must be at least 32 bytes: `openssl rand -base64 32` prints one"
+            format!(
+                "HANGAR_SECRET_FILE: {short} must hold at least 32 bytes: `openssl rand -base64 32` prints one"
+            )
         );
     }
 
     #[test]
-    fn takes_an_empty_file_as_not_set() {
+    fn takes_an_empty_file_as_not_set_and_names_it_for_the_cookies_secret() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let empty = secret_file(&dir, "empty", "\n");
 
@@ -795,20 +833,49 @@ mod tests {
             read(&with_secret_files(&[("HANGAR_SECRET_FILE", &empty)])).expect_err("no secret");
 
         assert!(settings.github_token.is_none());
-        assert_eq!(error.errors()[0].to_string(), "HANGAR_SECRET is not set");
+        assert_eq!(error.to_string(), "invalid environment: HANGAR_SECRET_FILE");
+        assert_eq!(
+            error.errors()[0].to_string(),
+            format!("HANGAR_SECRET_FILE: {empty} is empty")
+        );
     }
 
     #[test]
-    fn reads_no_client_secret_file_without_a_provider() {
+    fn names_a_bad_client_secret_file_whatever_else_is_wrong() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let missing = dir.path().join("client_secret");
-
-        let settings = read(&with_required(&[(
+        let missing = missing.to_str().expect("a UTF-8 path");
+        let bad_url = read(&[
+            ("HANGAR_DATA_DIR", "/srv/hangar"),
+            ("HANGAR_STORE_URL", "https://example.com/store.git"),
+            ("DOMAIN", "example.com"),
+            ("HANGAR_URL", "hangar.example.com"),
+            ("HANGAR_SECRET", "0123456789abcdef0123456789abcdef"),
+            ("HANGAR_OIDC_CLIENT_SECRET_FILE", missing),
+        ])
+        .expect_err("refused");
+        let no_issuer = read(&with_required(&[
+            ("HANGAR_OIDC_CLIENT_ID", "hangar"),
+            ("HANGAR_OIDC_CLIENT_SECRET_FILE", missing),
+        ]))
+        .expect_err("refused");
+        let no_provider = read(&with_required(&[(
             "HANGAR_OIDC_CLIENT_SECRET_FILE",
-            missing.to_str().expect("a UTF-8 path"),
+            missing,
         )]))
-        .expect("the settings are valid");
+        .expect_err("refused");
 
-        assert!(settings.auth.oidc.is_none());
+        assert_eq!(
+            bad_url.to_string(),
+            "invalid environment: HANGAR_URL, HANGAR_OIDC_CLIENT_SECRET_FILE"
+        );
+        assert_eq!(
+            no_issuer.to_string(),
+            "invalid environment: HANGAR_OIDC_CLIENT_SECRET_FILE, HANGAR_OIDC_ISSUER"
+        );
+        assert_eq!(
+            no_provider.to_string(),
+            "invalid environment: HANGAR_OIDC_CLIENT_SECRET_FILE"
+        );
     }
 }
