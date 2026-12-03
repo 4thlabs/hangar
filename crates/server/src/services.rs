@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hangar_api::ErrorCode;
-use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
+use hangar_core::{Config, FollowedCard, GlobalEnv, ServiceOptions, StoreApp, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
 use quoll::Route;
 use quoll::client::{self, Builder, Contract};
@@ -35,6 +35,7 @@ use reqwest_middleware::Middleware;
 
 use crate::Settings;
 use crate::failure::Failure;
+use crate::store_files::StoreFiles;
 use crate::widgets::Placement;
 use backrest::Backrest;
 use beszel::Beszel;
@@ -68,11 +69,12 @@ pub(crate) struct ServicesState {
     tcg_collector: Cards<TcgCollector>,
 }
 
-/// What a card's load reads: the store, whose `hangar.yml` places the widgets and whose `.env.global` holds the
+/// What a card's load reads: the store's files, kept, whose `hangar.yml` places the widgets, whose apps name the
+/// services' containers and whose `.env.global` holds the
 /// services' keys, the domain, and the two services of the server's settings.
 #[derive(Debug)]
 struct Reads {
-    store: Arc<Store<Runtime>>,
+    files: StoreFiles,
     /// The domain the apps are served under, which a service's default address is under.
     domain: Arc<str>,
     /// GitHub's public API, at the address and with the token of the server's settings.
@@ -97,14 +99,10 @@ impl ServicesState {
     /// leaves its old card behind until the bound evicts it.
     const CARDS: usize = 1_000;
 
-    /// The services of the store of `settings`, read with `runtime`. Nothing is loaded before a card is read.
-    pub(crate) fn new(settings: &Settings, runtime: Runtime) -> Arc<Self> {
+    /// The services of the store whose files are `files`, and of `settings`. Nothing is loaded before a card is read.
+    pub(crate) fn new(settings: &Settings, files: StoreFiles) -> Arc<Self> {
         let reads = Arc::new(Reads {
-            store: Arc::new(Store::new(
-                settings.store_url.clone(),
-                settings.data_dir.clone(),
-                runtime,
-            )),
+            files,
             domain: settings.domain.as_str().into(),
             github_api: FixedService {
                 name: "github",
@@ -174,17 +172,17 @@ impl Reads {
         Self::placed(self.config().await?, key)
     }
 
-    /// `hangar.yml`, as the store has it now.
-    async fn config(&self) -> quoll::Result<Config> {
-        self.store
+    /// `hangar.yml`, as the store's files keep it.
+    async fn config(&self) -> quoll::Result<Arc<Config>> {
+        self.files
             .config()
             .await
-            .map_err(|error| Failure::store(ErrorCode::ConfigUnreadable, &error))
+            .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error).into())
     }
 
     /// The widget `config` places as `key`.
-    fn placed(config: Config, key: &str) -> quoll::Result<Placement> {
-        Placement::all(config.widgets)
+    fn placed(config: Arc<Config>, key: &str) -> quoll::Result<Placement> {
+        Placement::all(config.widgets.clone())
             .into_iter()
             .find(|placement| placement.key == key)
             .ok_or_else(|| ServicesState::unknown(key))
@@ -196,7 +194,7 @@ impl Reads {
         let app = |at: &ServiceAt<'_>| Origin::App {
             app: at.app,
             options: at.options.clone(),
-            store: Arc::clone(&self.store),
+            files: self.files.clone(),
             domain: Arc::clone(&self.domain),
         };
 
@@ -399,7 +397,7 @@ pub(crate) enum Origin {
     App {
         app: &'static str,
         options: ServiceOptions,
-        store: Arc<Store<Runtime>>,
+        files: StoreFiles,
         domain: Arc<str>,
     },
     /// One the server's settings give, as GitHub's public API.
@@ -413,9 +411,9 @@ impl Origin {
             Self::App {
                 app,
                 options,
-                store,
+                files,
                 domain,
-            } => Service::resolve(store, domain, app, options).await,
+            } => Service::resolve(files, domain, app, options).await,
             Self::Settings(fixed) => Ok(Service {
                 api: fixed.api.clone(),
                 key: fixed.key.clone(),
@@ -545,35 +543,37 @@ impl Service {
         format!("https://{container}.{domain}")
     }
 
-    /// The container `app` runs as, from the store's apps: `app` itself when the store has none of that id.
-    pub(crate) async fn container(store: &Store<Runtime>, app: &str) -> Result<String, LoadError> {
-        let apps = store.apps().await.map_err(|source| LoadError::Store {
-            what: "apps",
-            source,
-        })?;
-
-        Ok(apps
-            .into_iter()
+    /// The container `app` runs as, among the store's `apps`: `app` itself when the store has none of that id.
+    pub(crate) fn container(apps: &[StoreApp], app: &str) -> String {
+        apps.iter()
             .find(|candidate| candidate.id == app)
-            .map_or_else(|| app.to_owned(), |found| found.container_name))
+            .map_or_else(|| app.to_owned(), |found| found.container_name.clone())
     }
 
-    /// The service of `app` that `options` point at, with its key, read from `.env.global` now.
+    /// The service of `app` that `options` point at, with its key, from the store's apps and `.env.global` as `files`
+    /// keep them: read once, then again once Hangar writes them, not at each load.
     pub(crate) async fn resolve(
-        store: &Store<Runtime>,
+        files: &StoreFiles,
         domain: &str,
         app: &str,
         options: &ServiceOptions,
     ) -> Result<Self, LoadError> {
-        let container = Self::container(store, app).await?;
-        let key = store
-            .env()
-            .app_variable(&container, Self::KEY_SUFFIX)
-            .await
-            .map_err(|source| LoadError::Store {
-                what: "global environment",
-                source,
-            })?;
+        let (apps, variables) = tokio::try_join!(
+            async {
+                files.apps().await.map_err(|source| LoadError::Store {
+                    what: "apps",
+                    source,
+                })
+            },
+            async {
+                files.env().await.map_err(|source| LoadError::Store {
+                    what: "global environment",
+                    source,
+                })
+            },
+        )?;
+        let container = Self::container(&apps, app);
+        let key = GlobalEnv::app_variable_in(&variables, &container, Self::KEY_SUFFIX);
         let api = options
             .url
             .clone()
@@ -605,6 +605,8 @@ mod tests {
     use std::time::Duration;
 
     use hangar_core::{Config, DataDir, Runtime, Store, WidgetKind};
+
+    use crate::store_files::StoreFiles;
     use quoll_cache::{Cache, Policy};
 
     use super::{Declared, FixedService, Origin, ServiceAt, ServicesState};
@@ -815,18 +817,18 @@ mod tests {
         assert_eq!(declared[0].service(), None::<&ServiceAt<'_>>);
     }
 
-    /// A store in a directory of its own, with no app: its apps' containers are their ids.
-    fn store(dir: &tempfile::TempDir) -> Arc<Store<Runtime>> {
+    /// The files of a store in a directory of its own, with no app: its apps' containers are their ids.
+    fn files(dir: &tempfile::TempDir) -> StoreFiles {
         let data_dir = DataDir::new(dir.path()).expect("a data directory");
 
-        Arc::new(Store::new(
+        StoreFiles::new(Store::new(
             "https://example.com/store.git",
             data_dir,
             Runtime::new(),
         ))
     }
 
-    fn app(options: &str, store: &Arc<Store<Runtime>>) -> Origin {
+    fn app(options: &str, files: &StoreFiles) -> Origin {
         let config = config(&format!(
             "  - {{ type: jellyfin-latest, column: 1, user: ana{options} }}\n"
         ));
@@ -837,7 +839,7 @@ mod tests {
         Origin::App {
             app: at.app,
             options: at.options.clone(),
-            store: Arc::clone(store),
+            files: files.clone(),
             domain: "example.com".into(),
         }
     }
@@ -856,15 +858,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolves_a_store_app_s_service_at_each_load() {
+    async fn resolves_a_store_app_s_key_from_env_global_kept_until_hangar_writes_it() {
         let dir = tempfile::tempdir().expect("a directory");
-        let store = store(&dir);
-        let first = app("", &store).resolve().await.expect("resolved");
+        let files = files(&dir);
+        let env = dir.path().join(".env.global");
+        let key = || async { app("", &files).resolve().await.expect("resolved").key };
 
-        // `.env.global` can no longer be read: a load that resolves the service now fails.
-        std::fs::create_dir(dir.path().join(".env.global")).expect("created");
+        std::fs::write(&env, "JELLYFIN_API_KEY=first\n").expect("written");
 
-        assert_eq!(first.api, "https://jellyfin.example.com");
-        assert!(app("", &store).resolve().await.is_err());
+        assert_eq!(key().await.as_deref(), Some("first"));
+
+        // Written by hand: what the server kept stands until Hangar writes the file.
+        std::fs::write(&env, "JELLYFIN_API_KEY=second\n").expect("written");
+
+        assert_eq!(key().await.as_deref(), Some("first"));
+
+        files.env_changed();
+
+        assert_eq!(key().await.as_deref(), Some("second"));
+        assert_eq!(
+            app("", &files).resolve().await.expect("resolved").api,
+            "https://jellyfin.example.com"
+        );
     }
 }

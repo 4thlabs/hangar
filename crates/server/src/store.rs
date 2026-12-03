@@ -20,6 +20,7 @@ use crate::Settings;
 use crate::app_locks::AppLocks;
 use crate::docker::{DockerChange, DockerChanges};
 use crate::notifications::Notifier;
+use crate::store_files::StoreFiles;
 use crate::swarm::SwarmState;
 pub(crate) use command_log::CommandLog;
 use gate::{Change, ChangeGate};
@@ -29,6 +30,8 @@ use gate::{Change, ChangeGate};
 #[derive(Debug)]
 pub(crate) struct StoreState {
     store: Store<Runtime>,
+    /// What the server keeps of the store's files, which it invalidates as it writes them.
+    files: StoreFiles,
     compose: Compose<Runtime>,
     /// The swarm, whose stack of an app an uninstall removes.
     swarm: Arc<SwarmState>,
@@ -56,6 +59,7 @@ impl StoreState {
     /// an install or an uninstall holds its app in `locks`.
     pub(crate) fn new(
         settings: &Settings,
+        files: StoreFiles,
         runtime: Runtime,
         docker_changes: DockerChanges,
         notifier: Notifier,
@@ -68,6 +72,7 @@ impl StoreState {
                 settings.data_dir.clone(),
                 runtime.clone(),
             ),
+            files,
             compose: Compose::new(settings.data_dir.clone(), runtime),
             swarm,
             sync: watch::Sender::new(None),
@@ -95,9 +100,21 @@ impl StoreState {
             .ok_or_else(|| ErrorCode::SyncRunning.into())
     }
 
-    /// Tells the followers of `hangar.yml`, the crons of the backups, that it may have changed: they read it again.
+    /// Tells the followers of `hangar.yml`, the crons of the backups, that it may have changed: they read it again,
+    /// once what the server keeps of it is dropped.
     pub(crate) fn config_changed(&self) {
+        self.files.config_changed();
         self.config_changes.send_replace(());
+    }
+
+    /// Drops what the server keeps of `.env.global`, which a save may have written.
+    pub(crate) fn env_changed(&self) {
+        self.files.env_changed();
+    }
+
+    /// Drops what the server keeps of the store's apps, which the editor may have changed.
+    pub(crate) fn apps_changed(&self) {
+        self.files.apps_changed();
     }
 
     /// What tells each time `hangar.yml` may have changed, from now on.
@@ -105,8 +122,10 @@ impl StoreState {
         self.config_changes.subscribe()
     }
 
-    /// Tells the stats feed that the installed apps may have changed: it reads their containers again.
+    /// Tells the stats feed that the installed apps may have changed: it reads their containers again, and the server
+    /// the store's apps.
     pub(crate) fn installed_changed(&self) {
+        self.files.apps_changed();
         self.docker_changes.send(DockerChange::Containers);
     }
 }

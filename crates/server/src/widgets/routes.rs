@@ -7,24 +7,24 @@ use quoll::{Response, Result};
 use super::{Placement, WidgetsState};
 use crate::App;
 use crate::auth::SignedIn;
-use crate::failure::Failure;
 use crate::services::{Declared, Service};
+use crate::store_files::StoreFiles;
 
 impl WidgetsState {
     /// The widgets `hangar.yml` places, with their links.
     async fn placements(&self) -> Result<Vec<WidgetPlacement>> {
         let config = self
-            .store
+            .files
             .config()
             .await
-            .map_err(|error| Failure::store(ErrorCode::ConfigUnreadable, &error))?;
+            .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))?;
         let apps = self
-            .store
-            .apps_with(&config)
+            .files
+            .apps()
             .await
-            .map_err(|error| Failure::store(ErrorCode::AppsUnreadable, &error))?;
+            .map_err(|error| StoreFiles::code(ErrorCode::AppsUnreadable, &error))?;
 
-        Ok(Placement::all(config.widgets)
+        Ok(Placement::all(config.widgets.clone())
             .into_iter()
             .map(|placement| self.placement(placement, &apps))
             .collect())

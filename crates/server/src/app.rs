@@ -19,6 +19,7 @@ use crate::notifications::Notifier;
 use crate::self_update::SelfUpdateState;
 use crate::services::ServicesState;
 use crate::store::StoreState;
+use crate::store_files::StoreFiles;
 use crate::swarm::SwarmState;
 use crate::trailing_slash::TrailingSlash;
 use crate::widgets::WidgetsState;
@@ -75,8 +76,11 @@ impl App {
             notifier.clone(),
             Arc::clone(&locks),
         );
+        // The store's files, kept until the server writes them: one value each for every state that reads them.
+        let files = StoreFiles::of(settings, runtime.clone());
         let backups = Arc::new(Backups::new(
             settings,
+            files.clone(),
             runtime.clone(),
             Arc::clone(&locks),
             notifier.clone(),
@@ -86,14 +90,15 @@ impl App {
             auth: Arc::new(Auth::new(settings)),
             store: StoreState::new(
                 settings,
+                files.clone(),
                 runtime.clone(),
                 docker_changes,
                 notifier.clone(),
                 Arc::clone(&locks),
                 Arc::clone(&swarm),
             ),
-            widgets: WidgetsState::new(settings, runtime.clone()),
-            services: ServicesState::new(settings, runtime.clone()),
+            widgets: WidgetsState::new(settings, files.clone()),
+            services: ServicesState::new(settings, files),
             self_update,
             compose: ComposeState::new(
                 settings,

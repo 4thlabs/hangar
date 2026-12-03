@@ -39,6 +39,11 @@ reads the `frigate` app. From that app Hangar takes the `container_name` of its 
 - **API key:** `<CONTAINER>_API_KEY` from `.env.global`, for instance `MINIFLUX_API_KEY`. The key
   is optional: without one, the request is sent unauthenticated.
 
+Hangar reads `hangar.yml`, `.env.global` and the store's apps once, and again each time it writes
+them: a key saved in **Settings → Environment**, or a card saved in **Settings → Configuration**,
+is used by the next card read. A file edited by hand on the disk is read again after the next save
+of either page, a sync of the store, or a restart of Hangar.
+
 Hangar keeps each card it reads until it restarts. Within the widget's `ttl`, a card is served as
 it is. Past it, the card is still served at once, however old, and Hangar reads the service again
 behind it: the next read shows the new card. Nothing yet tells an open page that a card was read

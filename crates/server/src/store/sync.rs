@@ -307,7 +307,9 @@ mod tests {
                 std::sync::Arc::clone(&locks),
             );
 
-            StoreState::new(&settings, runtime, changes, notifier, locks, swarm)
+            let files = crate::store_files::StoreFiles::of(&settings, runtime.clone());
+
+            StoreState::new(&settings, files, runtime, changes, notifier, locks, swarm)
         }
     }
 

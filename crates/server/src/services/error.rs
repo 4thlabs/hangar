@@ -25,7 +25,7 @@ pub(crate) enum LoadError {
         /// What was read, as `apps`.
         what: &'static str,
         #[source]
-        source: hangar_core::StoreError,
+        source: quoll_cache::Error,
     },
 }
 

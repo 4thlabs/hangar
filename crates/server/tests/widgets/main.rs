@@ -20,8 +20,12 @@ use std::time::Duration;
 
 use axum::http::HeaderMap;
 use cookie::Cookie;
+use hangar_api::WidgetType;
 use hangar_api::Widgets as _;
-use hangar_api::{Api, ApiClient, Config as _, ConfigSource, ErrorCode, Session, WidgetPlacement};
+use hangar_api::{
+    Api, ApiClient, Config as _, ConfigSource, Env as _, EnvChanges, ErrorCode, Session,
+    WidgetPlacement,
+};
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
 use http::StatusCode;
@@ -158,6 +162,18 @@ impl Server {
             }))
             .build::<Api>(&self.url)
             .expect("a client")
+    }
+
+    /// Sets `name` to `value` in `.env.global`, as the page's editor of the global environment does.
+    async fn save_env(&self, name: &str, value: &str) {
+        self.api()
+            .env()
+            .save(&EnvChanges {
+                updates: [(name.to_owned(), value.to_owned())].into(),
+                remove: Vec::new(),
+            })
+            .await
+            .expect("saved");
     }
 
     /// Saves `hangar.yml` with `widgets`, the lines of its `widgets:`, as the page's editor does: its users as they are,
@@ -460,4 +476,42 @@ async fn answers_404_for_a_key_placed_nowhere_or_that_of_a_widget_that_reads_no_
             "{key}"
         );
     }
+}
+
+/// `hangar.yml` of `fixture`, edited by hand on the disk: `from` replaced by `to`.
+fn edit_by_hand(fixture: &Fixture, from: &str, to: &str) {
+    let file = fixture.data.join("app-store/config/hangar.yml");
+    let source = fs::read_to_string(&file).expect("read");
+
+    assert!(source.contains(from), "{source}");
+    fs::write(&file, source.replace(from, to)).expect("written");
+}
+
+#[tokio::test]
+async fn reads_hangar_yml_once_for_the_placements_and_again_once_hangar_saves_it() {
+    let fixture = Fixture::new("  - { type: clock, column: 1 }\n");
+    let server = fixture.serve().await;
+    let types = |placements: Vec<WidgetPlacement>| {
+        placements
+            .into_iter()
+            .map(|placement| placement.widget)
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(types(server.placements().await), [WidgetType::Clock]);
+
+    // Edited by hand: the `hangar.yml` the server read stands for every reader until Hangar writes it.
+    edit_by_hand(&fixture, "type: clock", "type: docker-general-stats");
+
+    assert_eq!(types(server.placements().await), [WidgetType::Clock]);
+
+    server
+        .save_widgets("  - { type: docker-general-stats, column: 1 }\n")
+        .await;
+
+    assert_eq!(
+        types(server.placements().await),
+        [WidgetType::DockerGeneralStats],
+        "the next read sees the file Hangar saved"
+    );
 }

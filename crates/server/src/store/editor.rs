@@ -57,6 +57,7 @@ impl StoreState {
                 | StoreError::Unchecked { .. }) => Self::refusal(other, failed()),
             })?;
         tracing::info!(app = %new.id, "an app was created");
+        self.apps_changed();
 
         // Created, whatever the listing says now: a retry would find its id taken.
         self.edited(&new.id, failed()).await
@@ -139,6 +140,7 @@ impl StoreState {
             .await
             .map_err(|error| Self::refusal(error, failed()))?;
         tracing::info!(app = %id, path, "a file of an app was created");
+        self.apps_changed();
 
         Ok(AppFile {
             path: path.to_owned(),
@@ -163,6 +165,8 @@ impl StoreState {
             .map_err(|error| Self::refusal(error, failed()))?;
 
         tracing::info!(app = %id, path, "a file of an app was saved");
+        // Its `compose.yml` may name another container: the services' keys and addresses follow it.
+        self.apps_changed();
 
         Ok(SavedFile {
             compose_changed: saved.compose_changed,

@@ -170,3 +170,33 @@ async fn fails_a_card_whose_hub_refuses_its_token() {
         )
     );
 }
+
+#[tokio::test]
+async fn reads_hangar_yml_once_for_its_cards_and_again_once_hangar_saves_it() -> quoll::Result<()> {
+    let url = beszel().await;
+    let (fixture, server) = serve(&url, "beszel-token").await;
+    let key = server.key("beszel-server-stats").await;
+    let read = BeszelRead { systems: true };
+
+    server.api().services().beszel(&key, read).await?;
+
+    // Edited by hand to place no Beszel: the server's cards read the `hangar.yml` it kept.
+    super::edit_by_hand(&fixture, "type: beszel-server-stats", "type: clock");
+
+    server.api().services().beszel(&key, read).await?;
+    server
+        .save_widgets("  - { type: clock, column: 2 }\n")
+        .await;
+
+    assert_eq!(
+        server
+            .problem(&format!("/api/services/beszel/{key}?systems=true"))
+            .await,
+        (
+            StatusCode::NOT_FOUND,
+            Some("widgets.unknown_placement".to_owned())
+        ),
+        "the next read sees the file Hangar saved, which places the card no more"
+    );
+    Ok(())
+}

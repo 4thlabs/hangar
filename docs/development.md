@@ -406,7 +406,19 @@ its reader, for ever, until the server restarts: a service that stopped answerin
 reload, a read starts no other one for 2 seconds, then twice as long at each failure, up to the `ttl`. A failed first
 load is not kept. A route keeps 1,000 cards at most, and the least recently read go first. Nothing is called without a
 reader: a card is not warm, nor loaded at the start. The readers of a card share one load, which runs on its own, so a
-page that leaves does not cancel it. A read of a card reads `hangar.yml` once, before its cache, and its load not again.
+page that leaves does not cancel it. A read of a card takes `hangar.yml` from what the server keeps of it, before its
+cache, and its load the store's apps and `.env.global`, to resolve the service.
+
+What the server reads of the store at each request it keeps, in `StoreFiles` (`crates/server/src/store_files.rs`): one
+value each of quoll-cache, `hangar.yml` parsed, the variables of `.env.global`, and the store's apps, loaded at their
+first read and kept until the server writes the file. `App::with_runtime` builds one, which the store's routes, the
+widgets, the services' cards and the backups share. `StoreState::config_changed`, which a save of `hangar.yml` and the
+end of a sync call, drops `hangar.yml` and the apps; a save of `.env.global` drops it, whatever the write answered; and
+`StoreState::installed_changed`, which an install, an uninstall and a sync call, and the editor's writes drop the apps,
+whose `compose.yml` names their container. A read that fails is not kept: the next one reads the file again. A file
+edited by hand on the disk is read again after the next save, sync or restart. The cards, the placements, the crons of
+the backups and their routes read these values. The others read the disk as before: the users of `auth`, the store's
+own routes and its editor, compose, the image check, and Docker's routes and the swarm.
 
 Behind a card there is nothing else kept: no call, no client. Two cards that name one service, one repository or one
 symbol each call it in their own load, and a card asking another limit is another card. A service that does not answer a part asked, or not as the server reads it, fails the card's load, which keeps

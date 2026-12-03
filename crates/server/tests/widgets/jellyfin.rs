@@ -260,7 +260,7 @@ async fn makes_one_load_for_two_reads_of_a_card_and_another_for_another_limit() 
 }
 
 #[tokio::test]
-async fn serves_a_fresh_call_without_reading_the_store_and_resolves_the_service_to_make_one()
+async fn serves_a_fresh_card_as_it_is_and_resolves_a_new_one_from_the_env_global_kept()
 -> quoll::Result<()> {
     let calls = Calls::default();
     let url = jellyfin(calls.clone()).await;
@@ -273,7 +273,7 @@ async fn serves_a_fresh_call_without_reading_the_store_and_resolves_the_service_
     let first = server.api().services().jellyfin(&key, counted).await?;
     let env = fixture.data.join(".env.global");
 
-    // `.env.global` can no longer be read: the service, its key, cannot be resolved.
+    // `.env.global` can no longer be read from the disk: the server resolves the service from what it kept of it.
     std::fs::remove_file(&env).expect("removed");
     std::fs::create_dir(&env).expect("created");
 
@@ -282,15 +282,20 @@ async fn serves_a_fresh_call_without_reading_the_store_and_resolves_the_service_
         first
     );
     assert_eq!(calls.all(), ["counts"]);
-    assert_eq!(
+    assert!(
         server
-            .problem(&format!("/api/services/jellyfin/{key}?latest=10"))
-            .await,
-        (
-            StatusCode::BAD_GATEWAY,
-            Some("widgets.unavailable".to_owned())
-        ),
-        "a call not kept resolves the service"
+            .api()
+            .services()
+            .jellyfin(
+                &key,
+                JellyfinRead {
+                    counts: false,
+                    latest: limit(10),
+                },
+            )
+            .await
+            .is_ok(),
+        "a card not kept resolves the service from the .env.global the server kept"
     );
     Ok(())
 }

@@ -9,19 +9,20 @@ use std::time::Duration;
 
 use hangar_api::{BackupPlan, ErrorCode, ErrorDetail, NotificationLevel, NotificationMessage};
 use hangar_core::{
-    AppBackups, Backup, BackupError, BackupSummary, CancellationToken, Config, Runtime, Store,
+    AppBackups, Backup, BackupError, BackupSummary, CancellationToken, Config, Runtime,
 };
 
 use crate::Settings;
 use crate::app_locks::AppLocks;
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
+use crate::store_files::StoreFiles;
 
-/// What the backups run on: the store, whose `hangar.yml` declares them, the core's backups, the apps the commands
-/// hold, and the notifications.
+/// What the backups run on: the store's files, whose `hangar.yml` declares them, the core's backups, the apps the
+/// commands hold, and the notifications.
 #[derive(Debug)]
 pub(crate) struct Backups {
-    store: Store<Runtime>,
+    files: StoreFiles,
     backups: AppBackups<Runtime>,
     locks: Arc<AppLocks>,
     notifier: Notifier,
@@ -33,20 +34,17 @@ impl Backups {
     /// The longest a backup runs: it is canceled then, which removes what it wrote and starts again what it stopped.
     const TIMEOUT: Duration = Duration::from_secs(6 * 3600);
 
-    /// The backups of the server's settings, their compose commands run by `runtime`, a backup that stops its services
-    /// holding its app in `locks`, their failures filed with `notifier`.
+    /// The backups of the server's settings, declared in the `hangar.yml` of `files`, their compose commands run by
+    /// `runtime`, a backup that stops its services holding its app in `locks`, their failures filed with `notifier`.
     pub(crate) fn new(
         settings: &Settings,
+        files: StoreFiles,
         runtime: Runtime,
         locks: Arc<AppLocks>,
         notifier: Notifier,
     ) -> Self {
         Self {
-            store: Store::new(
-                settings.store_url.clone(),
-                settings.data_dir.clone(),
-                runtime.clone(),
-            ),
+            files,
             backups: AppBackups::new(settings.data_dir.clone(), runtime),
             locks,
             notifier,
@@ -54,16 +52,16 @@ impl Backups {
         }
     }
 
-    /// The `hangar.yml` of the store.
+    /// The `hangar.yml` of the store, as its files keep it.
     ///
     /// # Errors
     ///
     /// The code of a `hangar.yml` that cannot be read, or does not parse.
-    pub(crate) async fn config(&self) -> Result<Config, ErrorCode> {
-        self.store
+    pub(crate) async fn config(&self) -> Result<Arc<Config>, ErrorCode> {
+        self.files
             .config()
             .await
-            .map_err(|error| Failure::store_code(ErrorCode::ConfigUnreadable, &error))
+            .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))
     }
 
     /// The plan of `backup`, as the page shows it.
@@ -364,6 +362,7 @@ esac
             let notifier = Notifier::load(&self.settings.data_dir).await;
             let mut backups = Backups::new(
                 &self.settings,
+                crate::store_files::StoreFiles::of(&self.settings, runtime.clone()),
                 runtime,
                 Arc::clone(&self.locks),
                 notifier.clone(),
