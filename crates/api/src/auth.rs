@@ -5,6 +5,7 @@ use std::fmt;
 
 use http::header::COOKIE;
 use http::request::Parts;
+use quoll::auth::{Outgoing, Unsendable};
 use quoll::openapi::SecurityScheme;
 use quoll::{Error, Scheme, ServerScheme};
 use schemars::JsonSchema;
@@ -58,6 +59,22 @@ impl CookieCredential {
 
         Ok(carries_one.then_some(credential))
     }
+
+    /// Adds `value` as both cookies `https` and `http`: a client does not know which of them the server reads, which is
+    /// the one of its own scheme, and the server takes the other for no cookie.
+    ///
+    /// # Errors
+    ///
+    /// When `value` is empty or is not a cookie's value, as a whole `Cookie` header is not.
+    fn write(
+        request: &mut Outgoing<'_>,
+        https: &str,
+        http: &str,
+        value: &str,
+    ) -> Result<(), Unsendable> {
+        request.cookie(https, value)?;
+        request.cookie(http, value)
+    }
 }
 
 impl fmt::Debug for CookieCredential {
@@ -86,16 +103,13 @@ impl Scheme for Session {
     const NAME: &'static str = "Session";
 }
 
-/// The cookie a client of the contract sends, as a `Cookie` header's value. Without the feature `client` too: the
-/// contract's routes take both sides of a scheme, whatever its features.
+/// The cookie's value, which a client of the contract sends. Without the feature `client` too: the contract's routes
+/// take both sides of a scheme, whatever its features.
 impl quoll::ClientScheme for Session {
     type Secret = String;
 
-    fn write(
-        cookie: &String,
-        request: &mut quoll::auth::Outgoing<'_>,
-    ) -> Result<(), quoll::auth::Unsendable> {
-        request.header(COOKIE, cookie)
+    fn write(value: &String, request: &mut Outgoing<'_>) -> Result<(), Unsendable> {
+        CookieCredential::write(request, Self::HTTPS_COOKIE, Self::HTTP_COOKIE, value)
     }
 }
 
@@ -130,16 +144,13 @@ impl Scheme for OidcFlow {
     const NAME: &'static str = "OidcFlow";
 }
 
-/// The cookie a client of the contract sends, as a `Cookie` header's value. Without the feature `client` too: the
-/// contract's routes take both sides of a scheme, whatever its features.
+/// The cookie's value, which a client of the contract sends. Without the feature `client` too: the contract's routes
+/// take both sides of a scheme, whatever its features.
 impl quoll::ClientScheme for OidcFlow {
     type Secret = String;
 
-    fn write(
-        cookie: &String,
-        request: &mut quoll::auth::Outgoing<'_>,
-    ) -> Result<(), quoll::auth::Unsendable> {
-        request.header(COOKIE, cookie)
+    fn write(value: &String, request: &mut Outgoing<'_>) -> Result<(), Unsendable> {
+        CookieCredential::write(request, Self::HTTPS_COOKIE, Self::HTTP_COOKIE, value)
     }
 }
 
@@ -234,10 +245,11 @@ quoll::group! {
 
 #[cfg(test)]
 mod tests {
-    use http::Request;
+    use http::{Method, Request};
+    use quoll::auth::Outgoing;
+    use quoll::{ClientScheme, ServerScheme};
 
-    use super::{CookieCredential, Session};
-    use quoll::ServerScheme;
+    use super::{CookieCredential, OidcFlow, Session};
 
     /// The credential of `Session` in a request with these `Cookie` headers.
     fn read(cookies: &[&str]) -> Option<CookieCredential> {
@@ -281,5 +293,51 @@ mod tests {
         assert_eq!(read(&["theme=dark; hangar-sessionx=1"]), None);
         assert_eq!(read(&[]), None);
         assert_eq!(read(&["hangar-session="]), None);
+    }
+
+    /// The `Cookie` header a client of the contract sends with `S`'s `value`.
+    fn written<S: ClientScheme<Secret = String>>(value: &str) -> String {
+        let mut request = Outgoing::new(&Method::GET, "/api/auth/session", None, None);
+
+        S::write(&value.to_owned(), &mut request).expect("a cookie's value");
+
+        request.added_cookies().collect::<Vec<_>>().join("; ")
+    }
+
+    #[test]
+    fn a_client_sends_the_session_as_the_server_reads_it_by_either_name() {
+        let header = written::<Session>("signed");
+
+        assert_eq!(
+            header,
+            "__Host-hangar-session=signed; hangar-session=signed"
+        );
+
+        let credential = read(&[&header]).expect("both");
+
+        assert_eq!(credential.https.as_deref(), Some("signed"));
+        assert_eq!(credential.http.as_deref(), Some("signed"));
+    }
+
+    #[test]
+    fn a_client_sends_the_flow_by_its_own_names() {
+        assert_eq!(
+            written::<OidcFlow>("sealed"),
+            "__Host-hangar-oidc=sealed; hangar-oidc=sealed"
+        );
+    }
+
+    #[test]
+    fn a_client_refuses_a_whole_cookie_header_for_a_value() {
+        let mut request = Outgoing::new(&Method::GET, "/api/auth/session", None, None);
+
+        assert!(
+            Session::write(
+                &"hangar-session=signed; theme=dark".to_owned(),
+                &mut request
+            )
+            .is_err()
+        );
+        assert!(Session::write(&String::new(), &mut request).is_err());
     }
 }
