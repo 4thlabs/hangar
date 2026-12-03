@@ -8,13 +8,12 @@ use hangar_api::{
     TcgPrices,
 };
 use hangar_core::FollowedCard;
-use http::StatusCode;
 use quoll::Bytes;
 use serde::Deserialize;
 
 use super::cache::Part;
 use super::clients::Clients;
-use super::error::LoadError;
+use super::error::{Found, LoadError};
 use super::{Image, Locator, Service};
 
 quoll::api! {
@@ -136,11 +135,12 @@ impl TcgCollector {
         };
         let client = self.clients.of(locator).await?;
 
-        match client.catalog().image(game, product, IMAGE_SIZE).await {
-            Ok(image) => Ok(Some(image)),
-            Err(error) if error.status() == Some(StatusCode::NOT_FOUND) => Ok(None),
-            Err(error) => Err(LoadError::call("fetch an image of tcg-collector's")(error)),
-        }
+        client
+            .catalog()
+            .image(game, product, IMAGE_SIZE)
+            .await
+            .found()
+            .map_err(LoadError::call("fetch an image of tcg-collector's"))
     }
 
     /// The client of the tcg-collector of `service`, which takes no key.

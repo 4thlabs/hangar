@@ -48,7 +48,6 @@ use crate::failure::Failure;
 use crate::widgets::Placement;
 use backrest::Backrest;
 use beszel::Beszel;
-use cache::Policy;
 use error::LoadError;
 use finnhub::Finnhub;
 use forgejo::Forgejo;
@@ -158,34 +157,54 @@ impl ServicesState {
 
         Arc::new(Self {
             backrest: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.backrest(&kind, read).await
+                let loaded = reads.backrest(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             beszel: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.beszel(&kind, read).await
+                let loaded = reads.beszel(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             finnhub: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.finnhub(&kind, read).await
+                let loaded = reads.finnhub(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             forgejo: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.forgejo(&kind, read).await
+                let loaded = reads.forgejo(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             frigate: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.frigate(&kind, read).await
+                let loaded = reads.frigate(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             github: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.github(&kind, read).await
+                let loaded = reads.github(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             gluetun: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.gluetun(&kind, read).await
+                let loaded = reads.gluetun(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             jellyfin: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.jellyfin(&kind, read).await
+                let loaded = reads.jellyfin(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             miniflux: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.miniflux(&kind, read).await
+                let loaded = reads.miniflux(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             tcg_collector: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                reads.tcg_collector(&kind, read).await
+                let loaded = reads.tcg_collector(&kind, read).await;
+
+                Reads::logged(&kind, &read, loaded)
             }),
             reads,
         })
@@ -219,7 +238,7 @@ impl ServicesState {
         T: Clone + Send + Sync + 'static,
         R: Clone + Eq + Hash + Send + Sync + 'static,
     {
-        let (placement, _) = self.reads.placement(key).await?;
+        let placement = self.reads.placement(key).await?;
 
         if !is(&Declared::of(&placement.widget.kind)) {
             return Err(Self::unknown(key));
@@ -228,7 +247,14 @@ impl ServicesState {
         cards
             .get((placement.widget.kind.clone(), read))
             .await
-            .map_err(|error| Self::unavailable(&placement, &error))
+            .map_err(|error| {
+                // A load's own failure is logged by the load, which every reader of it shares.
+                if error.downcast_ref::<Arc<LoadError>>().is_some() {
+                    return Self::unavailable_code(&placement).into();
+                }
+
+                Failure::logged(Self::unavailable_code(&placement), &error)
+            })
     }
 
     /// The answer to a key that places no widget of the service asked: none at all, or one of another service.
@@ -239,33 +265,51 @@ impl ServicesState {
         .into()
     }
 
+    /// The answer to a read whose service did not answer, for the widget of `placement`.
+    fn unavailable_code(placement: &Placement) -> ErrorCode {
+        ErrorCode::WidgetUnavailable {
+            widget: placement.widget.kind.name().to_owned(),
+        }
+    }
+
     /// The answer to a read whose service did not answer, logged whole, for the widget of `placement`.
     fn unavailable(placement: &Placement, error: &dyn StdError) -> quoll::Error {
-        Failure::logged(
-            ErrorCode::WidgetUnavailable {
-                widget: placement.widget.kind.name().to_owned(),
-            },
-            error,
-        )
+        Failure::logged(Self::unavailable_code(placement), error)
     }
 }
 
 impl Reads {
+    /// The widget placed as `key`, as `hangar.yml` places it now: read once for a card, before its cache.
+    async fn placement(&self, key: &str) -> quoll::Result<Placement> {
+        Self::placed(self.config().await?, key)
+    }
+
     /// The widget placed as `key`, as `hangar.yml` places it now, and where every declaration of it says its service
     /// is.
-    async fn placement(&self, key: &str) -> quoll::Result<(Placement, Arc<HashSet<ServiceKey>>)> {
-        let config = self
-            .store
+    async fn placement_and_declared(
+        &self,
+        key: &str,
+    ) -> quoll::Result<(Placement, Arc<HashSet<ServiceKey>>)> {
+        let config = self.config().await?;
+        let declared = self.declared(&config);
+
+        Ok((Self::placed(config, key)?, declared))
+    }
+
+    /// `hangar.yml`, as the store has it now.
+    async fn config(&self) -> quoll::Result<Config> {
+        self.store
             .config()
             .await
-            .map_err(|error| Failure::store(ErrorCode::ConfigUnreadable, &error))?;
-        let declared = self.declared(&config);
-        let placement = Placement::all(config.widgets)
+            .map_err(|error| Failure::store(ErrorCode::ConfigUnreadable, &error))
+    }
+
+    /// The widget `config` places as `key`.
+    fn placed(config: Config, key: &str) -> quoll::Result<Placement> {
+        Placement::all(config.widgets)
             .into_iter()
             .find(|placement| placement.key == key)
-            .ok_or_else(|| ServicesState::unknown(key))?;
-
-        Ok((placement, declared))
+            .ok_or_else(|| ServicesState::unknown(key))
     }
 
     /// Where every declaration of `config` says its service is.
@@ -305,34 +349,50 @@ impl Reads {
         }
     }
 
-    /// What finds the service `found` reads, among the services `declared`, its calls kept by its policy; `None` for
+    /// What finds the service `found` reads, among the services `declared`, its calls kept for its `ttl`; `None` for
     /// a widget that reads none.
-    fn locator(&self, found: &Declared<'_>, declared: Arc<HashSet<ServiceKey>>) -> Option<Locator> {
+    fn locator(
+        &self,
+        found: &Declared<'_>,
+        declared: Option<Arc<HashSet<ServiceKey>>>,
+    ) -> Option<Locator> {
         Some(Locator {
             origin: self.origin(found)?,
-            policy: found.calls(),
+            fresh: found.ttl(),
             declared,
             resolved: Arc::new(OnceCell::new()),
         })
     }
 
-    /// What finds the service of a card's load, among the services `hangar.yml` declares as the load reads it.
+    /// What finds the service of a card's load. The load does not read `hangar.yml` again, which its card read before
+    /// the cache: its clients keep those of services no longer declared, until a relayed image's read drops them.
     ///
     /// # Errors
     ///
-    /// When `hangar.yml` cannot be read, or the widget reads no service.
-    async fn card_locator(&self, found: &Declared<'_>) -> Result<Locator, LoadError> {
-        let config = self
-            .store
-            .config()
-            .await
-            .map_err(|source| LoadError::Store {
-                what: "configuration",
-                source,
-            })?;
-
-        self.locator(found, self.declared(&config))
+    /// When the widget reads no service.
+    fn card_locator(&self, found: &Declared<'_>) -> Result<Locator, LoadError> {
+        self.locator(found, None)
             .ok_or_else(|| LoadError::refused("the widget reads no service"))
+    }
+
+    /// `loaded`, the card of a widget of `kind` as `read` asks it, its failure logged with the widget's type: the load
+    /// is shared by every placement of the declaration, and a reload that no reader waits for logs nothing else of the
+    /// widget's.
+    fn logged<T, R: fmt::Debug>(
+        kind: &WidgetKind,
+        read: &R,
+        loaded: Result<T, Arc<LoadError>>,
+    ) -> Result<T, Arc<LoadError>> {
+        if let Err(error) = &loaded {
+            tracing::warn!(
+                widget = kind.name(),
+                ?read,
+                error = %Failure::chain(&**error),
+                "could not load a widget's card: the one kept, if any, is served as it was"
+            );
+        }
+
+        loaded
     }
 
     async fn backrest(
@@ -340,7 +400,7 @@ impl Reads {
         kind: &WidgetKind,
         read: BackrestRead,
     ) -> Result<BackrestData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind)).await?;
+        let locator = self.card_locator(&Declared::of(kind))?;
 
         self.backrest.read(&locator, read).await
     }
@@ -350,7 +410,7 @@ impl Reads {
         kind: &WidgetKind,
         read: BeszelRead,
     ) -> Result<BeszelData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind)).await?;
+        let locator = self.card_locator(&Declared::of(kind))?;
 
         self.beszel.read(&locator, read).await
     }
@@ -364,7 +424,7 @@ impl Reads {
         let Declared::Finnhub { tickers, .. } = found else {
             return Err(Arc::new(LoadError::refused("not a Finnhub widget")));
         };
-        let locator = self.card_locator(&found).await?;
+        let locator = self.card_locator(&found)?;
 
         self.finnhub.read(&locator, tickers, read).await
     }
@@ -378,7 +438,7 @@ impl Reads {
         let Declared::Forgejo { owners, .. } = found else {
             return Err(Arc::new(LoadError::refused("not a Forgejo widget")));
         };
-        let locator = self.card_locator(&found).await?;
+        let locator = self.card_locator(&found)?;
 
         self.forgejo.read(&locator, owners, read).await
     }
@@ -388,7 +448,7 @@ impl Reads {
         kind: &WidgetKind,
         read: FrigateRead,
     ) -> Result<FrigateData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind)).await?;
+        let locator = self.card_locator(&Declared::of(kind))?;
 
         self.frigate.read(&locator, read).await
     }
@@ -402,7 +462,7 @@ impl Reads {
         let Declared::Github { repositories, .. } = found else {
             return Err(Arc::new(LoadError::refused("not a GitHub widget")));
         };
-        let locator = self.card_locator(&found).await?;
+        let locator = self.card_locator(&found)?;
 
         self.github.read(&locator, repositories, read).await
     }
@@ -412,7 +472,7 @@ impl Reads {
         kind: &WidgetKind,
         read: GluetunRead,
     ) -> Result<GluetunData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind)).await?;
+        let locator = self.card_locator(&Declared::of(kind))?;
 
         self.gluetun.read(&locator, read).await
     }
@@ -426,7 +486,7 @@ impl Reads {
         let Declared::Jellyfin { user, .. } = found else {
             return Err(Arc::new(LoadError::refused("not a Jellyfin widget")));
         };
-        let locator = self.card_locator(&found).await?;
+        let locator = self.card_locator(&found)?;
 
         self.jellyfin.read(&locator, user, read).await
     }
@@ -436,7 +496,7 @@ impl Reads {
         kind: &WidgetKind,
         read: MinifluxRead,
     ) -> Result<MinifluxData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind)).await?;
+        let locator = self.card_locator(&Declared::of(kind))?;
 
         self.miniflux.read(&locator, read).await
     }
@@ -450,7 +510,7 @@ impl Reads {
         let Declared::TcgCollector { days, cards, .. } = found else {
             return Err(Arc::new(LoadError::refused("not a tcg-collector widget")));
         };
-        let locator = self.card_locator(&found).await?;
+        let locator = self.card_locator(&found)?;
 
         self.tcg_collector.read(&locator, days, cards, read).await
     }
@@ -585,18 +645,10 @@ impl<'a> Declared<'a> {
         quoll_cache::Policy::fresh(self.ttl()).stale(Self::STALE)
     }
 
-    /// How long the calls behind its card are kept: for its `ttl`, and not past it, so that a card reloaded once its
-    /// `ttl` passes calls its service again rather than take a call as old as itself. Two cards of one service share a
-    /// call made within it.
-    pub(crate) fn calls(&self) -> Policy {
-        Policy {
-            fresh: self.ttl(),
-            stale: Duration::ZERO,
-        }
-    }
-
-    /// Its `ttl`, else 30 minutes.
-    fn ttl(&self) -> Duration {
+    /// Its `ttl`, else 30 minutes: how long its card is fresh, and how long the calls behind it are kept, and not past
+    /// it, so that a card reloaded once its `ttl` passes calls its service again rather than take a call as old as
+    /// itself. Two cards of one service share a call made within it.
+    pub(crate) fn ttl(&self) -> Duration {
         let ttl = match self {
             Self::Github { ttl, .. } | Self::Finnhub { ttl, .. } => *ttl,
             Self::Nothing => None,
@@ -708,13 +760,15 @@ impl fmt::Debug for FixedService {
 }
 
 /// What a read takes of its service: where it is, how long its calls are kept, and the service resolved, at most once
-/// for the read, by the first of its parts that loads: on a miss or a stale value, never for a fresh one.
+/// for the read, by the first of its parts that loads: on a miss or past the `ttl`, never within it.
 #[derive(Debug, Clone)]
 pub(crate) struct Locator {
     origin: Origin,
-    policy: Policy,
-    /// Where every declaration of `hangar.yml` says its service is, as it was read for this read.
-    declared: Arc<HashSet<ServiceKey>>,
+    /// How long its calls are kept: the widget's `ttl`.
+    fresh: Duration,
+    /// Where every declaration of `hangar.yml` says its service is, as it was read for this read; `None` for a card's
+    /// load, which does not read it again.
+    declared: Option<Arc<HashSet<ServiceKey>>>,
     /// The service, once a part resolved it; shared by the clones the parts' loads take.
     resolved: Arc<OnceCell<Service>>,
 }
@@ -725,14 +779,17 @@ impl Locator {
         self.origin.key()
     }
 
-    /// How long its calls are kept.
-    pub(crate) fn policy(&self) -> Policy {
-        self.policy
+    /// How long its calls are kept: the widget's `ttl`.
+    pub(crate) fn fresh(&self) -> Duration {
+        self.fresh
     }
 
-    /// Whether a declaration of `hangar.yml` still names the service of `key`.
+    /// Whether a declaration of `hangar.yml` still names the service of `key`, as far as the read knows: for a card's
+    /// load, which knows none, every one.
     pub(crate) fn is_declared(&self, key: &ServiceKey) -> bool {
-        self.declared.contains(key)
+        self.declared
+            .as_ref()
+            .is_none_or(|declared| declared.contains(key))
     }
 
     /// The service, with its key: resolved by the first call of the read, then the same for the others. A failure is
@@ -933,18 +990,15 @@ mod tests {
             .map(|widget| Declared::of(&widget.kind))
             .collect();
         let card = |secs| Policy::fresh(Duration::from_secs(secs)).stale(Duration::MAX);
-        let calls = |secs| (Duration::from_secs(secs), Duration::ZERO);
+        let ttl = Duration::from_secs;
 
         assert_eq!(
             declared.iter().map(Declared::policy).collect::<Vec<_>>(),
             [card(5), card(30 * 60), card(600)]
         );
         assert_eq!(
-            declared
-                .iter()
-                .map(|found| (found.calls().fresh, found.calls().stale))
-                .collect::<Vec<_>>(),
-            [calls(5), calls(30 * 60), calls(600)],
+            declared.iter().map(Declared::ttl).collect::<Vec<_>>(),
+            [ttl(5), ttl(30 * 60), ttl(600)],
             "the calls behind a card are kept for its ttl alone"
         );
     }
@@ -1155,8 +1209,8 @@ mod tests {
     fn locator(origin: Origin) -> Locator {
         Locator {
             origin,
-            policy: Declared::Nothing.calls(),
-            declared: Arc::new(HashSet::new()),
+            fresh: Declared::Nothing.ttl(),
+            declared: Some(Arc::new(HashSet::new())),
             resolved: Arc::new(OnceCell::new()),
         }
     }
@@ -1170,7 +1224,7 @@ mod tests {
         });
 
         Locator {
-            declared: Arc::new(HashSet::from([origin.key()])),
+            declared: Some(Arc::new(HashSet::from([origin.key()]))),
             ..locator(origin)
         }
     }

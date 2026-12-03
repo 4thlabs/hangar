@@ -11,24 +11,35 @@ use hangar_server::Settings;
 use http::StatusCode;
 use serde_json::json;
 
-use super::{Calls, Fixture};
+use std::time::Duration;
 
-/// A GitHub on port 0 with a release of `4thlabs/hangar` and one of `glanceapp/glance`, and none of any other
-/// repository; it counts its calls; its URL.
+use super::{Calls, Down, Fixture, Server, advance, settle};
+
+/// A GitHub on port 0 with a release of `4thlabs/hangar` and one of `glanceapp/glance`, none of any other repository,
+/// and a 500 for `4thlabs/broken`; it counts its calls; its URL.
 async fn github(calls: Calls) -> String {
+    github_down(calls, Down::default()).await
+}
+
+/// The GitHub of [`github`], which answers 500 to every call once `down` is set; its URL.
+async fn github_down(calls: Calls, down: Down) -> String {
     let router = axum::Router::new()
         .route("/repos/{owner}/{repo}/releases/latest", get(latest))
-        .with_state(calls);
+        .with_state((calls, down));
 
     quoll::test::spawn(router).await
 }
 
 async fn latest(
-    State(calls): State<Calls>,
+    State((calls, down)): State<(Calls, Down)>,
     Path((owner, repo)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
     calls.count();
+
+    if down.is() || (owner.as_str(), repo.as_str()) == ("4thlabs", "broken") {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
 
     assert_eq!(headers["accept"], "application/vnd.github+json");
     assert_eq!(headers["authorization"], "Bearer github-token");
@@ -188,4 +199,71 @@ async fn reads_a_card_once_within_its_ttl_and_calls_nothing_for_a_key_of_another
     }
 
     assert_eq!(calls.get(), 1, "a key of no GitHub widget calls nothing");
+}
+
+/// The server of `widgets`, its GitHub at `url`, with a token.
+async fn serve(widgets: &str, url: String) -> (Fixture, Server) {
+    let fixture = Fixture::new(widgets);
+    let server = fixture
+        .serve_with(
+            &[("GITHUB_TOKEN", "github-token")],
+            |settings: &mut Settings| {
+                settings.github_api_url = url;
+            },
+        )
+        .await;
+
+    (fixture, server)
+}
+
+#[tokio::test]
+async fn fails_a_card_whose_repository_fails_rather_than_leave_it_out() {
+    let url = github(Calls::default()).await;
+    let (_fixture, server) = serve(
+        "  - { type: github-releases, column: 2, repositories: [4thlabs/hangar, 4thlabs/broken] }\n",
+        url,
+    )
+    .await;
+    let key = server.key("github-releases").await;
+
+    assert_eq!(
+        server
+            .problem(&format!("/api/services/github/{key}?releases=true"))
+            .await,
+        (
+            StatusCode::BAD_GATEWAY,
+            Some("widgets.unavailable".to_owned())
+        ),
+        "a repository whose call fails is no repository with no release"
+    );
+}
+
+#[tokio::test]
+async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
+    let down = Down::default();
+    let url = github_down(Calls::default(), down.clone()).await;
+    let (_fixture, server) = serve(
+        "  - { type: github-releases, column: 3, ttl: 60, repositories: [4thlabs/hangar, glanceapp/glance] }\n",
+        url,
+    )
+    .await;
+    let key = server.key("github-releases").await;
+    let read = GithubRead { releases: true };
+    let card = server.api().services().github(&key, read).await?;
+
+    down.set();
+    advance(Duration::from_secs(61)).await;
+
+    assert_eq!(
+        server.api().services().github(&key, read).await?,
+        card,
+        "past its ttl, at once"
+    );
+    settle().await;
+    assert_eq!(
+        server.api().services().github(&key, read).await?,
+        card,
+        "kept whole through the failed reload"
+    );
+    Ok(())
 }

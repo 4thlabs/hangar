@@ -7,14 +7,13 @@ use std::sync::Arc;
 
 use futures::future::OptionFuture;
 use hangar_api::{FrigateData, FrigateDetector, FrigateEvent, FrigateRead, FrigateStats, Limit};
-use http::StatusCode;
 use quoll::{Bytes, client};
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use super::cache::Part;
 use super::clients::Clients;
-use super::error::LoadError;
+use super::error::{Found, LoadError};
 use super::{Image, Locator, Moment, Service};
 
 quoll::api! {
@@ -156,11 +155,14 @@ impl Frigate {
         locator: &Locator,
         id: &str,
     ) -> Result<Option<Bytes>, LoadError> {
-        match self.clients.of(locator).await?.nvr().thumbnail(id).await {
-            Ok(thumbnail) => Ok(Some(thumbnail)),
-            Err(error) if error.status() == Some(StatusCode::NOT_FOUND) => Ok(None),
-            Err(error) => Err(LoadError::call("fetch a thumbnail of Frigate's")(error)),
-        }
+        self.clients
+            .of(locator)
+            .await?
+            .nvr()
+            .thumbnail(id)
+            .await
+            .found()
+            .map_err(LoadError::call("fetch a thumbnail of Frigate's"))
     }
 
     /// The client of the Frigate of `service`, with its key.

@@ -13,7 +13,9 @@ use hangar_api::{ForgejoData, ForgejoRead, ForgejoRepository, ForgejoRun};
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::Fixture;
+use std::time::Duration;
+
+use super::{Down, Fixture, advance, settle};
 
 /// The repositories the fake was asked the runs of, in no order.
 #[derive(Debug, Clone, Default)]
@@ -49,14 +51,21 @@ fn repository(
 }
 
 /// A Forgejo on port 0, which answers its token alone, as a bearer. `ana` owns four repositories: one that runs
-/// Actions, one archived, one without Actions and one empty; `ben` none it shows; the search finds a fifth, of
-/// `cleo`, whose runs fail. Its URL.
+/// Actions, one archived, one without Actions and one empty; `ben` is none it has, a 404; `dan` owns one whose runs
+/// fail, a 500; `eve`'s repositories fail, a 500; `fay` owns one that runs nothing now. The search finds a fifth, of
+/// `cleo`, whose runs Forgejo does not have, a 404. Its URL.
 async fn forgejo(asked: Asked) -> String {
+    forgejo_down(asked, Down::default()).await
+}
+
+/// The Forgejo of [`forgejo`], whose list of `ana`'s repositories answers 500 once `down` is set: an outage of part
+/// of the card. Its URL.
+async fn forgejo_down(asked: Asked, down: Down) -> String {
     let router = axum::Router::new()
         .route("/api/v1/repos/search", get(search))
         .route("/api/v1/users/{owner}/repos", get(owned))
         .route("/api/v1/repos/{owner}/{name}/actions/runs", get(runs))
-        .with_state(asked);
+        .with_state((asked, down));
 
     quoll::test::spawn(router).await
 }
@@ -105,19 +114,41 @@ async fn search(headers: HeaderMap, Query(query): Query<HashMap<String, String>>
     Json(json!({ "ok": true, "data": found })).into_response()
 }
 
-async fn owned(Path(owner): Path<String>, headers: HeaderMap) -> Response {
+async fn owned(
+    State((_, down)): State<(Asked, Down)>,
+    Path(owner): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     if refused(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
     match owner.as_str() {
+        "ana" if down.is() => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         "ana" => Json(ana()).into_response(),
+        "dan" => Json(vec![repository(
+            "dan/broken",
+            "2026-11-21T10:00:00Z",
+            false,
+            true,
+            false,
+        )])
+        .into_response(),
+        "fay" => Json(vec![repository(
+            "fay/app",
+            "2026-11-22T10:00:00Z",
+            false,
+            true,
+            false,
+        )])
+        .into_response(),
+        "eve" => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
 async fn runs(
-    State(asked): State<Asked>,
+    State((asked, _)): State<(Asked, Down)>,
     Path((owner, name)): Path<(String, String)>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
@@ -137,8 +168,13 @@ async fn runs(
         Some("status=running&status=waiting&status=blocked&limit=50&page=1")
     );
 
-    if (owner.as_str(), name.as_str()) != ("ana", "hangar") {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    match (owner.as_str(), name.as_str()) {
+        ("ana", "hangar") => {}
+        ("dan", "broken") => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        ("fay", "app") => {
+            return Json(json!({ "total_count": 0, "workflow_runs": [] })).into_response();
+        }
+        _ => return StatusCode::NOT_FOUND.into_response(),
     }
 
     let run = |id: u64, status: &str, created: &str, started: &str| {
@@ -261,7 +297,8 @@ async fn reads_the_runs_of_the_repositories_of_its_owners_that_run_actions_and_s
 }
 
 #[tokio::test]
-async fn reads_every_repository_the_key_sees_and_skips_one_whose_runs_fail() -> quoll::Result<()> {
+async fn reads_every_repository_the_key_sees_and_leaves_out_the_runs_forgejo_does_not_have()
+-> quoll::Result<()> {
     let asked = Asked::default();
     let url = forgejo(asked.clone()).await;
 
@@ -313,14 +350,61 @@ async fn reads_the_repositories_alone_without_their_runs_and_the_runs_alone() ->
 }
 
 #[tokio::test]
-async fn fails_when_no_owner_can_be_read() {
+async fn loads_a_card_of_no_repository_when_forgejo_has_none_of_its_owners() -> quoll::Result<()> {
     let url = forgejo(Asked::default()).await;
 
-    let error = ci(&url, Some("[ben]"), BOTH)
-        .await
-        .expect_err("ben's repositories are not found");
+    assert_eq!(
+        ci(&url, Some("[ben]"), BOTH).await?,
+        ForgejoData {
+            repositories: Some(vec![]),
+            runs: Some(vec![]),
+        }
+    );
+    Ok(())
+}
 
-    assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY));
+#[tokio::test]
+async fn fails_a_card_whose_owner_or_runs_fail_rather_than_leave_them_out() {
+    let url = forgejo(Asked::default()).await;
+
+    for owners in ["[ana, eve]", "[ana, dan]"] {
+        let error = ci(&url, Some(owners), BOTH)
+            .await
+            .expect_err("a call that fails is no owner or run Forgejo does not have");
+
+        assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY), "{owners}");
+    }
+}
+
+#[tokio::test]
+async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
+    let down = Down::default();
+    let url = forgejo_down(Asked::default(), down.clone()).await;
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: forgejo-ci, column: 2, url: '{url}', ttl: 60, owners: [ana, fay] }}\n"
+    ));
+
+    fixture.env("FORGEJO_API_KEY=forgejo-token\n");
+
+    let server = fixture.serve().await;
+    let key = server.key("forgejo-ci").await;
+    let card = server.api().services().forgejo(&key, BOTH).await?;
+
+    down.set();
+    advance(Duration::from_secs(61)).await;
+
+    assert_eq!(
+        server.api().services().forgejo(&key, BOTH).await?,
+        card,
+        "past its ttl, at once"
+    );
+    settle().await;
+    assert_eq!(
+        server.api().services().forgejo(&key, BOTH).await?,
+        card,
+        "kept whole through the failed reload, ana's repositories with it"
+    );
+    Ok(())
 }
 
 #[tokio::test]

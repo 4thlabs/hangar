@@ -1,6 +1,7 @@
-//! Values from the widgets' services, kept by key and loaded on demand: fresh for a while, then served stale while they
-//! reload behind their reader, then awaited, and forgotten once too old to be served. Nothing is loaded without a
-//! reader.
+//! The calls behind the widgets' cards, kept by key and loaded on demand: served for a while, the widget's `ttl`, then
+//! awaited again, and forgotten once too old to be served, so that the cards that make one call within it share it.
+//! Nothing is loaded without a reader. The cards themselves are kept by quoll-cache, which serves a card stale and keeps
+//! it through a failed load: a call is never served past its `ttl`, so that a card read again calls its service.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -16,7 +17,6 @@ use tokio::time::Instant;
 use super::clients::Clients;
 use super::error::LoadError;
 use super::{Locator, ServiceKey};
-use crate::failure::Failure;
 
 /// What a load gives: the value, or why it did not, shared by every reader that waited for it.
 pub(crate) type Loaded<T> = Result<Arc<T>, Arc<LoadError>>;
@@ -24,26 +24,17 @@ pub(crate) type Loaded<T> = Result<Arc<T>, Arc<LoadError>>;
 /// A load in flight, which every reader that asks meanwhile shares.
 type Loading<T> = Shared<BoxFuture<'static, Loaded<T>>>;
 
-/// How long a value is used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Policy {
-    /// How long it is served as it is once loaded.
-    pub(crate) fresh: Duration,
-    /// How long past `fresh` it is still served at once, while it reloads: past that, a reader waits for the reload.
-    pub(crate) stale: Duration,
-}
-
 /// Values kept by key, as the call that loads them: a service and the parameters of its call. The readers of a key
 /// share one load, which runs in a task of its own, so that a reader who leaves does not cancel it for the others. A
-/// failed load is not kept; a failed reload keeps the last value, which ages on, so that a service that stopped
-/// answering shows its failure once the value is too old.
+/// reader gets the value while it is younger than its `fresh`, and else waits for a load. A failed load is not kept,
+/// and its readers get its error; it leaves the last value to the readers of a longer `fresh`, for whom it is still
+/// young enough.
 ///
-/// An entry is forgotten once it would no longer be served at all, by the longest policy of the readers that read it
-/// since it was made: its value is older than `fresh` and `stale` together, a widget's `ttl` behind its card, and no
-/// load of it runs. Such a reader would wait for a load anyway. One of a longer policy that has not read it yet may
-/// come later and find it gone: it waits for a load too, and gets the failure of a service that stopped answering
-/// rather than its last value. The entries are judged as the same `Kept` is read: the values of a widget no longer in
-/// `hangar.yml` stay until a read of the same part, or until the server stops.
+/// An entry is forgotten once it would no longer be served at all, by the longest `fresh` of the readers that read it
+/// since it was made, and no load of it runs. Such a reader would wait for a load anyway. One of a longer `fresh` that
+/// has not read it yet may come later and find it gone: it waits for a load too. The entries are judged as the same
+/// `Kept` is read: the values of a widget no longer in `hangar.yml` stay until a read of the same part, or until the
+/// server stops.
 pub(crate) struct Kept<K, T> {
     /// What the values are, in the log.
     name: &'static str,
@@ -55,8 +46,8 @@ struct Entry<T> {
     /// The last good value, and when it was loaded.
     value: Option<(Arc<T>, Instant)>,
     loading: Option<Loading<T>>,
-    /// How long its value is served, `fresh` and `stale` together, by the longest policy of its readers: a reader of a
-    /// short `ttl` does not forget it for one of a long one.
+    /// How long its value is served, by the longest `fresh` of its readers: a reader of a short `ttl` does not forget it
+    /// for one of a long one.
     served_for: Duration,
 }
 
@@ -85,9 +76,8 @@ where
         })
     }
 
-    /// The value of `key`, kept by `policy`: as kept while fresh, as kept with a reload by `load` behind it while
-    /// stale, and once `load` has given it when there is none or it is too old. A load running already is joined, and
-    /// `load` left uncalled.
+    /// The value of `key`: as kept while it is younger than `fresh`, and once `load` has given it when there is none or
+    /// it is older. A load running already is joined, and `load` left uncalled.
     ///
     /// # Errors
     ///
@@ -95,7 +85,7 @@ where
     pub(crate) async fn get<F>(
         self: &Arc<Self>,
         key: K,
-        policy: Policy,
+        fresh: Duration,
         load: impl FnOnce() -> F,
     ) -> Loaded<T>
     where
@@ -103,11 +93,10 @@ where
     {
         let loading = {
             let mut by_key = self.lock();
-            let served_for = policy.fresh + policy.stale;
 
-            // This reader's policy counts before the others' entries are judged, its own among them.
+            // This reader's `fresh` counts before the others' entries are judged, its own among them.
             if let Some(entry) = by_key.get_mut(&key) {
-                entry.served_for = entry.served_for.max(served_for);
+                entry.served_for = entry.served_for.max(fresh);
             }
 
             by_key.retain(|_, entry| entry.is_live());
@@ -115,25 +104,13 @@ where
             let entry = by_key.entry(key.clone()).or_insert_with(|| Entry {
                 value: None,
                 loading: None,
-                served_for,
+                served_for: fresh,
             });
 
-            if let Some((value, loaded_at)) = &entry.value {
-                let age = loaded_at.elapsed();
-                let value = Arc::clone(value);
-
-                if age < policy.fresh {
-                    return Ok(value);
-                }
-
-                if age < policy.fresh + policy.stale {
-                    if entry.loading.is_none() {
-                        // The load's own task drives it: the reader has its value already.
-                        drop(self.start(entry, key, load()));
-                    }
-
-                    return Ok(value);
-                }
+            if let Some((value, loaded_at)) = &entry.value
+                && loaded_at.elapsed() < fresh
+            {
+                return Ok(Arc::clone(value));
             }
 
             match &entry.loading {
@@ -172,7 +149,8 @@ where
         loading
     }
 
-    /// Keeps what the load of `key` gave. A key whose first load failed is forgotten.
+    /// Keeps what the load of `key` gave. A key whose first load failed is forgotten; one that had a value keeps it,
+    /// for the readers of a longer `fresh`. The failure is the card's to log.
     fn finish(&self, key: &K, loaded: &Loaded<T>) {
         let mut by_key = self.lock();
         let Some(entry) = by_key.get_mut(key) else {
@@ -183,12 +161,7 @@ where
 
         match loaded {
             Ok(value) => entry.value = Some((Arc::clone(value), Instant::now())),
-            Err(error) if entry.value.is_some() => tracing::warn!(
-                value = self.name,
-                ?key,
-                error = %Failure::chain(&**error),
-                "could not reload a value: the last one is kept"
-            ),
+            Err(_) if entry.value.is_some() => {}
             Err(_) => {
                 by_key.remove(key);
             }
@@ -206,8 +179,8 @@ where
 /// parameters, `Call`. The service is resolved and its client taken only when the call is made: a fresh value kept
 /// reads neither the store nor `.env.global`.
 ///
-/// It is kept by the declaration's policy: fresh for its `ttl`, else 30 minutes. A service whose calls are limited is
-/// asked less often by a longer `ttl`.
+/// It is kept for the declaration's `ttl`, else 30 minutes, and not past it. A service whose calls are limited is asked
+/// less often by a longer `ttl`.
 pub(crate) struct Part<Call, T> {
     kept: Arc<Kept<(ServiceKey, Call), T>>,
 }
@@ -224,8 +197,8 @@ where
         }
     }
 
-    /// What `call` of the service `locator` finds gives, kept by its policy: made by `load` with the service's client,
-    /// on a miss or a stale value.
+    /// What `call` of the service `locator` finds gives, kept for its `ttl`: made by `load` with the service's client,
+    /// on a miss or past the `ttl`.
     ///
     /// # Errors
     ///
@@ -244,15 +217,11 @@ where
         let (owned, clients) = (locator.clone(), Arc::clone(clients));
         let value = self
             .kept
-            .get(
-                (locator.key(), call),
-                locator.policy(),
-                move || async move {
-                    let client = clients.of(&owned).await?;
+            .get((locator.key(), call), locator.fresh(), move || async move {
+                let client = clients.of(&owned).await?;
 
-                    load(client).await
-                },
-            )
+                load(client).await
+            })
             .await?;
 
         Ok((*value).clone())
@@ -283,11 +252,8 @@ mod tests {
 
     use super::*;
 
-    /// Fresh for 10 s, then stale for 10 s more.
-    const POLICY: Policy = Policy {
-        fresh: Duration::from_secs(10),
-        stale: Duration::from_secs(10),
-    };
+    /// Served for 10 s.
+    const FRESH: Duration = Duration::from_secs(10);
 
     /// A service that counts its loads, each giving its number, or failing once `fails` says.
     #[derive(Default)]
@@ -326,7 +292,7 @@ mod tests {
     }
 
     async fn get(kept: &Arc<Kept<String, usize>>, source: &Arc<Source>) -> Result<usize, String> {
-        kept.get("key".to_owned(), POLICY, source.load())
+        kept.get("key".to_owned(), FRESH, source.load())
             .await
             .map(|value| *value)
             .map_err(|error| error.to_string())
@@ -351,48 +317,45 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn serves_a_stale_value_at_once_and_reloads_it_behind() {
-        let kept = Kept::new("test");
-        let source = Arc::new(Source::default());
-
-        get(&kept, &source).await.expect("loaded");
-        tokio::time::advance(Duration::from_secs(11)).await;
-
-        assert_eq!(get(&kept, &source).await, Ok(1), "the stale value, at once");
-        settle().await;
-        assert_eq!(get(&kept, &source).await, Ok(2), "the reloaded one");
-        assert_eq!(source.loads(), 2);
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn waits_for_the_load_once_the_value_is_too_old() {
         let kept = Kept::new("test");
         let source = Arc::new(Source::default());
 
         get(&kept, &source).await.expect("loaded");
-        tokio::time::advance(Duration::from_secs(21)).await;
-
-        assert_eq!(get(&kept, &source).await, Ok(2));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn keeps_the_last_value_through_a_failed_reload_until_it_is_too_old() {
-        let kept = Kept::new("test");
-        let source = Arc::new(Source::default());
-
-        get(&kept, &source).await.expect("loaded");
-        source.fails.store(true, Ordering::SeqCst);
-        tokio::time::advance(Duration::from_secs(11)).await;
-
-        assert_eq!(get(&kept, &source).await, Ok(1));
-        settle().await;
-        assert_eq!(get(&kept, &source).await, Ok(1), "kept through the failure");
-
         tokio::time::advance(Duration::from_secs(10)).await;
 
         assert_eq!(
             get(&kept, &source).await,
-            Err("the service is gone".to_owned())
+            Ok(2),
+            "never served past its fresh"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn fails_a_read_whose_load_fails_and_keeps_the_value_for_a_reader_of_a_longer_fresh() {
+        let kept = Kept::new("test");
+        let source = Arc::new(Source::default());
+        let long = Duration::from_secs(100);
+
+        get(&kept, &source).await.expect("loaded");
+        kept.get("key".to_owned(), long, source.load())
+            .await
+            .expect("read by a reader of 100 s too");
+        source.fails.store(true, Ordering::SeqCst);
+        tokio::time::advance(Duration::from_secs(11)).await;
+
+        assert_eq!(
+            get(&kept, &source).await,
+            Err("the service is gone".to_owned()),
+            "its load's failure, for the card to keep its own"
+        );
+        assert_eq!(
+            kept.get("key".to_owned(), long, source.load())
+                .await
+                .map(|value| *value)
+                .map_err(|error| error.to_string()),
+            Ok(1),
+            "still young enough for the reader of 100 s"
         );
     }
 
@@ -462,35 +425,32 @@ mod tests {
         let other = Arc::new(Source::default());
 
         get(&kept, &source).await.expect("loaded");
-        tokio::time::advance(Duration::from_secs(19)).await;
-        kept.get("other".to_owned(), POLICY, other.load())
+        tokio::time::advance(Duration::from_secs(9)).await;
+        kept.get("other".to_owned(), FRESH, other.load())
             .await
             .expect("loaded");
-        assert_eq!(kept.lock().len(), 2, "still served, stale");
+        assert_eq!(kept.lock().len(), 2, "still served");
 
         tokio::time::advance(Duration::from_secs(1)).await;
-        kept.get("other".to_owned(), POLICY, other.load())
+        kept.get("other".to_owned(), FRESH, other.load())
             .await
             .expect("fresh");
 
         assert_eq!(
             kept.lock().keys().collect::<Vec<_>>(),
             ["other"],
-            "unread for fresh and stale together, it is gone"
+            "unread for its fresh, it is gone"
         );
     }
 
     #[tokio::test(start_paused = true)]
-    async fn keeps_an_entry_for_the_longest_policy_of_its_readers() {
+    async fn keeps_an_entry_for_the_longest_fresh_of_its_readers() {
         let kept = Kept::new("test");
         let source = Arc::new(Source::default());
         let other = Arc::new(Source::default());
-        let long = Policy {
-            fresh: Duration::from_secs(10),
-            stale: Duration::from_secs(100),
-        };
+        let long = Duration::from_secs(100);
 
-        // A reader of the short policy makes the entry, one of the long policy reads it, then the short one again: the
+        // A reader of the short `fresh` makes the entry, one of the long `fresh` reads it, then the short one again: the
         // entry is still kept for the long one, not for the last.
         get(&kept, &source).await.expect("loaded");
         tokio::time::advance(Duration::from_secs(5)).await;
@@ -500,7 +460,7 @@ mod tests {
         tokio::time::advance(Duration::from_secs(4)).await;
         get(&kept, &source).await.expect("still fresh");
         tokio::time::advance(Duration::from_secs(16)).await;
-        kept.get("other".to_owned(), POLICY, other.load())
+        kept.get("other".to_owned(), FRESH, other.load())
             .await
             .expect("loaded");
 
@@ -510,7 +470,7 @@ mod tests {
                 .map(|value| *value)
                 .map_err(|error| error.to_string()),
             Ok(1),
-            "still served stale to the reader of the long policy, past the short one's"
+            "still served to the reader of the long fresh, past the short one's"
         );
     }
 
@@ -531,7 +491,7 @@ mod tests {
 
         settle().await;
         tokio::time::advance(Duration::from_secs(30)).await;
-        kept.get("other".to_owned(), POLICY, other.load())
+        kept.get("other".to_owned(), FRESH, other.load())
             .await
             .expect("loaded");
         gate.add_permits(1);

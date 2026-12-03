@@ -5,13 +5,12 @@ use std::sync::Arc;
 
 use futures::future::OptionFuture;
 use hangar_api::{JellyfinCounts, JellyfinData, JellyfinItem, JellyfinRead, Limit};
-use http::StatusCode;
 use quoll::Bytes;
 use serde::Deserialize;
 
 use super::cache::Part;
 use super::clients::Clients;
-use super::error::LoadError;
+use super::error::{Found, LoadError};
 use super::{Image, Locator, Service};
 
 quoll::api! {
@@ -135,11 +134,14 @@ impl Jellyfin {
         locator: &Locator,
         id: &str,
     ) -> Result<Option<Bytes>, LoadError> {
-        match self.clients.of(locator).await?.items().poster(id).await {
-            Ok(poster) => Ok(Some(poster)),
-            Err(error) if error.status() == Some(StatusCode::NOT_FOUND) => Ok(None),
-            Err(error) => Err(LoadError::call("fetch a poster of Jellyfin's")(error)),
-        }
+        self.clients
+            .of(locator)
+            .await?
+            .items()
+            .poster(id)
+            .await
+            .found()
+            .map_err(LoadError::call("fetch a poster of Jellyfin's"))
     }
 
     /// The client of `service`, which sends its key as `MediaBrowser Token="..."`, written by hand: quoll's header
