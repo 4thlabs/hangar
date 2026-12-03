@@ -429,33 +429,39 @@ place leaves it empty: one read helper of the three files, `read_whole`, fails a
 empty with `BeingWritten`, and a file that does not parse fails it with its own error. Either way quoll-cache keeps the
 last whole value, which every reader gets: the crons keep what they have, a backup runs, a session stands, and a batch's
 output is masked by the last whole `.env.global`. Before any whole value a reader gets none, and no file of a store not
-cloned yet declares anything: before the clone, a file not there reads as the defaults, no user and no variable. No
-reader sees `BeingWritten`. The users follow the rule too, the maintainer's choice: on a parse error the last whole list
-stands, so that a user removed in the same edit as a mistake keeps their access until the file is fixed. A
-`hangar.yml` broken by hand, or deleted while Hangar runs, leaves the last whole one in use, and each load that fails
-logs a `WARN`, its retries spaced 2 s, 4 s and on to 10 minutes; the Configuration tab still shows the file as it is
-written.
+cloned yet declares anything: before the clone, a file not there reads as the defaults, no user and no variable. For the
+apps, none is what the core gives: before their first whole read, a `hangar.yml` not there or empty is the defaults, and
+the apps of `store/` that read are listed, the others skipped and logged. Once read whole, an app's `compose.yml` not
+there, empty or not loading fails their load as `hangar.yml` does, and their last whole read stands. No reader sees
+`BeingWritten`. The users follow the rule too, the maintainer's choice: on a parse error the last whole list stands, so
+that a user removed in the same edit as a mistake keeps their access until the file is fixed. A `hangar.yml` broken by
+hand, or deleted while Hangar runs, leaves the last whole one in use, and each load that fails logs a `WARN`, its
+retries spaced 2 s, 4 s and on to 10 minutes; the Configuration tab still shows the file as it is written.
 
 A reader that shows takes the value kept, `config()`, `env()` or `apps()`. A decision that acts, or that guards a secret
 or an access, loads the value from the disk first, `config_now()`, `users_now()`, `env_now()` or `apps_now()`, a
 `refresh` awaited, and takes the last whole value when that load fails: a change no event told, on a mount that sends
-none, never misleads it, as Docker's uninstall reads the daemon. The crons of the backups follow quoll-cache's `Changes`
-of `hangar.yml`, read once first, each whole file that differs, a failure passed over; the stats feed follows the apps'
-in the same way.
+none, never misleads it, as Docker's uninstall reads the daemon. An install and an uninstall read whether the app is
+installed from its link, which a last whole read older than it does not know, and check what they did by it alone. An
+uninstall reads the app's `compose.yml` as compose will read it, as it is written now, the maintainer's choice of
+2026-12-03: one that does not load goes by its link alone, as compose could not take it down. The crons of the backups
+follow quoll-cache's `Changes` of `hangar.yml`, read once first, each whole file that differs, a failure passed over;
+the stats feed follows the apps' in the same way.
 
-| Reader                                         | Reads                                      |
-| ---------------------------------------------- | ------------------------------------------ |
-| a session, at each sign-in and request         | `users_now()`                              |
-| the masking of a compose batch, a swarm deploy | `env_now()`                                |
-| a backup's run, a compose batch's order        | `config_now()`                             |
-| the update of the apps, an install, uninstall  | `apps_now()`                               |
-| the crons of the backups                       | the `Changes` of `config`                  |
-| the stats feed's installed containers          | the `Changes` of `apps`                    |
-| the store's pages, the widgets and their cards | `apps()`, its `config` too, `env()`        |
-| Docker's routes, the swarm, the image check    | `apps()`                                   |
-| a backup's status, the Environment tab         | `config()`, `env()`                        |
-| the Configuration tab and its save             | the file as it is written, not a value     |
-| compose's check of the apps asked              | the links of `app-installed/`, not a value |
+| Reader                                         | Reads                                        |
+| ---------------------------------------------- | -------------------------------------------- |
+| a session, at each sign-in and request         | `users_now()`                                |
+| the masking of a compose batch, a swarm deploy | `env_now()`                                  |
+| a backup's run, a compose batch's order        | `config_now()`                               |
+| the update of the apps, an install, uninstall  | `apps_now()`, installed read from the link   |
+| the uninstall's way, compose or the link alone | that app's `compose.yml` as compose reads it |
+| the crons of the backups                       | the `Changes` of `config`                    |
+| the stats feed's installed containers          | the `Changes` of `apps`                      |
+| the store's pages, the widgets and their cards | `apps()`, its `config` too, `env()`          |
+| Docker's routes, the swarm, the image check    | `apps()`                                     |
+| a backup's status, the Environment tab         | `config()`, `env()`                          |
+| the Configuration tab and its save             | the file as it is written, not a value       |
+| compose's check of the apps asked              | the links of `app-installed/`, not a value   |
 
 A reader of both `hangar.yml` and the apps, as the projects' page, the check of the updates, the placements of the
 widgets and a card's route, which finds its widget there, takes them from the one value of the apps, which reads

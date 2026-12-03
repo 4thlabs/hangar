@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::error::Error as StdError;
 use std::future::IntoFuture;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -94,13 +95,22 @@ impl Values {
     }
 }
 
-/// What the load of a file of the store fails with while the file is not there or empty, once the store is cloned:
-/// as git and editors leave it while they write it, which is no file that declares nothing. Its last whole value
+/// What the load of a file of the store fails with while the file is not there or empty, once the store is cloned, as
+/// git and editors leave it while they write it, which is no file that declares nothing; and the load of the apps,
+/// once read whole, while the `compose.yml` of a folder of `store/` is not there or does not load. Its last whole value
 /// stands. No reader sees it: [`StoreFiles`] gives the last whole value, or none.
 #[derive(Debug, thiserror::Error)]
-#[error("{} is not there or empty, as while it is written: its last whole value is kept", path.display())]
+#[error("{} is not there or not whole, as while it is written: the last whole value is kept", path.display())]
 struct BeingWritten {
     path: PathBuf,
+}
+
+/// What the apps are loaded from: the store, and whether they were read whole once, `hangar.yml` and every app's
+/// `compose.yml` of a store cloned, after which a file being written keeps the last whole read.
+#[derive(Debug, Clone)]
+struct AppsSource {
+    store: Arc<Store<Runtime>>,
+    read_whole: Arc<AtomicBool>,
 }
 
 /// What the load of the apps fails with when `hangar.yml`, which they are read with, cannot be read: told apart from a
@@ -175,24 +185,14 @@ impl StoreFiles {
             .source(store)
             .expire_after(INFORMER)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_env(&store).await });
-        // An app the store shares is no app. The apps read `hangar.yml` from the disk, not from its value, and keep it:
-        // the one copy of it for the readers of both, which the value, loaded at another time, may not be.
-        let apps: Cache<Arc<Apps>> = Cache::builder().source(store).expire_after(INFORMER).build(
-            |store: Arc<Store<Runtime>>, _| async move {
-                let config = Arc::new(
-                    Self::read_config(&store)
-                        .await
-                        .map_err(Self::config_failed)?,
-                );
-                let all = if store.is_installed().await {
-                    store.apps_with(&config).await?
-                } else {
-                    Vec::new()
-                };
-
-                Ok::<_, LoadFailure>(Arc::new(Apps { config, all }))
-            },
-        );
+        let source = AppsSource {
+            store: Arc::clone(store),
+            read_whole: Arc::default(),
+        };
+        let apps: Cache<Arc<Apps>> = Cache::builder()
+            .source(&source)
+            .expire_after(INFORMER)
+            .build(|source: AppsSource, _| async move { Self::read_apps(&source).await });
 
         Values {
             config,
@@ -242,6 +242,55 @@ impl StoreFiles {
 
         // Decoded as the core decodes it, a byte that is not UTF-8 replaced rather than failing the file.
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+    }
+
+    /// The store's apps, with the `hangar.yml` they are read from, from the disk, not from its value: the one copy of
+    /// it for the readers of both, which the value, loaded at another time, may not be. An app the store shares is no
+    /// app.
+    ///
+    /// Before their first whole read, they are what the core gives: the defaults for a `hangar.yml` not there or empty,
+    /// and the apps of `store/` that read, the others skipped and logged. Once read whole, a `hangar.yml` or an app's
+    /// `compose.yml` not there, empty, or not loading fails the load, as being written: the last whole read stands.
+    async fn read_apps(source: &AppsSource) -> Result<Arc<Apps>, LoadFailure> {
+        let AppsSource { store, read_whole } = source;
+        let was_read_whole = read_whole.load(Ordering::Acquire);
+        let (config, is_whole) = match Self::read_config(store).await {
+            Ok(config) => (config, true),
+            Err(error) if !was_read_whole && error.is::<BeingWritten>() => {
+                (Config::default(), false)
+            }
+            Err(error) => return Err(Self::config_failed(error)),
+        };
+        let config = Arc::new(config);
+
+        if !store.is_installed().await {
+            return Ok(Arc::new(Apps {
+                config,
+                all: Vec::new(),
+            }));
+        }
+
+        let read = store.read_apps(&config).await?;
+
+        if was_read_whole && let Some(unread) = read.unread.first() {
+            return Err(BeingWritten {
+                path: unread.compose.clone(),
+            }
+            .into());
+        }
+
+        for unread in &read.unread {
+            tracing::warn!(app = %unread.id, error = %unread.error, "skipping a store app");
+        }
+
+        if is_whole && read.unread.is_empty() {
+            read_whole.store(true, Ordering::Release);
+        }
+
+        Ok(Arc::new(Apps {
+            config,
+            all: read.apps,
+        }))
     }
 
     /// `hangar.yml`, read whole and parsed; the defaults before the store is cloned.
@@ -972,6 +1021,100 @@ pub(crate) mod tests {
         assert_eq!(
             whole().await,
             (vec!["Next".to_owned()], 0, 1, Some("2".to_owned()))
+        );
+    }
+
+    /// Writes the app `id` of the store at `store`, its `compose.yml` holding `compose`.
+    fn write_app(store: &std::path::Path, id: &str, compose: &str) {
+        let folder = store.join("store").join(id);
+
+        std::fs::create_dir_all(&folder).expect("created");
+        std::fs::write(folder.join("compose.yml"), compose).expect("written");
+    }
+
+    /// The ids and names of the store's apps, read from the disk now, or the last whole read.
+    async fn apps_now(files: &StoreFiles) -> Vec<(String, String)> {
+        files
+            .apps_now()
+            .await
+            .expect("read")
+            .all
+            .iter()
+            .map(|app| (app.id.clone(), app.name.clone()))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn lists_the_apps_of_a_store_cloned_with_no_hangar_yml_or_an_empty_one() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_app(&store, "alpha", "services: {}\n");
+
+        let files = unwatched(&dir);
+        let alpha = vec![("alpha".to_owned(), "Alpha".to_owned())];
+
+        assert_eq!(apps_now(&files).await, alpha, "no hangar.yml");
+        assert_eq!(*files.apps().await.expect("read").config, Config::default());
+
+        std::fs::create_dir_all(store.join("config")).expect("created");
+        std::fs::write(store.join("config/hangar.yml"), "").expect("written");
+
+        assert_eq!(apps_now(&files).await, alpha, "an empty one");
+    }
+
+    #[tokio::test]
+    async fn lists_the_apps_that_read_while_another_never_did() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_config(&store, "Apps");
+        write_app(&store, "alpha", "services: {}\n");
+        std::fs::create_dir_all(store.join("store/beta")).expect("created");
+
+        // Skipped, as the core does, with no whole read before it.
+        assert_eq!(
+            apps_now(&unwatched(&dir)).await,
+            [("alpha".to_owned(), "Alpha".to_owned())]
+        );
+    }
+
+    #[tokio::test]
+    async fn keeps_the_last_whole_apps_while_the_compose_yml_of_one_is_written() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+        let beta = store.join("store/beta/compose.yml");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_config(&store, "Apps");
+        write_app(&store, "alpha", "services: {}\n");
+        write_app(&store, "beta", "services: {}\n");
+
+        let files = unwatched(&dir);
+        let first = apps_now(&files).await;
+
+        assert_eq!(first.len(), 2);
+
+        // As a pull or an editor leaves it: not there, empty, then cut short.
+        std::fs::remove_file(&beta).expect("removed");
+        assert_eq!(apps_now(&files).await, first, "not there");
+
+        std::fs::write(&beta, "").expect("written");
+        assert_eq!(apps_now(&files).await, first, "empty");
+
+        std::fs::write(&beta, "services: [").expect("written");
+        assert_eq!(apps_now(&files).await, first, "cut short");
+
+        std::fs::write(&beta, "x-hangar:\n  name: Bêta\nservices: {}\n").expect("written");
+        assert_eq!(
+            apps_now(&files).await,
+            [
+                ("alpha".to_owned(), "Alpha".to_owned()),
+                ("beta".to_owned(), "Bêta".to_owned())
+            ],
+            "whole again"
         );
     }
 

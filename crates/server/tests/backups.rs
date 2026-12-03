@@ -572,7 +572,7 @@ async fn schedules_a_backup_hangar_yml_gives_a_cron_once_it_is_saved() -> quoll:
     let api = server.api();
     let mut notifications = api.notifications().events(None, None).await?;
 
-    app.start_jobs();
+    app.start_jobs().await;
 
     // Beta's backup fails within the second: the crons of the file as the jobs started are read.
     backup_failed(&mut notifications, "beta").await;
@@ -601,7 +601,7 @@ async fn schedules_a_backup_hangar_yml_gives_a_cron_within_5_s_once_it_is_edited
     let api = server.api();
     let mut notifications = api.notifications().events(None, None).await?;
 
-    app.start_jobs();
+    app.start_jobs().await;
     backup_failed(&mut notifications, "beta").await;
 
     // Written on the disk, the server telling nothing: the watcher wakes the crons as a save does.
@@ -629,7 +629,7 @@ async fn schedules_a_backup_hangar_yml_gives_a_cron_once_the_store_is_synced() -
     let api = server.api();
     let mut notifications = api.notifications().events(None, None).await?;
 
-    app.start_jobs();
+    app.start_jobs().await;
     backup_failed(&mut notifications, "beta").await;
     fixture.push_config(&failing_every_second(&["gamma"]));
 

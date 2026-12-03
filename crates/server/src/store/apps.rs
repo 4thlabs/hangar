@@ -14,7 +14,7 @@ use crate::App;
 use crate::auth::SignedIn;
 use crate::failure::Failure;
 use crate::services::Service;
-use crate::store_files::StoreFiles;
+use crate::store_files::{Apps, StoreFiles};
 
 impl StoreState {
     /// What a new app starts from: what Hangar needs to list it, a name, an icon, a service with its container.
@@ -44,19 +44,68 @@ services:
         Ok(self.apps().await?.into_iter().find(|app| app.id == id))
     }
 
-    /// The app `id` as the store has it now, read from the disk, not from what the server keeps: an install or an
-    /// uninstall acts on it, and a link added or removed by hand may not be seen yet, on a mount that sends no event.
-    async fn find_on_disk(&self, id: &str) -> Result<Option<StoreApp>> {
+    /// The app `id` as the store has it now, read from the disk, or the last whole read, whether it is installed read
+    /// from its link: an install or an uninstall acts on it, and a link added or removed by hand may not be seen yet,
+    /// on a mount that sends no event, nor by a last whole read older than it.
+    async fn find_now(&self, id: &str) -> Result<Option<StoreApp>> {
         let apps = self
+            .files
+            .apps_now()
+            .await
+            .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
+
+        self.linked(self.found(&apps, id)).await
+    }
+
+    /// Whether the `compose.yml` of the app `id` loads as compose will read it: as it is written now.
+    async fn compose_loads(&self, id: &str) -> Result<bool> {
+        self.store
+            .compose_loads(id)
+            .await
+            .map_err(|error| Failure::store(ErrorCode::AppsUnreadable, &error))
+    }
+
+    /// `app`, whether it is installed read from its link on the disk now.
+    async fn linked(&self, app: Option<StoreApp>) -> Result<Option<StoreApp>> {
+        let Some(mut app) = app else {
+            return Ok(None);
+        };
+
+        app.installed = self
             .store
-            .apps()
+            .is_linked(&app.id)
             .await
             .map_err(|error| Failure::store(ErrorCode::AppsUnreadable, &error))?;
 
-        Ok(apps
-            .into_iter()
+        Ok(Some(app))
+    }
+
+    /// The app `id` among `apps`, as the page shows it.
+    fn found(&self, apps: &Apps, id: &str) -> Option<StoreApp> {
+        apps.all
+            .iter()
             .find(|app| app.id == id)
-            .map(|app| self.view(app)))
+            .cloned()
+            .map(|app| self.view(app))
+    }
+
+    /// `app`, once its link on the disk says it is `installed` now, or not: what an install or an uninstall checks it
+    /// did. The link alone is read, as a `hangar.yml` being written meanwhile would give the last whole read.
+    async fn confirmed(
+        &self,
+        mut app: StoreApp,
+        installed: bool,
+        failed: ErrorCode,
+    ) -> Result<StoreApp> {
+        match self.store.is_linked(&app.id).await {
+            Ok(linked) if linked == installed => {
+                app.installed = installed;
+
+                Ok(app)
+            }
+            Ok(_) => Err(Failure::logged(failed, &Unconfirmed)),
+            Err(error) => Err(Failure::logged(failed, &error)),
+        }
     }
 
     /// The 404 of an app the store does not carry.
@@ -71,7 +120,7 @@ services:
     async fn install(&self, id: &str) -> Result<StoreApp> {
         let _claim = self.locks.claim_change(id)?;
         let _change = self.change().await?;
-        let Some(app) = self.find_on_disk(id).await? else {
+        let Some(app) = self.find_now(id).await? else {
             return Err(Self::unknown(id));
         };
 
@@ -88,10 +137,9 @@ services:
         // Linked, or not, and its variables seeded: the route tells the rest of the server.
         installed.map_err(|error| Failure::store(failed(), &error))?;
 
-        match self.find_on_disk(&app.id).await? {
-            Some(installed) if installed.installed => Ok(installed),
-            _ => Err(Failure::logged(failed(), &Unconfirmed)),
-        }
+        let failed = failed();
+
+        self.confirmed(app, true, failed).await
     }
 
     /// Uninstalls the app `id`, unless it is not installed: `docker compose down` first, as once its link is gone its
@@ -103,49 +151,57 @@ services:
     async fn uninstall(&self, id: &str) -> Result<StoreApp> {
         let _claim = self.locks.claim_change(id)?;
         let _change = self.change().await?;
-        // Read from the disk, as an install's: what it acts on is the link as it is now.
-        let app = match self.store.apps().await {
-            Ok(apps) => apps
-                .into_iter()
-                .find(|app| app.id == id)
-                .map(|app| self.view(app)),
-            Err(error @ StoreError::Config { .. }) => {
-                tracing::warn!(app = ?id, error = %Failure::chain(&error), "uninstalling by the link alone");
+        // Read from the disk, or the last whole read, as an install's: what it acts on is the link as it is now.
+        let app = match self.files.apps_now().await {
+            Ok(apps) => self.linked(self.found(&apps, id)).await?,
+            Err(error) => match StoreFiles::store_error(&error) {
+                Some(StoreError::Config { .. }) => {
+                    tracing::warn!(app = ?id, error = %Failure::chain(&error), "uninstalling by the link alone");
+                    None
+                }
+                Some(
+                    StoreError::DataDirNotSet
+                    | StoreError::NotUtf8 { .. }
+                    | StoreError::Io { .. }
+                    | StoreError::Git { .. }
+                    | StoreError::NotInstalled
+                    | StoreError::InvalidName { .. }
+                    | StoreError::InvalidAppId { .. }
+                    | StoreError::InTheWay { .. }
+                    | StoreError::InvalidVariable { .. }
+                    | StoreError::UnwritableValue { .. }
+                    | StoreError::UnknownApp { .. }
+                    | StoreError::SharedFile { .. }
+                    | StoreError::AppExists { .. }
+                    | StoreError::InvalidPath { .. }
+                    | StoreError::ThroughFile { .. }
+                    | StoreError::OutsideApp { .. }
+                    | StoreError::HiddenFile { .. }
+                    | StoreError::BrokenSymlink { .. }
+                    | StoreError::NoSuchFile { .. }
+                    | StoreError::NotAFile { .. }
+                    | StoreError::TooLarge { .. }
+                    | StoreError::Binary { .. }
+                    | StoreError::NotUtf8Text { .. }
+                    | StoreError::FileExists { .. }
+                    | StoreError::FileAppeared { .. }
+                    | StoreError::Interrupted { .. }
+                    | StoreError::InvalidFile { .. }
+                    | StoreError::Rejected { .. }
+                    | StoreError::Unchecked { .. },
+                )
+                | None => return Err(StoreFiles::failure(ErrorCode::AppsUnreadable, &error)),
+            },
+        };
+
+        // The app's `compose.yml` as compose will read it, as it is written, not as the last whole read keeps it: one
+        // that does not load now goes by its link alone, as compose could not take it down.
+        let app = match app {
+            Some(app) if app.installed && !self.compose_loads(&app.id).await? => {
+                tracing::warn!(app = ?id, "its compose.yml does not load: uninstalling by the link alone");
                 None
             }
-            Err(
-                error @ (StoreError::DataDirNotSet
-                | StoreError::NotUtf8 { .. }
-                | StoreError::Io { .. }
-                | StoreError::Git { .. }
-                | StoreError::NotInstalled
-                | StoreError::InvalidName { .. }
-                | StoreError::InvalidAppId { .. }
-                | StoreError::InTheWay { .. }
-                | StoreError::InvalidVariable { .. }
-                | StoreError::UnwritableValue { .. }
-                | StoreError::UnknownApp { .. }
-                | StoreError::SharedFile { .. }
-                | StoreError::AppExists { .. }
-                | StoreError::InvalidPath { .. }
-                | StoreError::ThroughFile { .. }
-                | StoreError::OutsideApp { .. }
-                | StoreError::HiddenFile { .. }
-                | StoreError::BrokenSymlink { .. }
-                | StoreError::NoSuchFile { .. }
-                | StoreError::NotAFile { .. }
-                | StoreError::TooLarge { .. }
-                | StoreError::Binary { .. }
-                | StoreError::NotUtf8Text { .. }
-                | StoreError::FileExists { .. }
-                | StoreError::FileAppeared { .. }
-                | StoreError::Interrupted { .. }
-                | StoreError::InvalidFile { .. }
-                | StoreError::Rejected { .. }
-                | StoreError::Unchecked { .. }),
-            ) => {
-                return Err(Failure::logged(ErrorCode::AppsUnreadable, &error));
-            }
+            app => app,
         };
 
         match app {
@@ -187,10 +243,9 @@ services:
             .await
             .map_err(|error| Failure::logged(failed(), &error))?;
 
-        match self.find_on_disk(&app.id).await? {
-            Some(uninstalled) if !uninstalled.installed => Ok(uninstalled),
-            _ => Err(Failure::logged(failed(), &Unconfirmed)),
-        }
+        let failed = failed();
+
+        self.confirmed(app, false, failed).await
     }
 
     /// Uninstalls `id`, which the store no longer reads, by its link: `docker compose down` as far as compose can read
