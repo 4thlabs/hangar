@@ -293,21 +293,20 @@ mod tests {
             let changes = crate::docker::DockerChanges::new();
             let notifier = Notifier::load(&settings.data_dir).await;
             let locks = std::sync::Arc::default();
+            let files = crate::store_files::StoreFiles::of(&settings, runtime.clone());
             let docker = crate::docker::DockerState::new(
-                &settings,
-                runtime.clone(),
+                files.clone(),
                 hangar_core::Docker::with_host("tcp://127.0.0.1:1").expect("a client"),
                 changes.clone(),
             );
             let swarm = crate::swarm::SwarmState::new(
                 &settings,
+                files.clone(),
                 runtime.clone(),
                 docker,
                 notifier.clone(),
                 std::sync::Arc::clone(&locks),
             );
-
-            let files = crate::store_files::StoreFiles::of(&settings, runtime.clone());
 
             StoreState::new(&settings, files, runtime, changes, notifier, locks, swarm)
         }

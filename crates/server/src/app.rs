@@ -51,18 +51,16 @@ impl App {
     /// it sets, as a `PATH` that finds another `docker`, or the cancellation that stops them. The notifications are read
     /// from their file of the data directory.
     pub async fn with_runtime(settings: &Settings, runtime: Runtime, docker: Docker) -> Self {
+        // The store's files, kept until the server writes them: one value each for every state that reads them.
+        let files = StoreFiles::of(settings, runtime.clone());
         let docker_changes = DockerChanges::new();
         let notifier = Notifier::load(&settings.data_dir).await;
         let locks = Arc::new(AppLocks::default());
         let self_update = SelfUpdateState::new(settings, docker.clone());
-        let docker_state = DockerState::new(
-            settings,
-            runtime.clone(),
-            docker.clone(),
-            docker_changes.clone(),
-        );
+        let docker_state = DockerState::new(files.clone(), docker.clone(), docker_changes.clone());
         let updates = Updates::new(
             settings,
+            files.clone(),
             runtime.clone(),
             docker,
             Arc::clone(&docker_state),
@@ -71,13 +69,12 @@ impl App {
         );
         let swarm = SwarmState::new(
             settings,
+            files.clone(),
             runtime.clone(),
             Arc::clone(&docker_state),
             notifier.clone(),
             Arc::clone(&locks),
         );
-        // The store's files, kept until the server writes them: one value each for every state that reads them.
-        let files = StoreFiles::of(settings, runtime.clone());
         let backups = Arc::new(Backups::new(
             settings,
             files.clone(),
@@ -87,7 +84,7 @@ impl App {
         ));
 
         Self {
-            auth: Arc::new(Auth::new(settings)),
+            auth: Arc::new(Auth::new(settings, files.clone())),
             store: StoreState::new(
                 settings,
                 files.clone(),
@@ -98,10 +95,11 @@ impl App {
                 Arc::clone(&swarm),
             ),
             widgets: WidgetsState::new(settings, files.clone()),
-            services: ServicesState::new(settings, files),
+            services: ServicesState::new(settings, files.clone()),
             self_update,
             compose: ComposeState::new(
                 settings,
+                files,
                 runtime,
                 Arc::clone(&docker_state),
                 notifier.clone(),

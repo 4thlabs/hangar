@@ -319,7 +319,8 @@ The hash goes in one of two places:
   history, where it can be attacked offline: keep the store private.
 
 With neither, no password signs the user in, and the identity provider alone may. The environment, and the file each
-`_FILE` names, are read when Hangar starts: restart Hangar after changing one. `hangar.yml` is read at each request.
+`_FILE` names, are read when Hangar starts: restart Hangar after changing one. `hangar.yml` is read each time Hangar
+writes it.
 
 A hash of the environment is checked as the file's is. While one that a user takes is wrong, the server signs
 nobody in, and its log names the variable, and the file for a `_FILE` that cannot be read or holds no hash. So too
@@ -332,8 +333,10 @@ or else one with no `oidcSubject` whose `email` it gives as verified. Anyone els
 the sign-in page, which says so. A user with an `oidcSubject` signs in by it alone, so that a
 provider where anyone can claim an email cannot sign in as them.
 
-The file is read again at each request: a user added can sign in at once, and one removed, or whose
-password's hash or `oidcSubject` changed, is signed out at their next request, wherever the hash comes from. The
+The users are checked at each request, against the file as Hangar last wrote or pulled it: a user added in
+**Settings → Configuration** can sign in at once, and one removed, or whose password's hash or `oidcSubject`
+changed, is signed out at their next request, wherever the hash comes from. A file edited by hand on the disk is
+read again after the next save, sync of the store, or restart. The
 users are read apart from the rest of the file: a mistake among them never stops the CLI, compose or the editor,
 but while it is there the server signs nobody in, and its log says which field is at fault.
 **Settings → Configuration** checks them too, and refuses to save a file with a user

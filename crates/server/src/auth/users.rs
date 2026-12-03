@@ -1,16 +1,19 @@
-//! The users of `hangar.yml`, read again at each sign-in and each request, so that a user removed is signed out,
-//! with the hashes of Hangar's environment for those the file gives none.
+//! The users of `hangar.yml`, as the store's files keep them, taken at each sign-in and each request, so that a user
+//! removed is signed out, with the hashes of Hangar's environment for those the file gives none.
 
 use std::sync::Arc;
 
-use hangar_core::{PasswordHashes, Runtime, Store, User};
+use hangar_core::{PasswordHashes, User};
+
+use crate::store_files::StoreFiles;
 
 /// The users the store's `hangar.yml` lists, each one with no `passwordHash` given the hash of their
 /// `<NAME>_PASSWORD_HASH`, when Hangar's environment sets it.
 ///
-/// The file is read at each call: a user added can sign in at once, and one removed, or whose credentials changed,
-/// is refused at their next request, which a signed cookie alone cannot do. Reading a small file costs less than a
-/// millisecond.
+/// The users are taken from the store's files at each call, which read `hangar.yml` again each time Hangar writes it: a
+/// user added in the editor can sign in at once, and one removed, or whose credentials changed, is refused at their
+/// next request, which a signed cookie alone cannot do. A file edited by hand is read again after the next save or sync
+/// of the store, or a restart.
 ///
 /// The users are read apart from the rest of the file, with [`User::list`]: a mistake among them leaves the store's
 /// other readers, the CLI, compose and the editor, working. The server then signs nobody in, and logs why, until the
@@ -18,14 +21,14 @@ use hangar_core::{PasswordHashes, Runtime, Store, User};
 /// user takes is wrong, or two users take the same one: the log names the variable.
 #[derive(Debug)]
 pub(crate) struct Users {
-    store: Store<Runtime>,
+    files: StoreFiles,
     hashes: PasswordHashes,
 }
 
 impl Users {
-    /// The users of `store`'s `hangar.yml`, with the hashes of `hashes`, read from the environment at the start.
-    pub(crate) fn new(store: Store<Runtime>, hashes: PasswordHashes) -> Self {
-        Self { store, hashes }
+    /// The users of the `hangar.yml` of `files`, with the hashes of `hashes`, read from the environment at the start.
+    pub(crate) fn new(files: StoreFiles, hashes: PasswordHashes) -> Self {
+        Self { files, hashes }
     }
 
     /// The users listed now; none while the file cannot be read, its users are wrong, or a hash of the environment
@@ -52,19 +55,15 @@ impl Users {
 
     /// The users of the file with the hashes of the environment, none when the store has no `hangar.yml` yet.
     async fn read(&self) -> Result<Vec<User>, String> {
-        let source = self
-            .store
-            .config_source()
+        let users = self
+            .files
+            .users()
             .await
             .map_err(|error| error.to_string())?;
 
-        if source.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let users = User::list(&source).map_err(|error| format!("hangar.yml: {error}"))?;
-
-        self.hashes.fill(users).map_err(|error| error.to_string())
+        self.hashes
+            .fill(users.to_vec())
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -73,6 +72,14 @@ mod tests {
     use hangar_core::{DataDir, PasswordHash, PasswordHashes, Runtime, Store};
 
     use super::Users;
+    use crate::store_files::StoreFiles;
+
+    /// The store's files of the data directory at `dir`.
+    fn files(dir: &tempfile::TempDir) -> StoreFiles {
+        let data_dir = DataDir::new(dir.path()).expect("a data directory");
+
+        StoreFiles::new(Store::new(String::new(), data_dir, Runtime::new()))
+    }
 
     /// The users of the data directory at `dir`.
     fn users(dir: &tempfile::TempDir) -> Users {
@@ -81,9 +88,7 @@ mod tests {
 
     /// The users of the data directory at `dir`, with the hashes of `hashes`.
     fn with_hashes(dir: &tempfile::TempDir, hashes: PasswordHashes) -> Users {
-        let data_dir = DataDir::new(dir.path()).expect("a data directory");
-
-        Users::new(Store::new(String::new(), data_dir, Runtime::new()), hashes)
+        Users::new(files(dir), hashes)
     }
 
     /// Writes `source` to the `hangar.yml` of `dir`.
@@ -103,9 +108,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reads_the_file_again_at_each_call() {
+    async fn keeps_the_users_until_hangar_writes_the_file() {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let users = users(&dir);
+        let files = files(&dir);
+        let users = Users::new(files.clone(), PasswordHashes::default());
 
         write(
             &dir,
@@ -118,6 +124,13 @@ mod tests {
         );
 
         write(&dir, "categories: []\n");
+
+        assert!(
+            users.find("ana@example.com").await.is_some(),
+            "a hand edit waits for Hangar's next write"
+        );
+
+        files.config_changed();
 
         assert_eq!(users.find("ana@example.com").await, None);
     }

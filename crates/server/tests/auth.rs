@@ -31,13 +31,30 @@ fn data_dir() -> tempfile::TempDir {
     dir
 }
 
-/// Writes `source` to the `hangar.yml` of the data directory at `root`.
+/// Writes `source` to the `hangar.yml` of the data directory at `root`, in a store cloned as far as the editor's save
+/// asks.
 fn write_config(root: &Path, source: &str) {
     let data_dir = DataDir::new(root).expect("a data directory");
     let file = data_dir.config_file();
 
+    std::fs::create_dir_all(data_dir.store().join(".git")).expect("created");
     std::fs::create_dir_all(file.parent().expect("a folder")).expect("created");
     std::fs::write(file, source).expect("written");
+}
+
+/// Saves `source` as `hangar.yml` through the editor, signed in with `cookie`: the server reads the file again once
+/// it writes it, and not after a hand edit.
+async fn save_config(url: &str, cookie: &str, source: &str) {
+    let saved = reqwest::Client::new()
+        .put(format!("{url}/api/config"))
+        .header(ORIGIN, URL)
+        .header(COOKIE, cookie)
+        .json(&json!({ "source": source }))
+        .send()
+        .await
+        .expect("the server answers");
+
+    assert_eq!(saved.status(), StatusCode::NO_CONTENT, "the file is saved");
 }
 
 /// Serves the server of the data directory at `root` on port 0, and gives its URL.
@@ -483,12 +500,14 @@ async fn a_password_hash_written_over_the_environment_s_ends_the_sessions_opened
     let cookie = session_of(&login(&url, "ana@example.com", "correct horse").await);
     let from_file = PasswordHash::new("another horse").expect("hashed");
 
-    write_config(
-        dir.path(),
+    save_config(
+        &url,
+        &cookie,
         &format!(
             "categories: []\nusers:\n  - {{ name: Ana, email: ana@example.com, passwordHash: '{from_file}' }}\n"
         ),
-    );
+    )
+    .await;
 
     let refused = session(&url, &cookie).await;
 
@@ -603,12 +622,14 @@ async fn a_change_of_password_ends_the_sessions_opened_before() {
     let cookie = session_of(&login(&url, "ana@example.com", "correct horse").await);
     let hash = PasswordHash::new("another horse").expect("hashed");
 
-    write_config(
-        dir.path(),
+    save_config(
+        &url,
+        &cookie,
         &format!(
             "categories: []\nusers:\n  - {{ name: Ana, email: ana@example.com, passwordHash: '{hash}' }}\n"
         ),
-    );
+    )
+    .await;
 
     let refused = session(&url, &cookie).await;
 
@@ -631,10 +652,12 @@ async fn a_user_removed_from_hangar_yml_is_signed_out() {
     let url = serve(dir.path()).await;
     let cookie = session_of(&login(&url, "ana@example.com", "correct horse").await);
 
-    write_config(
-        dir.path(),
+    save_config(
+        &url,
+        &cookie,
         "categories: []\nusers:\n  - { name: Bo, email: bo@example.com }\n",
-    );
+    )
+    .await;
 
     let refused = session(&url, &cookie).await;
 

@@ -15,11 +15,12 @@ mod users;
 use std::time::{Duration, Instant, SystemTime};
 
 use hangar_api::{CookieCredential, Credentials, ErrorCode};
-use hangar_core::{PasswordHash, Runtime, Store, User};
+use hangar_core::{PasswordHash, User};
 use quoll::Error;
 use tokio::sync::Semaphore;
 
 use crate::Settings;
+use crate::store_files::StoreFiles;
 use cookies::Cookies;
 use failed_sign_ins::FailedSignIns;
 use oidc::{Identity, Oidc};
@@ -57,17 +58,11 @@ impl Auth {
     /// The longest email `hangar.yml` takes, as SMTP bounds one.
     const MAX_EMAIL_LENGTH: usize = 254;
 
-    /// Signing in with the settings of the server, its users read from the store of its data directory.
-    pub(crate) fn new(settings: &Settings) -> Self {
-        let store = Store::new(
-            settings.store_url.clone(),
-            settings.data_dir.clone(),
-            Runtime::new(),
-        );
-
+    /// Signing in with the settings of the server, its users those of the `hangar.yml` of `files`.
+    pub(crate) fn new(settings: &Settings, files: StoreFiles) -> Self {
         Self {
             cookies: Cookies::new(settings.auth.secret.expose(), settings.auth.is_https()),
-            users: Users::new(store, settings.password_hashes.clone()),
+            users: Users::new(files, settings.password_hashes.clone()),
             failures: FailedSignIns::default(),
             checks: Semaphore::new(Self::CONCURRENT_CHECKS),
             oidc: settings.auth.oidc.clone().map(Oidc::new),

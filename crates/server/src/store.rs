@@ -123,9 +123,11 @@ impl StoreState {
     }
 
     /// Tells the stats feed that the installed apps may have changed: it reads their containers again, and the server
-    /// the store's apps.
+    /// the store's apps and `.env.global`.
     pub(crate) fn installed_changed(&self) {
         self.files.apps_changed();
+        // An install, a sync and a save of `hangar.yml` seed the variables the apps reference.
+        self.files.env_changed();
         self.docker_changes.send(DockerChange::Containers);
     }
 }

@@ -22,8 +22,8 @@ use futures::{Stream, StreamExt, stream};
 use hangar_api::Docker as _;
 use hangar_api::Swarm as _;
 use hangar_api::{
-    Api, ApiClient, ContainerHealth, ErrorCode, LogEvent, ProjectStatus, ProjectSummary, Session,
-    SwarmView,
+    Api, ApiClient, Config as _, ConfigSource, ContainerHealth, ErrorCode, LogEvent, ProjectStatus,
+    ProjectSummary, Session, SwarmView,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -603,6 +603,47 @@ async fn lists_the_installed_apps_with_their_icon_and_category_and_details_one()
     );
     assert_eq!(container.health, Some(ContainerHealth::Healthy));
     assert_eq!(container.ports[0].public_port, 8080);
+    Ok(())
+}
+
+#[tokio::test]
+async fn files_the_apps_in_the_categories_hangar_saves_and_not_in_those_written_by_hand()
+-> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (_, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, _) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let category = async || {
+        let projects = api.docker().projects().await?;
+
+        Ok::<_, quoll::Error>(
+            projects[0]
+                .category
+                .as_ref()
+                .map(|category| category.name.clone()),
+        )
+    };
+
+    assert_eq!(category().await?.as_deref(), Some("Media"));
+
+    let file = fixture.data.join("app-store/config/hangar.yml");
+    let source = fs::read_to_string(&file).expect("read");
+
+    fs::write(&file, source.replace("Media", "By hand")).expect("written");
+
+    assert_eq!(
+        category().await?.as_deref(),
+        Some("Media"),
+        "a hand edit waits for Hangar's next write"
+    );
+
+    api.config()
+        .save(&ConfigSource {
+            source: source.replace("Media", "Films"),
+        })
+        .await?;
+
+    assert_eq!(category().await?.as_deref(), Some("Films"));
     Ok(())
 }
 

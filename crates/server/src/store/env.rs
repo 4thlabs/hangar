@@ -1,4 +1,5 @@
-//! The routes of the group `Env`: `.env.global`, read, and saved merged into what is on disk.
+//! The routes of the group `Env`: `.env.global`, read as the store's files keep it, and saved merged into what is on
+//! disk.
 
 use std::collections::BTreeMap;
 
@@ -51,13 +52,12 @@ impl EnvServer for App {
     async fn read(&self, _: &SignedIn) -> Result<Response<GlobalVariables>> {
         let variables = self
             .store
-            .store
+            .files
             .env()
-            .read()
             .await
             .map_err(|error| Failure::logged(ErrorCode::EnvUnreadable, &error))?;
 
-        Ok(Self::variables(variables))
+        Ok(Self::variables(BTreeMap::clone(&variables)))
     }
 
     async fn save(&self, _: &SignedIn, changes: EnvChanges) -> Result<Response<GlobalVariables>> {
