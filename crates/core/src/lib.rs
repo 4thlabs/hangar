@@ -34,7 +34,7 @@ pub use docker::{
     StatsFrame, SwarmCluster, SwarmError, SwarmLocalState, SwarmNode, SwarmStack, SwarmView,
     VolumeCounts,
 };
-pub use environment::Environment;
+pub use environment::{Environment, VariableFileError, VariableValue};
 pub use password::{PasswordError, PasswordHash};
 pub use runtime::{Command, CommandRunner, Output, RunError, Runtime};
 pub use secrets::Secrets;

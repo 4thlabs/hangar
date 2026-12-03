@@ -12,6 +12,12 @@ All notable changes to Hangar are written in this file. The format follows
   failed and Hangar runs as before, and, when the update has not ended after a minute, that it has not, with a Reload.
   `GET /api/self-update` gains `run` in both of its states: how the last update ended, by its relay's exit code, and
   whether it created the server that answers (#270).
+- A user's password hash can come from a Docker secret: `<NAME>_PASSWORD_HASH_FILE` names the file that holds it, as
+  `/run/secrets/ana_password_hash`, beside `<NAME>_PASSWORD_HASH`, as the official images read `POSTGRES_PASSWORD_FILE`.
+  The file is read once, when Hangar starts, and the whitespace around the hash is left out. The hash then stays out of
+  `.env` and out of `docker inspect`, and needs no quoting. A file that cannot be read or holds no hash, or both
+  variables set, sign nobody in, as a wrong hash does, and the log names the variable and the file, never the hash.
+  The `compose.yml` example shows it in a commented `secrets:` block (#237).
 
 ### Changed
 

@@ -82,6 +82,7 @@ On start, the entrypoint starts the server on port `3010`. A health check polls 
 | `HANGAR_URL`                |    ✓     | The URL you open Hangar at, an origin alone: `https://hangar.example.com`. See below.                             |
 | `HANGAR_SECRET`             |    ✓     | At least 32 bytes, which sign the session cookies. Generate one with `openssl rand -base64 32`.                   |
 | `<NAME>_PASSWORD_HASH`      |          | The [password's hash](#a-users-password-hash) of a user of `hangar.yml`.                                          |
+| `<NAME>_PASSWORD_HASH_FILE` |          | The file that holds it instead, as a Docker secret: see [below](#from-a-docker-secret).                           |
 | `HANGAR_OIDC_ISSUER`        |          | An OpenID Connect provider users may sign in with, as [the store](store.md#users) describes.                      |
 | `HANGAR_OIDC_CLIENT_ID`     |          | The client the provider knows Hangar as. Required with `HANGAR_OIDC_ISSUER`.                                      |
 | `HANGAR_OIDC_CLIENT_SECRET` |          | The client's secret, for a confidential client.                                                                   |
@@ -96,8 +97,8 @@ On start, the entrypoint starts the server on port `3010`. A health check polls 
 | `HOST` / `PORT`             |          | Where the server listens, `0.0.0.0` and `3010` by default. A `HOST` must cover `127.0.0.1`, for the health check. |
 
 Every variable is validated at startup: a missing or malformed one stops the server, and its log names every variable
-at fault, rather than surfacing later as a broken page. `<NAME>_PASSWORD_HASH` is the exception: it is checked when a
-user takes it, a wrong one signs nobody in, and one that no user takes is never read.
+at fault, rather than surfacing later as a broken page. `<NAME>_PASSWORD_HASH` and its `_FILE` are the exception: a
+hash is checked when a user takes it, a wrong one signs nobody in, and one that no user takes is never refused.
 
 `HANGAR_URL` must be the address the browser shows: a sign-in or a change sent from another origin is refused. Over
 `https`, the session cookie is `Secure`. Over plain `http`, it is not, so keep such an install on a trusted network.
@@ -197,6 +198,47 @@ it with `env_file`.
 
 Hangar reads it when it starts. A `passwordHash` in `hangar.yml` wins over it. A hash that is wrong signs nobody in
 until it is fixed, and the server's log names its variable.
+
+### From a Docker secret
+
+The hash can stay out of the `.env` too, and out of `docker inspect`, in a [Docker
+secret](https://docs.docker.com/compose/how-tos/use-secrets/): a file that compose mounts under `/run/secrets`.
+`<NAME>_PASSWORD_HASH_FILE` names that file, as the official images read `POSTGRES_PASSWORD_FILE`. The file holds the
+hash alone, unquoted: compose does not read a file's `$`. The whitespace around it, as the newline at its end, is left
+out.
+
+```bash
+mkdir -p secrets
+read -rs -p 'Password: ' password && echo
+printf '%s\n' "$password" | docker run --rm -i --entrypoint hangar ghcr.io/4thlabs/hangar:latest user hash \
+  > secrets/ana_password_hash
+unset password
+chmod 600 secrets/ana_password_hash
+```
+
+The password goes in through a pipe, and the container gets no `-t`: on a terminal, `user hash` would ask for it on
+that terminal, and its prompts would end up in the file beside the hash.
+
+```yaml
+services:
+  hangar:
+    environment:
+      # …the variables above
+      - ANA_PASSWORD_HASH_FILE=/run/secrets/ana_password_hash
+    secrets:
+      - ana_password_hash
+
+secrets:
+  ana_password_hash:
+    file: ./secrets/ana_password_hash
+```
+
+The line holds a path, which compose does not interpolate, so a name that starts with a digit needs no `env_file`.
+
+Hangar reads the file once, when it starts: Docker changes a secret only when it recreates the container. A user's
+`passwordHash` in `hangar.yml` still wins over the file. A file that cannot be read, or that holds no hash, signs
+nobody in, as a wrong hash does, and the log names the variable and the file, never their content. Set either
+`<NAME>_PASSWORD_HASH` or `<NAME>_PASSWORD_HASH_FILE`: both set sign nobody in, and the log says to keep one.
 
 ## Terminal on the host
 

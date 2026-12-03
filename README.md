@@ -109,7 +109,9 @@ ANA_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
 
 Pass each hash to the container with a line of its own under `environment:`,
 `- <NAME>_PASSWORD_HASH=${<NAME>_PASSWORD_HASH}`, as
-[Getting started](docs/getting-started.md#a-users-password-hash) explains.
+[Getting started](docs/getting-started.md#a-users-password-hash) explains. To keep a hash out of the `.env` and out of
+`docker inspect`, put it in a Docker secret instead, named by `<NAME>_PASSWORD_HASH_FILE`
+([Getting started](docs/getting-started.md#from-a-docker-secret)).
 
 Then start it, and clone the store:
 

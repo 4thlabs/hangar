@@ -78,6 +78,7 @@ at fault named.
 | `HANGAR_OIDC_CLIENT_SECRET`                             | The client's secret, unset for a public client               |
 | `HANGAR_OIDC_REDIRECT_URL`                              | The callback; `<HANGAR_URL>/api/auth/oidc/callback` unset    |
 | `<NAME>_PASSWORD_HASH`                                  | A user's password hash, unless `hangar.yml` gives one        |
+| `<NAME>_PASSWORD_HASH_FILE`                             | The file of that hash, read once at the start, not with both |
 
 ### Signing in
 
