@@ -25,7 +25,7 @@ use std::collections::HashSet;
 use std::error::Error as StdError;
 use std::fmt;
 use std::hash::Hash;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use hangar_api::{
@@ -89,9 +89,6 @@ struct Reads {
     github_api: FixedService,
     /// Finnhub's public API, at the address and with the key of the server's settings.
     finnhub_api: FixedService,
-    /// Where every declaration of `hangar.yml` said its service was, at the last read of a card: what a card's load
-    /// takes, as the read that starts it read `hangar.yml` just before, and the load does not read it again.
-    declared: Mutex<Arc<HashSet<ServiceKey>>>,
     backrest: Backrest,
     beszel: Beszel,
     finnhub: Finnhub,
@@ -145,7 +142,6 @@ impl ServicesState {
                     .as_ref()
                     .map(|key| key.expose().to_owned()),
             },
-            declared: Mutex::default(),
             backrest: Backrest::new(),
             beszel: Beszel::new(),
             finnhub: Finnhub::new(),
@@ -242,7 +238,7 @@ impl ServicesState {
         T: Clone + Send + Sync + 'static,
         R: Clone + Eq + Hash + Send + Sync + 'static,
     {
-        let placement = self.reads.card_placement(key).await?;
+        let placement = self.reads.placement(key).await?;
 
         if !is(&Declared::of(&placement.widget.kind)) {
             return Err(Self::unknown(key));
@@ -283,6 +279,11 @@ impl ServicesState {
 }
 
 impl Reads {
+    /// The widget placed as `key`, as `hangar.yml` places it now: read once for a card, before its cache.
+    async fn placement(&self, key: &str) -> quoll::Result<Placement> {
+        Self::placed(self.config().await?, key)
+    }
+
     /// The widget placed as `key`, as `hangar.yml` places it now, and where every declaration of it says its service
     /// is.
     async fn placement_and_declared(
@@ -348,19 +349,13 @@ impl Reads {
         }
     }
 
-    /// The widget placed as `key`, for a read of its card, before its cache: where every declaration says its service
-    /// is is kept for the load the read may start.
-    async fn card_placement(&self, key: &str) -> quoll::Result<Placement> {
-        let (placement, declared) = self.placement_and_declared(key).await?;
-
-        *self.declared.lock().unwrap_or_else(PoisonError::into_inner) = declared;
-
-        Ok(placement)
-    }
-
     /// What finds the service `found` reads, among the services `declared`, its calls kept for its `ttl`; `None` for
     /// a widget that reads none.
-    fn locator(&self, found: &Declared<'_>, declared: Arc<HashSet<ServiceKey>>) -> Option<Locator> {
+    fn locator(
+        &self,
+        found: &Declared<'_>,
+        declared: Option<Arc<HashSet<ServiceKey>>>,
+    ) -> Option<Locator> {
         Some(Locator {
             origin: self.origin(found)?,
             fresh: found.ttl(),
@@ -369,16 +364,14 @@ impl Reads {
         })
     }
 
-    /// What finds the service of a card's load, among the services declared at the last read of a card: the load does
-    /// not read `hangar.yml` again, which the read that starts it read just before.
+    /// What finds the service of a card's load. The load does not read `hangar.yml` again, which its card read before
+    /// the cache: its clients keep those of services no longer declared, until a relayed image's read drops them.
     ///
     /// # Errors
     ///
     /// When the widget reads no service.
     fn card_locator(&self, found: &Declared<'_>) -> Result<Locator, LoadError> {
-        let declared = Arc::clone(&self.declared.lock().unwrap_or_else(PoisonError::into_inner));
-
-        self.locator(found, declared)
+        self.locator(found, None)
             .ok_or_else(|| LoadError::refused("the widget reads no service"))
     }
 
@@ -773,8 +766,9 @@ pub(crate) struct Locator {
     origin: Origin,
     /// How long its calls are kept: the widget's `ttl`.
     fresh: Duration,
-    /// Where every declaration of `hangar.yml` says its service is, as it was read for this read.
-    declared: Arc<HashSet<ServiceKey>>,
+    /// Where every declaration of `hangar.yml` says its service is, as it was read for this read; `None` for a card's
+    /// load, which does not read it again.
+    declared: Option<Arc<HashSet<ServiceKey>>>,
     /// The service, once a part resolved it; shared by the clones the parts' loads take.
     resolved: Arc<OnceCell<Service>>,
 }
@@ -790,9 +784,12 @@ impl Locator {
         self.fresh
     }
 
-    /// Whether a declaration of `hangar.yml` still names the service of `key`.
+    /// Whether a declaration of `hangar.yml` still names the service of `key`, as far as the read knows: for a card's
+    /// load, which knows none, every one.
     pub(crate) fn is_declared(&self, key: &ServiceKey) -> bool {
-        self.declared.contains(key)
+        self.declared
+            .as_ref()
+            .is_none_or(|declared| declared.contains(key))
     }
 
     /// The service, with its key: resolved by the first call of the read, then the same for the others. A failure is
@@ -966,19 +963,15 @@ impl fmt::Debug for Service {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use hangar_core::{Config, DataDir, Runtime, Store, WidgetKind};
     use quoll_cache::{Cache, Policy};
     use tokio::sync::OnceCell;
 
-    use super::{
-        Backrest, Beszel, Declared, Finnhub, FixedService, Forgejo, Frigate, Github, Gluetun,
-        Jellyfin, Locator, Miniflux, Origin, Reads, ServiceAt, ServiceKey, ServicesState,
-        TcgCollector,
-    };
+    use super::{Declared, FixedService, Locator, Origin, ServiceAt, ServiceKey, ServicesState};
 
     fn config(widgets: &str) -> Config {
         Config::parse(&format!("categories: []\nwidgets:\n{widgets}"))
@@ -1187,7 +1180,7 @@ mod tests {
     }
 
     /// A store in a directory of its own, with no app: its apps' containers are their ids.
-    pub(super) fn store(dir: &tempfile::TempDir) -> Arc<Store<Runtime>> {
+    fn store(dir: &tempfile::TempDir) -> Arc<Store<Runtime>> {
         let data_dir = DataDir::new(dir.path()).expect("a data directory");
 
         Arc::new(Store::new(
@@ -1195,33 +1188,6 @@ mod tests {
             data_dir,
             Runtime::new(),
         ))
-    }
-
-    /// What the cards of `store` read, under `example.com`, with no key for GitHub or Finnhub.
-    pub(super) fn reads(store: &Arc<Store<Runtime>>) -> Reads {
-        let fixed = |name| FixedService {
-            name,
-            api: format!("https://{name}.example.com"),
-            key: None,
-        };
-
-        Reads {
-            store: Arc::clone(store),
-            domain: "example.com".into(),
-            github_api: fixed("github"),
-            finnhub_api: fixed("finnhub"),
-            declared: Mutex::default(),
-            backrest: Backrest::new(),
-            beszel: Beszel::new(),
-            finnhub: Finnhub::new(),
-            forgejo: Forgejo::new(),
-            frigate: Frigate::new(),
-            github: Github::new(),
-            gluetun: Gluetun::new(),
-            jellyfin: Jellyfin::new(),
-            miniflux: Miniflux::new(),
-            tcg_collector: TcgCollector::new(),
-        }
     }
 
     fn app(options: &str, store: &Arc<Store<Runtime>>) -> Origin {
@@ -1244,7 +1210,7 @@ mod tests {
         Locator {
             origin,
             fresh: Declared::Nothing.ttl(),
-            declared: Arc::new(HashSet::new()),
+            declared: Some(Arc::new(HashSet::new())),
             resolved: Arc::new(OnceCell::new()),
         }
     }
@@ -1258,7 +1224,7 @@ mod tests {
         });
 
         Locator {
-            declared: Arc::new(HashSet::from([origin.key()])),
+            declared: Some(Arc::new(HashSet::from([origin.key()]))),
             ..locator(origin)
         }
     }

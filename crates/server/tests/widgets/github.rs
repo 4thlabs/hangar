@@ -60,6 +60,7 @@ async fn latest(
             return refusal(StatusCode::FORBIDDEN, Some(("x-ratelimit-remaining", "59")));
         }
         ("4thlabs", "blocked") => return refusal(StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS, None),
+        ("4thlabs", "secret") => return refusal(StatusCode::FORBIDDEN, None),
         ("4thlabs", "limited") => {
             return refusal(StatusCode::FORBIDDEN, Some(("x-ratelimit-remaining", "0")));
         }
@@ -282,7 +283,7 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
     let read = GithubRead { releases: true };
     let card = server.api().services().github(&key, read).await?;
 
-    keeps_through_a_failed_reload(&down, Duration::from_secs(60), &card, || async {
+    keeps_through_a_failed_reload(&down, 1, Duration::from_secs(60), &card, || async {
         server.api().services().github(&key, read).await
     })
     .await;
@@ -340,6 +341,31 @@ async fn fails_a_card_github_rate_limits_rather_than_leave_its_repositories_out(
                 Some("widgets.unavailable".to_owned())
             ),
             "{repository}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn fails_a_card_github_refuses_every_repository_of_rather_than_leave_them_all_out() {
+    let url = github(Calls::default()).await;
+
+    for repositories in ["[4thlabs/secret, 4thlabs/private]", "[4thlabs/blocked]"] {
+        let (_fixture, server) = serve(
+            &format!("  - {{ type: github-releases, column: 3, repositories: {repositories} }}\n"),
+            url.clone(),
+        )
+        .await;
+        let key = server.key("github-releases").await;
+
+        assert_eq!(
+            server
+                .problem(&format!("/api/services/github/{key}?releases=true"))
+                .await,
+            (
+                StatusCode::BAD_GATEWAY,
+                Some("widgets.unavailable".to_owned())
+            ),
+            "a 403 of no rate limit's headers, or a 451, on every repository: {repositories}"
         );
     }
 }
