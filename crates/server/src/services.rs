@@ -92,7 +92,6 @@ struct Reads {
     forgejo: Forgejo,
     frigate: Frigate,
     github: Github,
-    gluetun: Gluetun,
     jellyfin: Jellyfin,
     miniflux: Miniflux,
     tcg_collector: TcgCollector,
@@ -142,7 +141,6 @@ impl ServicesState {
             forgejo: Forgejo::new(),
             frigate: Frigate::new(),
             github: Github::new(),
-            gluetun: Gluetun::new(),
             jellyfin: Jellyfin::new(),
             miniflux: Miniflux::new(),
             tcg_collector: TcgCollector::new(),
@@ -468,7 +466,7 @@ impl Reads {
     ) -> Result<GluetunData, Arc<LoadError>> {
         let locator = self.card_locator(&Declared::of(kind))?;
 
-        self.gluetun.read(&locator, read).await
+        Ok(Gluetun::read(&locator, read).await?)
     }
 
     async fn jellyfin(

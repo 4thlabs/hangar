@@ -1,14 +1,10 @@
 //! gluetun: where its tunnel exits, from its control server.
 
-use std::sync::Arc;
-
 use futures::future::OptionFuture;
 use hangar_api::{GluetunData, GluetunPublicIp, GluetunRead};
 use quoll::client;
 use serde::{Deserialize, Deserializer};
 
-use super::cache::Part;
-use super::clients::Clients;
 use super::error::LoadError;
 use super::{Locator, Service};
 
@@ -49,30 +45,18 @@ impl PublicIp {
     }
 }
 
-/// gluetun, as the widgets read it: its clients, and its parts, each kept by its call.
-#[derive(Debug)]
-pub(super) struct Gluetun {
-    clients: Arc<Clients<GluetunApiClient>>,
-    public_ip: Part<(), GluetunPublicIp>,
-}
+/// gluetun, as the widgets read it.
+pub(super) struct Gluetun;
 
 impl Gluetun {
-    /// No client and no part kept yet.
-    pub(super) fn new() -> Self {
-        Self {
-            clients: Clients::new(Self::client),
-            public_ip: Part::new("gluetun public address"),
-        }
-    }
-
     /// The parts `read` asks of the gluetun `locator` finds.
     pub(super) async fn read(
-        &self,
         locator: &Locator,
         read: GluetunRead,
-    ) -> Result<GluetunData, Arc<LoadError>> {
+    ) -> Result<GluetunData, LoadError> {
         let GluetunRead { public_ip } = read;
-        let public_ip = OptionFuture::from(public_ip.then(|| self.public_ip(locator))).await;
+        let client = &Self::client(&locator.service().await?)?;
+        let public_ip = OptionFuture::from(public_ip.then(|| Self::public_ip(client))).await;
 
         Ok(GluetunData {
             public_ip: public_ip.transpose()?,
@@ -86,22 +70,18 @@ impl Gluetun {
 
     /// Where the tunnel exits. A failed call says that the control server did not answer, not that the tunnel is down:
     /// an empty address says that.
-    async fn public_ip(&self, locator: &Locator) -> Result<GluetunPublicIp, Arc<LoadError>> {
-        self.public_ip
-            .get(locator, &self.clients, (), |client| async move {
-                let public_ip = client
-                    .control()
-                    .public_ip()
-                    .await
-                    .map_err(LoadError::call("read gluetun's public address"))?
-                    .unwrap_or_default();
-
-                Ok(GluetunPublicIp {
-                    public_ip: public_ip.public_ip,
-                    city: public_ip.city,
-                    country: public_ip.country,
-                })
-            })
+    async fn public_ip(client: &GluetunApiClient) -> Result<GluetunPublicIp, LoadError> {
+        let public_ip = client
+            .control()
+            .public_ip()
             .await
+            .map_err(LoadError::call("read gluetun's public address"))?
+            .unwrap_or_default();
+
+        Ok(GluetunPublicIp {
+            public_ip: public_ip.public_ip,
+            city: public_ip.city,
+            country: public_ip.country,
+        })
     }
 }
