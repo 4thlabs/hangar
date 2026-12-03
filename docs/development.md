@@ -430,13 +430,15 @@ empty with `BeingWritten`, and a file that does not parse fails it with its own 
 last whole value, which every reader gets: the crons keep what they have, a backup runs, a session stands, and a batch's
 output is masked by the last whole `.env.global`. Before any whole value a reader gets none, and no file of a store not
 cloned yet declares anything: before the clone, a file not there reads as the defaults, no user and no variable. For the
-apps, none is what the core gives: before their first whole read, a `hangar.yml` not there or empty is the defaults, and
-the apps of `store/` that read are listed, the others skipped and logged. Once read whole, an app's `compose.yml` not
-there, empty or not loading fails their load as `hangar.yml` does, and their last whole read stands. No reader sees
-`BeingWritten`. The users follow the rule too, the maintainer's choice: on a parse error the last whole list stands, so
-that a user removed in the same edit as a mistake keeps their access until the file is fixed. A `hangar.yml` broken by
-hand, or deleted while Hangar runs, leaves the last whole one in use, and each load that fails logs a `WARN`, its
-retries spaced 2 s, 4 s and on to 10 minutes; the Configuration tab still shows the file as it is written.
+apps, none is what the core gives: a `hangar.yml` not there or empty is the defaults, and the apps of `store/` that read
+are listed, the others skipped and logged. Their load fails with `AppsBeingWritten` while `hangar.yml`, or an app's
+`compose.yml`, is not there, empty or not loading, and the error carries the core's read: quoll-cache keeps the last
+whole read once there is one, and before it a reader takes the core's read from the error, with no state of its own. No
+reader sees `BeingWritten` or `AppsBeingWritten`. The users follow the rule too, the maintainer's choice: on a parse
+error the last whole list stands, so that a user removed in the same edit as a mistake keeps their access until the file
+is fixed. A `hangar.yml` broken by hand, or deleted while Hangar runs, leaves the last whole one in use, and each load
+that fails logs a `WARN`, its retries spaced 2 s, 4 s and on to 10 minutes; the Configuration tab still shows the file
+as it is written.
 
 A reader that shows takes the value kept, `config()`, `env()` or `apps()`. A decision that acts, or that guards a secret
 or an access, loads the value from the disk first, `config_now()`, `users_now()`, `env_now()` or `apps_now()`, a

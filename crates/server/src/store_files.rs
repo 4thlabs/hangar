@@ -19,12 +19,11 @@ use std::collections::BTreeMap;
 use std::error::Error as StdError;
 use std::future::IntoFuture;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use hangar_api::ErrorCode;
-use hangar_core::{Config, DataDir, Dotenv, Runtime, Store, StoreApp, StoreError, User};
+use hangar_core::{Config, DataDir, Dotenv, ReadApps, Runtime, Store, StoreApp, StoreError, User};
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 use quoll_cache::{Cache, Changes, Policy};
@@ -95,22 +94,24 @@ impl Values {
     }
 }
 
-/// What the load of a file of the store fails with while the file is not there or empty, once the store is cloned, as
-/// git and editors leave it while they write it, which is no file that declares nothing; and the load of the apps,
-/// once read whole, while the `compose.yml` of a folder of `store/` is not there or does not load. Its last whole value
+/// What the load of a file of the store fails with while the file is not there or empty, once the store is cloned:
+/// as git and editors leave it while they write it, which is no file that declares nothing. Its last whole value
 /// stands. No reader sees it: [`StoreFiles`] gives the last whole value, or none.
 #[derive(Debug, thiserror::Error)]
-#[error("{} is not there or not whole, as while it is written: the last whole value is kept", path.display())]
+#[error("{} is not there or empty, as while it is written: its last whole value is kept", path.display())]
 struct BeingWritten {
     path: PathBuf,
 }
 
-/// What the apps are loaded from: the store, and whether they were read whole once, `hangar.yml` and every app's
-/// `compose.yml` of a store cloned, after which a file being written keeps the last whole read.
-#[derive(Debug, Clone)]
-struct AppsSource {
-    store: Arc<Store<Runtime>>,
-    read_whole: Arc<AtomicBool>,
+/// What the load of the apps fails with while `hangar.yml` is not there or empty, or the `compose.yml` of a folder of
+/// `store/` is not there or does not load, as while it is written: their last whole read stands. It carries what the
+/// core gives meanwhile, the defaults for `hangar.yml` and the apps that read, the others skipped, which a reader takes
+/// while no whole read is kept. No reader sees it: [`StoreFiles`] gives the last whole read, or the core's.
+#[derive(Debug, thiserror::Error)]
+#[error("{} is not there or not whole, as while it is written: the apps last read whole are kept", path.display())]
+struct AppsBeingWritten {
+    path: PathBuf,
+    core: Arc<Apps>,
 }
 
 /// What the load of the apps fails with when `hangar.yml`, which they are read with, cannot be read: told apart from a
@@ -185,14 +186,10 @@ impl StoreFiles {
             .source(store)
             .expire_after(INFORMER)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_env(&store).await });
-        let source = AppsSource {
-            store: Arc::clone(store),
-            read_whole: Arc::default(),
-        };
         let apps: Cache<Arc<Apps>> = Cache::builder()
-            .source(&source)
+            .source(store)
             .expire_after(INFORMER)
-            .build(|source: AppsSource, _| async move { Self::read_apps(&source).await });
+            .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_apps(&store).await });
 
         Values {
             config,
@@ -248,49 +245,39 @@ impl StoreFiles {
     /// it for the readers of both, which the value, loaded at another time, may not be. An app the store shares is no
     /// app.
     ///
-    /// Before their first whole read, they are what the core gives: the defaults for a `hangar.yml` not there or empty,
-    /// and the apps of `store/` that read, the others skipped and logged. Once read whole, a `hangar.yml` or an app's
-    /// `compose.yml` not there, empty, or not loading fails the load, as being written: the last whole read stands.
-    async fn read_apps(source: &AppsSource) -> Result<Arc<Apps>, LoadFailure> {
-        let AppsSource { store, read_whole } = source;
-        let was_read_whole = read_whole.load(Ordering::Acquire);
-        let (config, is_whole) = match Self::read_config(store).await {
-            Ok(config) => (config, true),
-            Err(error) if !was_read_whole && error.is::<BeingWritten>() => {
-                (Config::default(), false)
-            }
-            Err(error) => return Err(Self::config_failed(error)),
+    /// # Errors
+    ///
+    /// [`AppsBeingWritten`] while `hangar.yml` is not there or empty, or an app's `compose.yml` does not read, with
+    /// what the core gives meanwhile; the store's error, or [`ConfigFailed`], when a file cannot be read.
+    async fn read_apps(store: &Store<Runtime>) -> Result<Arc<Apps>, LoadFailure> {
+        let (config, written) = match Self::read_config(store).await {
+            Ok(config) => (config, None),
+            Err(error) => match error.downcast::<BeingWritten>() {
+                Ok(written) => (Config::default(), Some(written.path)),
+                Err(error) => return Err(Self::config_failed(error)),
+            },
         };
         let config = Arc::new(config);
-
-        if !store.is_installed().await {
-            return Ok(Arc::new(Apps {
-                config,
-                all: Vec::new(),
-            }));
-        }
-
-        let read = store.read_apps(&config).await?;
-
-        if was_read_whole && let Some(unread) = read.unread.first() {
-            return Err(BeingWritten {
-                path: unread.compose.clone(),
-            }
-            .into());
-        }
+        let read = if store.is_installed().await {
+            store.read_apps(&config).await?
+        } else {
+            ReadApps::default()
+        };
 
         for unread in &read.unread {
-            tracing::warn!(app = %unread.id, error = %unread.error, "skipping a store app");
+            tracing::warn!(app = %unread.id, error = %unread.error, "an app of the store does not read");
         }
 
-        if is_whole && read.unread.is_empty() {
-            read_whole.store(true, Ordering::Release);
-        }
-
-        Ok(Arc::new(Apps {
+        let written = written.or_else(|| read.unread.first().map(|unread| unread.compose.clone()));
+        let apps = Arc::new(Apps {
             config,
             all: read.apps,
-        }))
+        });
+
+        match written {
+            None => Ok(apps),
+            Some(path) => Err(AppsBeingWritten { path, core: apps }.into()),
+        }
     }
 
     /// `hangar.yml`, read whole and parsed; the defaults before the store is cloned.
@@ -345,6 +332,20 @@ impl StoreFiles {
     fn or_none<V: Default>(read: Result<V, quoll_cache::Error>) -> Result<V, quoll_cache::Error> {
         match read {
             Err(error) if error.downcast_ref::<BeingWritten>().is_some() => Ok(V::default()),
+            read => read,
+        }
+    }
+
+    /// `read`, or what the core gives when it failed on a file being written with no whole read kept yet: the defaults
+    /// for `hangar.yml`, and the apps that read, the others skipped.
+    fn or_core(
+        read: Result<Arc<Apps>, quoll_cache::Error>,
+    ) -> Result<Arc<Apps>, quoll_cache::Error> {
+        match read {
+            Err(error) => match error.downcast_ref::<AppsBeingWritten>() {
+                Some(written) => Ok(Arc::clone(&written.core)),
+                None => Err(error),
+            },
             read => read,
         }
     }
@@ -428,13 +429,14 @@ impl StoreFiles {
         Self::or_none(Self::now(&self.values.env).await)
     }
 
-    /// The store's apps, none before it is cloned, with the `hangar.yml` they were read from: the last whole read.
+    /// The store's apps, none before it is cloned, with the `hangar.yml` they were read from: the last whole read, or
+    /// before it what the core gives, the defaults for a `hangar.yml` not there or empty and the apps that read.
     ///
     /// # Errors
     ///
     /// When `hangar.yml`, `store/` or `app-installed/` cannot be read, and they were never read whole.
     pub(crate) async fn apps(&self) -> Result<Arc<Apps>, quoll_cache::Error> {
-        Self::or_none(self.values.apps.get().await)
+        Self::or_core(self.values.apps.get().await)
     }
 
     /// The store's apps read from the disk now, or the last whole read: for a decision that acts on them, as the update
@@ -444,7 +446,7 @@ impl StoreFiles {
     ///
     /// As [`apps`](Self::apps).
     pub(crate) async fn apps_now(&self) -> Result<Arc<Apps>, quoll_cache::Error> {
-        Self::or_none(Self::now(&self.values.apps).await)
+        Self::or_core(Self::now(&self.values.apps).await)
     }
 
     /// What follows the store's apps, as the stats feed does: each read that differs from the one before it. Read once
@@ -777,17 +779,18 @@ pub(crate) mod tests {
     /// How long a change written outside the server takes to be seen, at most.
     const SEEN_WITHIN: Duration = Duration::from_secs(5);
 
-    /// Waits until `check` holds, asked every 20 ms; panics, naming `what`, past [`SEEN_WITHIN`].
+    /// Waits until `check` holds, asked every 20 ms; panics, naming `what`, past [`SEEN_WITHIN`] of real time: on a
+    /// clock paused, Tokio moves it on while a read waits on a blocking thread, and 5 s of it can pass in no time.
     pub(crate) async fn seen<F, Fut>(what: &str, mut check: F)
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = bool>,
     {
-        let deadline = tokio::time::Instant::now() + SEEN_WITHIN;
+        let deadline = std::time::Instant::now() + SEEN_WITHIN;
 
         while !check().await {
             assert!(
-                tokio::time::Instant::now() < deadline,
+                std::time::Instant::now() < deadline,
                 "{what} is not seen within {SEEN_WITHIN:?}"
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
