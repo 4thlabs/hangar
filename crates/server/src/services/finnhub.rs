@@ -4,8 +4,9 @@
 //!
 //! A part of a symbol that Finnhub's plan refuses, a 403, or that Finnhub withholds, a 451, is left out: a symbol Finnhub
 //! cannot quote is left out of a card, one whose profile is refused shows no name, one whose closes are refused no curve.
-//! A refusal of every symbol's quote or profile is the key's, and fails the card, as a 401 and any other failure do; the
-//! card keeps its last value. The closes stay without a curve, refused for every symbol too, as on the free plan.
+//! A refusal of every symbol's quote is the key's, and fails the card, as a 401 and any other failure do; the card
+//! keeps its last value. The profiles and the closes stay without a name and a curve, refused for every symbol too, as
+//! the free plan refuses the closes: the maintainer's choice of 2026-12-03 for the profiles (#277).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +17,7 @@ use quoll::client;
 use serde::Deserialize;
 
 use super::card::Card;
-use super::error::{LoadError, Missing, gathered, is_withheld};
+use super::error::{LoadError, Missing, is_withheld};
 use super::fan_out::{FanOut, part};
 use super::{Declared, Service};
 use crate::failure::Failure;
@@ -199,9 +200,9 @@ impl Finnhub {
     }
 
     /// The profile of each of `symbols`, in their order. Finnhub answers an empty one for a symbol it has none of, and
-    /// one its plan refuses is empty too, on some of the symbols: its stock shows with no name and a bare price. Any
-    /// other failure fails the card, which keeps its last value, and so does a refusal of every symbol's, of the key
-    /// rather than of the data.
+    /// one it refuses, a 403 or a 451, is empty too, as a refused close gives no curve: its stock shows with no name
+    /// and a bare price, and a refusal of every symbol's leaves the card its quotes, the maintainer's choice of
+    /// 2026-12-03 (#277). Any other failure fails the card, which keeps its last value.
     async fn profiles(
         client: &FinnhubApiClient,
         fan_out: &FanOut,
@@ -210,18 +211,6 @@ impl Finnhub {
         let profiles = fan_out
             .each(symbols.iter().map(|symbol| Self::profile(client, symbol)))
             .await?;
-
-        gathered(
-            profiles
-                .iter()
-                .map(|profile| profile.as_ref().map(|_| ()).map_err(Missing::clone)),
-            || {
-                format!(
-                    "read the profile of any of the symbols on Finnhub: {}",
-                    symbols.join(", ")
-                )
-            },
-        )?;
 
         Ok(profiles
             .into_iter()

@@ -494,21 +494,35 @@ async fn leaves_out_each_part_of_a_symbol_its_plan_refuses_or_finnhub_withholds(
 }
 
 #[tokio::test]
-async fn fails_a_card_whose_every_profile_finnhub_refuses() {
+async fn shows_the_quotes_with_no_name_when_finnhub_refuses_every_profile() -> quoll::Result<()> {
     let url = finnhub().await;
     let fixture = Fixture::new("  - { type: stock-prices, column: 3, tickers: [PRIV, LGL] }\n");
     let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
     let key = server.key("stock-prices").await;
+    let read = FinnhubRead {
+        quotes: true,
+        profiles: true,
+        closes: false,
+    };
+    let card = server.api().services().finnhub(&key, read).await?;
+    let quoted: Vec<_> = card
+        .quotes
+        .expect("asked")
+        .into_iter()
+        .map(|quote| quote.symbol)
+        .collect();
+    let named: Vec<_> = card
+        .profiles
+        .expect("asked")
+        .into_iter()
+        .map(|profile| (profile.symbol, profile.name))
+        .collect();
 
+    assert_eq!(quoted, ["PRIV", "LGL"], "the quotes still show");
     assert_eq!(
-        server
-            .problem(&format!("/api/services/finnhub/{key}?profiles=true"))
-            .await,
-        (
-            StatusCode::BAD_GATEWAY,
-            Some("widgets.unavailable".to_owned())
-        ),
-        "a 403 and a 451 on every profile"
+        named,
+        [("PRIV".to_owned(), None), ("LGL".to_owned(), None)],
+        "a 403 and a 451 on every profile: no name, as a refused close gives no curve"
     );
     assert_eq!(
         server
@@ -518,4 +532,5 @@ async fn fails_a_card_whose_every_profile_finnhub_refuses() {
         StatusCode::OK,
         "every closes refused is the free plan: no curve"
     );
+    Ok(())
 }
