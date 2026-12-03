@@ -108,6 +108,31 @@ function rows(): string[] {
   );
 }
 
+/** The figure the stat card `title` shows, the first of that title on the page. */
+function statValue(title: string): string {
+  const card = screen.getAllByText(title, { selector: "[data-slot=card-title]" })[0]?.closest("[data-slot=card]");
+
+  return card?.querySelector("[data-slot=card-content]")?.textContent ?? "";
+}
+
+/** The places of what the page still reads. */
+function placeholders(): Element[] {
+  return [...document.querySelectorAll("main [data-slot=pending]")];
+}
+
+/**
+ * The classes of the live columns of the container table, CPU, memory, network and disk, its header's and its first
+ * row's: what gives each its width, as happy-dom lays nothing out.
+ */
+function liveColumnClasses(): string[] {
+  const table = screen.getByRole("table");
+  const heads = within(table).getAllByRole("columnheader");
+  const cells = within(table).getAllByRole("cell");
+  const live = ["CPU", "Memory", "Network", "Disk"].map(name => heads.findIndex(head => head.textContent === name));
+
+  return live.flatMap(index => [heads[index]?.className ?? "", cells[index]?.className ?? ""]);
+}
+
 /** Docker's host, with 16 GiB of memory. */
 const host: DockerOverview = {
   version: "29.0.1",
@@ -310,6 +335,49 @@ describe("/apps", () => {
     expect(shown.closest("[data-slot=fade-in]")?.classList.contains("*:animate-in")).toBe(true);
   });
 
+  it("shows its stat cards and the selection line before the apps are read, a placeholder in the table's place alone", async () => {
+    let answer: (read: ProjectSummary[]) => void = () => {};
+
+    appsPages();
+    network.use(getDockerProjectsMockHandler(() => new Promise<ProjectSummary[]>(resolve => (answer = resolve))));
+    renderAt("/apps");
+
+    expect(await screen.findByText("No selection")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Restart" })).toBeDefined();
+
+    for (const title of ["Apps", "Services", "Running containers", "Not running", "CPU", "Memory"]) {
+      expect(statValue(title)).toBe("—");
+    }
+
+    expect(placeholders()).toHaveLength(1);
+    expect(screen.queryByRole("table")).toBeNull();
+
+    act(() => answer(projects));
+
+    expect(await screen.findByText("jellyfin")).toBeDefined();
+    expect(statValue("Apps")).toBe("3");
+    expect(statValue("Running containers")).toBe("2");
+    expect(placeholders()).toHaveLength(0);
+  });
+
+  it("reads the apps as their link is hovered, and not again as it is followed", async () => {
+    const calls = countCalls();
+
+    appsPages();
+    renderAt("/store");
+
+    const link = (await screen.findAllByRole("link", { name: "Apps" }))[0]!;
+
+    fireEvent.mouseEnter(link);
+    await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(1));
+    fireEvent.click(link);
+
+    expect(await screen.findByText("jellyfin")).toBeDefined();
+    await nextTask();
+    expect(calls("GET /api/docker/apps")).toBe(1);
+    expect(calls("GET /api/docker/compose")).toBe(1);
+  });
+
   it("makes each Docker read once as the page loads", async () => {
     appsPages();
 
@@ -453,19 +521,110 @@ describe("/apps/:project", () => {
     expect(loader.classList.contains("delay-loader")).toBe(true);
   });
 
+  it("shows its header, its actions and its stat cards before the app is read, a placeholder in its services' place alone", async () => {
+    appsPages();
+    // Neither answered.
+    network.use(
+      getDockerProjectMockHandler(() => new Promise<ProjectDetail>(() => {})),
+      getBackupsStatusMockHandler(() => new Promise<BackupStatus>(() => {})),
+    );
+
+    renderAt("/apps/alpha");
+
+    expect(await screen.findByRole("heading", { name: "alpha" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/store/alpha/edit");
+    expect(screen.getByRole("button", { name: "Restart" })).toBeDefined();
+
+    for (const title of ["CPU", "Memory", "Network", "Disk"]) {
+      expect(statValue(title)).toMatch(/^(↓ )?—$/);
+    }
+
+    // The services', the backups having none: the last block of the page, they only add below it.
+    expect(placeholders()).toHaveLength(1);
+    expect(screen.getByText("Reading Docker…").closest("[data-slot=pending]")).not.toBeNull();
+  });
+
+  it("shows a dash in each stat card, then the figures of the first stats frame", async () => {
+    const { stats } = appsPages();
+
+    renderAt("/apps/alpha");
+    await screen.findByText("alpha-web-1");
+    await waitFor(() => expect(stats.urls).toHaveLength(1));
+
+    expect(statValue("CPU")).toBe("—");
+    expect(statValue("Memory")).toBe("—");
+    expect(statValue("Network")).toBe("↓ —");
+
+    act(() =>
+      stats.send({
+        containers: {
+          [alphaId]: usage({ cpuPercent: 12.5, memoryUsage: 1_024, networkRx: 2_048, blockRead: 3_072 }),
+        },
+      }),
+    );
+
+    await waitFor(() => expect(statValue("CPU")).toBe("12.5%"));
+    expect(statValue("Memory")).toBe("1 KiB");
+    expect(statValue("Network")).toBe("↓ 2 KiB");
+    expect(statValue("Disk")).toBe("↓ 3 KiB");
+  });
+
+  it("gives each live column of the containers a width of its own, which a stats frame keeps", async () => {
+    const { stats } = appsPages();
+
+    renderAt("/apps/alpha");
+    await screen.findByText("alpha-web-1");
+    await waitFor(() => expect(stats.urls).toHaveLength(1));
+
+    const before = liveColumnClasses();
+
+    for (const classes of before) {
+      expect(classes).toMatch(/\bmin-w-\d+\b/);
+      expect(classes).toContain("tabular-nums");
+    }
+
+    act(() => stats.send({ containers: { [alphaId]: usage({ cpuPercent: 12.5, networkRx: 2_048 }) } }));
+
+    expect(await screen.findByText("↓ 2 KiB · ↑ —")).toBeDefined();
+    expect(liveColumnClasses()).toEqual(before);
+  });
+
+  it("reads the app as its link is hovered, and not again as it is followed", async () => {
+    const calls = countCalls();
+
+    appsPages();
+    network.use(getDockerProjectsMockHandler([alpha.summary]));
+    renderAt("/apps");
+
+    const link = await screen.findByRole("link", { name: "alpha" });
+
+    fireEvent.mouseEnter(link);
+    await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBe(1));
+    await waitFor(() => expect(calls("GET /api/backups/alpha")).toBe(1));
+    await waitFor(() => expect(calls("GET /api/docker/overview")).toBe(1));
+    fireEvent.click(link);
+
+    expect(await screen.findByText("alpha-web-1")).toBeDefined();
+    await nextTask();
+    expect(calls("GET /api/docker/apps/alpha")).toBe(1);
+    expect(calls("GET /api/backups/alpha")).toBe(1);
+    expect(calls("GET /api/docker/overview")).toBe(1);
+    expect(calls("GET /api/docker/compose")).toBe(1);
+  });
+
   it("shows the services of the app and their containers", async () => {
     appsPages();
     renderAt("/apps/alpha");
 
-    expect(await screen.findByRole("heading", { name: "alpha" })).toBeDefined();
-    expect(screen.getByText("alpha-web-1")).toBeDefined();
+    expect(await screen.findByText("alpha-web-1")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "alpha" })).toBeDefined();
     expect(screen.getByText("Healthy")).toBeDefined();
     expect(screen.getByText("0.0.0.0:8080 → 80/tcp")).toBeDefined();
     expect(screen.getByText("1 service · 1/1 container running")).toBeDefined();
     expect(screen.queryByText("Update available")).toBeNull();
   });
 
-  it("links to the editor of the app once it is read", async () => {
+  it("links to the editor of the app", async () => {
     appsPages();
     renderAt("/apps/alpha");
 
@@ -513,7 +672,7 @@ describe("/apps/:project", () => {
     );
 
     renderAt("/apps/alpha");
-    await screen.findByRole("heading", { name: "alpha" });
+    await screen.findByText("alpha-web-1");
 
     isInstalled = false;
     await nextPoll();
@@ -650,7 +809,7 @@ describe("the backups of /apps/:project", () => {
     appsPages();
     renderAt("/apps/alpha");
 
-    await screen.findByRole("heading", { name: "alpha" });
+    await screen.findByText("alpha-web-1");
     await waitFor(() => expect(calls("GET /api/backups/alpha")).toBe(1));
 
     expect(screen.queryByText("Backups")).toBeNull();
@@ -678,7 +837,7 @@ describe("the backups of /apps/:project", () => {
 
     // Docker's read is tried again meanwhile.
     expect(await screen.findByText("Backups")).toBeDefined();
-    expect(screen.queryByRole("heading", { name: "alpha" })).toBeNull();
+    expect(screen.queryByText("alpha-web-1")).toBeNull();
   });
 
   it("backs the app up now, then shows the backup running", async () => {
@@ -1087,7 +1246,7 @@ describe("compose commands", () => {
 
     network.use(getComposeBatchesMockHandler(() => listed));
     renderAt("/apps/alpha");
-    await screen.findByRole("heading", { name: "alpha" });
+    await screen.findByText("alpha-web-1");
 
     listed = [batch(5, plainUp, ["alpha"])];
     await nextPoll();

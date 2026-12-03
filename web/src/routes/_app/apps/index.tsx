@@ -3,6 +3,8 @@ import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
 import { BoxesIcon, CpuIcon, LayersIcon, MemoryStickIcon, PackageOpenIcon, PlayIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 import type { ProjectSummary } from "#libs/api";
+import { missingValue } from "#libs/format";
+import { composeQueries } from "#modules/apps/api/compose-queries.ts";
 import { AppsFilterMenus } from "#modules/apps/components/apps-filter-menus.tsx";
 import { AppsTable } from "#modules/apps/components/apps-table.tsx";
 import { ComposeDialogs, ComposeOperationButtons } from "#modules/apps/components/compose-operations.tsx";
@@ -15,6 +17,7 @@ import {
   parseAppUpdates,
   validateAppsSearch,
   type AppSortColumn,
+  type AppsSort,
 } from "#modules/apps/helpers/apps-search.ts";
 import { formatPercent, formatSize } from "#modules/apps/helpers/metric-format.ts";
 import { filterProjects } from "#modules/apps/helpers/project-filter.ts";
@@ -34,6 +37,13 @@ import { m } from "#paraglide/messages.js";
 export const Route = createFileRoute("/_app/apps/")({
   validateSearch: validateAppsSearch,
   staticData: { searchable: true },
+  // Warmed, not waited for (ADR 0002, rule 15): from a link's hover, and on a full load before the page's code has
+  // come. The client's default `staleTime` keeps them fresh for 15 seconds, so that the page that mounts reads
+  // nothing again. The stats are a stream, which the page opens.
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(dockerQueries.projects());
+    void context.queryClient.prefetchQuery(composeQueries.batches());
+  },
   component: AppsPage,
 });
 
@@ -59,14 +69,17 @@ function LiveTotals({ containerIds }: { containerIds: readonly string[] }) {
   );
 }
 
-/** The figures of every installed app, then the live usage of their containers. */
-function AppsTotals({ projects }: { projects: readonly ProjectSummary[] }) {
+/**
+ * The figures of every installed app, then the live usage of their containers: shown at once, with a dash until the
+ * apps are read and the stats come.
+ */
+function AppsTotals({ projects }: { projects: readonly ProjectSummary[] | undefined }) {
   const sum = (count: (project: ProjectSummary) => number) =>
-    projects.reduce((total, project) => total + count(project), 0);
+    projects === undefined ? missingValue : projects.reduce((total, project) => total + count(project), 0);
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-      <StatCard title={m.apps_totals_apps()} value={projects.length} icon={BoxesIcon} />
+      <StatCard title={m.apps_totals_apps()} value={projects?.length ?? missingValue} icon={BoxesIcon} />
       <StatCard title={m.apps_totals_services()} value={sum(project => project.serviceCount)} icon={LayersIcon} />
       <StatCard
         title={m.apps_totals_running_containers()}
@@ -78,9 +91,29 @@ function AppsTotals({ projects }: { projects: readonly ProjectSummary[] }) {
         value={sum(project => project.containerIds.length - project.runningCount)}
         icon={SquareIcon}
       />
-      <LiveTotals containerIds={projects.flatMap(project => project.containerIds)} />
+      <LiveTotals containerIds={(projects ?? []).flatMap(project => project.containerIds)} />
     </div>
   );
+}
+
+type AppsListProps = {
+  /** Every installed app. */
+  projects: readonly ProjectSummary[];
+  /** The apps the search keeps, in its order. */
+  visible: readonly ProjectSummary[];
+  sort: AppsSort;
+  onSort: (column: AppSortColumn) => void;
+  selection: ReadonlySet<string>;
+  onSelectionChange: (selection: ReadonlySet<string>) => void;
+};
+
+/** The apps the search keeps, a row each, or why there is none. */
+function AppsList({ projects, visible, ...table }: AppsListProps) {
+  if (visible.length === 0) {
+    return <NoApps isInstalled={projects.length > 0} />;
+  }
+
+  return <AppsTable projects={visible} {...table} />;
 }
 
 /** What the table shows when it has no row: no app installed, or none the search keeps. */
@@ -107,7 +140,7 @@ function NoApps({ isInstalled }: { isInstalled: boolean }) {
 function AppsPage() {
   const search = useSearch({ from: "/_app/apps/" });
   const navigate = useNavigate({ from: "/apps/" });
-  const { data, error, isPending, refetch, isRefetching } = useQuery(dockerQueries.projects());
+  const { data, error, refetch, isRefetching } = useQuery(dockerQueries.projects());
   const projects = data ?? [];
   const sort = parseAppsSort(search.sort);
 
@@ -144,12 +177,14 @@ function AppsPage() {
           <h1 className="text-2xl font-semibold">{m.apps_list_title()}</h1>
           <p className="text-sm text-muted-foreground">{m.apps_list_description()}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {/* As wide as the three menus, the categories' shown only once the apps have some: nothing moves as they come. */}
+        <div className="flex min-w-72 flex-wrap items-center justify-end gap-2">
           <AppsFilterMenus projects={projects} />
         </div>
       </div>
-      <FadeIn>
-        {error && (
+      {/* A read again that failed shows why alone, not the apps as they were below it. */}
+      {error ? (
+        <FadeIn>
           <Alert variant="destructive">
             <AlertTitle>{m.apps_list_read_failed()}</AlertTitle>
             <AlertDescription>{describeError(error)}</AlertDescription>
@@ -159,33 +194,34 @@ function AppsPage() {
               </Button>
             </AlertAction>
           </Alert>
-        )}
-        {/* A read again that failed shows why alone, not the apps as they were below it. */}
-        {data && !error && (
-          <>
-            <AppsTotals projects={projects} />
-            <RunningBatches compose={compose} />
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm text-muted-foreground" aria-live="polite">
-                {selectionLabel}
-              </span>
-              <ComposeOperationButtons compose={compose} size="sm" />
-            </div>
-            {visible.length > 0 ? (
-              <AppsTable
-                projects={visible}
+        </FadeIn>
+      ) : (
+        <>
+          <AppsTotals projects={data} />
+          <RunningBatches compose={compose} />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted-foreground" aria-live="polite">
+              {selectionLabel}
+            </span>
+            <ComposeOperationButtons compose={compose} size="sm" />
+          </div>
+          {data ? (
+            <FadeIn>
+              <AppsList
+                projects={data}
+                visible={visible}
                 sort={sort}
                 onSort={onSort}
                 selection={selection}
                 onSelectionChange={setSelection}
               />
-            ) : (
-              <NoApps isInstalled={projects.length > 0} />
-            )}
-          </>
-        )}
-      </FadeIn>
-      {isPending && <Pending className="h-40 w-full" label={m.apps_list_reading()} />}
+            </FadeIn>
+          ) : (
+            // About the height of the table with three apps: the rows it stands for grow below it, and move nothing.
+            <Pending className="h-40 w-full" label={m.apps_list_reading()} />
+          )}
+        </>
+      )}
       <ComposeDialogs compose={compose} subject={composeSubject(selected)} count={selected.length} />
     </main>
   );

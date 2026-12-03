@@ -10,6 +10,18 @@ import { m } from "#paraglide/messages.js";
 
 type ContainerTableProps = { project: string; containers: readonly ProjectContainer[]; stats: ContainerStats };
 
+/**
+ * The width of each live column, wide enough for its widest figure, as `↓ 999.9 MiB · ↑ 999.9 MiB`, in tabular
+ * figures: the table lays its columns out from their widths, so a stats frame, the first one or the next, never moves
+ * them.
+ */
+const liveColumnClasses = {
+  cpu: "min-w-20 tabular-nums",
+  memory: "min-w-44 tabular-nums",
+  network: "min-w-48 tabular-nums",
+  disk: "min-w-48 tabular-nums",
+};
+
 /** The containers of a service: what each runs, the ports it publishes, its live usage and its log. */
 export function ContainerTable({ project, containers, stats }: ContainerTableProps) {
   return (
@@ -20,10 +32,10 @@ export function ContainerTable({ project, containers, stats }: ContainerTablePro
           <TableHead>{m.apps_containers_state()}</TableHead>
           <TableHead>{m.apps_containers_image()}</TableHead>
           <TableHead>{m.apps_containers_ports()}</TableHead>
-          <TableHead>{m.apps_containers_cpu()}</TableHead>
-          <TableHead>{m.apps_containers_memory()}</TableHead>
-          <TableHead>{m.apps_containers_network()}</TableHead>
-          <TableHead>{m.apps_containers_disk()}</TableHead>
+          <TableHead className={liveColumnClasses.cpu}>{m.apps_containers_cpu()}</TableHead>
+          <TableHead className={liveColumnClasses.memory}>{m.apps_containers_memory()}</TableHead>
+          <TableHead className={liveColumnClasses.network}>{m.apps_containers_network()}</TableHead>
+          <TableHead className={liveColumnClasses.disk}>{m.apps_containers_disk()}</TableHead>
           <TableHead>{m.apps_containers_restarts()}</TableHead>
           <TableHead>{m.apps_containers_logs()}</TableHead>
         </TableRow>
@@ -60,8 +72,8 @@ function ContainerRow({ project, container, stats }: ContainerRowProps) {
       <TableCell className="max-w-72 truncate" title={ports}>
         {ports}
       </TableCell>
-      <TableCell className="tabular-nums">{formatPercent(metrics.cpuPercent)}</TableCell>
-      <TableCell className="min-w-44">
+      <TableCell className={liveColumnClasses.cpu}>{formatPercent(metrics.cpuPercent)}</TableCell>
+      <TableCell className={liveColumnClasses.memory}>
         {metrics.memoryUsage === null ? (
           missingValue
         ) : (
@@ -75,10 +87,10 @@ function ContainerRow({ project, container, stats }: ContainerRowProps) {
           </Progress>
         )}
       </TableCell>
-      <TableCell className="tabular-nums">
+      <TableCell className={liveColumnClasses.network}>
         ↓ {formatSize(metrics.networkRx)} · ↑ {formatSize(metrics.networkTx)}
       </TableCell>
-      <TableCell className="tabular-nums">
+      <TableCell className={liveColumnClasses.disk}>
         ↓ {formatSize(metrics.blockRead)} · ↑ {formatSize(metrics.blockWrite)}
       </TableCell>
       <TableCell className="text-center tabular-nums">{container.restartCount ?? missingValue}</TableCell>
