@@ -21,7 +21,7 @@ use std::time::Duration;
 use axum::http::HeaderMap;
 use cookie::Cookie;
 use hangar_api::Widgets as _;
-use hangar_api::{Api, ApiClient, ErrorCode, Session, WidgetPlacement};
+use hangar_api::{Api, ApiClient, Config as _, ConfigSource, ErrorCode, Session, WidgetPlacement};
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
 use http::StatusCode;
@@ -155,6 +155,21 @@ impl Server {
             }))
             .build::<Api>(&self.url)
             .expect("a client")
+    }
+
+    /// Saves `hangar.yml` with `widgets`, the lines of its `widgets:`, as the page's editor does: its users as they are,
+    /// so that Ana's session stays.
+    async fn save_widgets(&self, widgets: &str) {
+        let api = self.api();
+        let source = api.config().read().await.expect("read").source;
+        let (head, _) = source.split_once("widgets:\n").expect("a widgets: section");
+
+        api.config()
+            .save(&ConfigSource {
+                source: format!("{head}widgets:\n{widgets}"),
+            })
+            .await
+            .expect("saved");
     }
 
     /// The placements, in their order.
