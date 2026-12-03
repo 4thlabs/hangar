@@ -87,6 +87,8 @@ services:
 ```
 
 - **`HANGAR_URL` and `HANGAR_SECRET`** replace the two `BETTER_AUTH_*` lines, and `HANGAR_DB_HOST` goes if you set it.
+  `HANGAR_SECRET_FILE` may name a Docker secret in place of `HANGAR_SECRET`
+  ([Getting started](getting-started.md#secrets-in-files)).
 - **The hashes** come through a line each under `environment:`, the user's variable in place of
   `<NAME>_PASSWORD_HASH`, or `<NAME>_PASSWORD_HASH_FILE` and the service's `secrets:` for a hash in a Docker secret.
 - **`stop_grace_period: 2m`**: when Hangar stops during a backup, it starts the app's services again before it exits.

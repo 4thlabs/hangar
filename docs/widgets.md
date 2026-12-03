@@ -169,7 +169,8 @@ The latest release of each repository, newest first.
 
 `repositories` is **required**, at least one, each written `owner/repo`. GitHub limits calls, 60
 an hour without a token: each repository is asked once per `ttl`, and a longer `ttl` keeps the card
-under it. Set `GITHUB_TOKEN` in Hangar's own environment to lift the limit.
+under it. Set `GITHUB_TOKEN` in Hangar's own environment to lift the limit, or `GITHUB_TOKEN_FILE` for a token in
+a [Docker secret](getting-started.md#secrets-in-files).
 
 ### `stock-prices`
 
@@ -191,9 +192,9 @@ A symbol Finnhub does not know is left out of the card and named in the logs; th
 still show.
 
 The widget reads the public Finnhub API, not a store app: no `url` or `link`. Set
-`FINNHUB_API_KEY` in Hangar's own environment, a key from a free Finnhub account; without one the
-card shows an error. The free plan does not include the daily closes: on that plan the card shows
-no curves.
+`FINNHUB_API_KEY` in Hangar's own environment, a key from a free Finnhub account, or `FINNHUB_API_KEY_FILE` for a
+key in a [Docker secret](getting-started.md#secrets-in-files); without one the card shows an error. The free plan
+does not include the daily closes: on that plan the card shows no curves.
 Finnhub limits calls (60 a minute on the free plan): each symbol is asked three times per `ttl`,
 for its quote, its company and its closes, and a longer `ttl` keeps the card under it.
 

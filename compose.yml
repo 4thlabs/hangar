@@ -10,6 +10,9 @@ services:
       - HANGAR_STORE_URL=${HANGAR_STORE_URL:?required}
       - HANGAR_URL=${HANGAR_URL:?required}
       - HANGAR_SECRET=${HANGAR_SECRET:?required}
+      # Or the secret from a Docker secret, in place of the line above, as HANGAR_OIDC_CLIENT_SECRET, GITHUB_TOKEN and
+      # FINNHUB_API_KEY may be by their own _FILE:
+      # - HANGAR_SECRET_FILE=/run/secrets/hangar_secret
       # The users' sign-in variables and the identity provider's HANGAR_OIDC_* are the operator's to add, a line each:
       # see docs/getting-started.md and docs/store.md. A user's hash may come from a Docker secret, as below.
       # - ANA_PASSWORD_HASH_FILE=/run/secrets/ana_password_hash
@@ -21,8 +24,10 @@ services:
       - ${PWD}/.data:/app/data
       - ${PWD}/.data:${PWD}/.data
       - /var/run/docker.sock:/var/run/docker.sock
-    # The Docker secrets of the users' hashes, each one the file of the hash alone, as `hangar user hash` prints it.
+    # The Docker secrets of Hangar's secret and of the users' hashes, each one a file of the value alone, as
+    # `openssl rand -base64 32` and `hangar user hash` print them.
     # secrets:
+    #   - hangar_secret
     #   - ana_password_hash
     ports:
       - 3010:3010
@@ -40,6 +45,8 @@ services:
       - traefik.enable=true
 
 # secrets:
+#   hangar_secret:
+#     file: ./secrets/hangar_secret # chmod 600
 #   ana_password_hash:
 #     file: ./secrets/ana_password_hash # chmod 600
 

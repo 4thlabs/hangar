@@ -61,7 +61,8 @@ TypeScript. The page's coding rules, and what each linter checks, are in
 
 The server reads its settings from the environment, then from the `.env` of the directory it runs in, as the
 `hangar` binary does; an empty variable is not set. A value missing or bad stops it at the start, with every variable
-at fault named.
+at fault named. `HANGAR_SECRET`, `HANGAR_OIDC_CLIENT_SECRET`, `GITHUB_TOKEN` and `FINNHUB_API_KEY` may each come
+from the file their `_FILE` names instead, read once by `Environment::variable_or_file` at the start.
 
 | Variable                                                | What it is                                                   |
 | ------------------------------------------------------- | ------------------------------------------------------------ |
@@ -79,6 +80,7 @@ at fault named.
 | `HANGAR_OIDC_REDIRECT_URL`                              | The callback; `<HANGAR_URL>/api/auth/oidc/callback` unset    |
 | `<NAME>_PASSWORD_HASH`                                  | A user's password hash, unless `hangar.yml` gives one        |
 | `<NAME>_PASSWORD_HASH_FILE`                             | The file of that hash, read once at the start, not with both |
+| `<VARIABLE>_FILE`                                       | The file of a secret above, read at the start, not with both |
 
 ### Signing in
 
