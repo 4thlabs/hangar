@@ -40,8 +40,9 @@ reads the `frigate` app. From that app Hangar takes the `container_name` of its 
   is optional: without one, the request is sent unauthenticated.
 
 Hangar reads `hangar.yml`, `.env.global` and the store's apps once, and again each time it writes
-them: a key saved in **Settings → Environment**, or a card saved in **Settings → Configuration**,
-is used by the next card read. A file edited by hand on the disk is read again after the next save
+them. A card saved in **Settings → Configuration** is another card, read at its next read. A key
+saved in **Settings → Environment** is used from the card's next load: a card kept is served for its
+`ttl` first. A file edited by hand on the disk is read again after the next save
 of either page, a sync of the store, or a restart of Hangar.
 
 Hangar keeps each card it reads until it restarts. Within the widget's `ttl`, a card is served as
