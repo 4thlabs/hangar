@@ -436,10 +436,11 @@ written in it before its watch is read. A folder not there is watched once it ap
 as past inotify's `max_user_watches`, logs a `WARN`. A data directory not there at the start is made. The thread stops
 once the last `StoreFiles` is dropped. As a net for an event lost or a watcher that does not start, which logs one
 `WARN`, each value is fresh for 10 minutes, then loaded again at its next read. A read that fails is not kept, nor a
-`.env.global` not there yet: the next one reads the file again. Two readers stay on the
-disk: the Configuration tab, which shows `hangar.yml` as it is written, and its save; and compose's batch, which checks
-the apps asked against the links of `app-installed/`, what compose runs. The core reads the disk for the writes it
-makes.
+`.env.global` not there yet: the next one reads the file again. A decision that acts reads the disk, not what is
+kept, as Docker's uninstall reads the daemon: the Configuration tab, which shows `hangar.yml` as it is written, and its
+save; compose's batch, which checks the apps asked against the links of `app-installed/`, what compose runs; and an
+install or an uninstall, which reads the app's link as it is now, before it acts and to check what it did. The core
+reads the disk for the writes it makes.
 
 Behind a card there is nothing else kept but its service's client: no call. Two cards that name one service, one
 repository or one symbol each call it in their own load, and a card asking another limit is another card. A service

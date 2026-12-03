@@ -44,6 +44,21 @@ services:
         Ok(self.apps().await?.into_iter().find(|app| app.id == id))
     }
 
+    /// The app `id` as the store has it now, read from the disk, not from what the server keeps: an install or an
+    /// uninstall acts on it, and a link added or removed by hand may not be seen yet, on a mount that sends no event.
+    async fn find_on_disk(&self, id: &str) -> Result<Option<StoreApp>> {
+        let apps = self
+            .store
+            .apps()
+            .await
+            .map_err(|error| Failure::store(ErrorCode::AppsUnreadable, &error))?;
+
+        Ok(apps
+            .into_iter()
+            .find(|app| app.id == id)
+            .map(|app| self.view(app)))
+    }
+
     /// The 404 of an app the store does not carry.
     pub(super) fn unknown(id: &str) -> Error {
         tracing::warn!(app = ?id, "an unknown app was asked for");
@@ -56,7 +71,7 @@ services:
     async fn install(&self, id: &str) -> Result<StoreApp> {
         let _claim = self.locks.claim_change(id)?;
         let _change = self.change().await?;
-        let Some(app) = self.find(id).await? else {
+        let Some(app) = self.find_on_disk(id).await? else {
             return Err(Self::unknown(id));
         };
 
@@ -70,12 +85,10 @@ services:
 
         let installed = self.store.install_app(&app.id).await;
 
-        // Linked, or not, and its variables seeded: the check below reads the store's files again. The route tells the
-        // rest of the server.
-        self.files.changed();
+        // Linked, or not, and its variables seeded: the route tells the rest of the server.
         installed.map_err(|error| Failure::store(failed(), &error))?;
 
-        match self.find(&app.id).await? {
+        match self.find_on_disk(&app.id).await? {
             Some(installed) if installed.installed => Ok(installed),
             _ => Err(Failure::logged(failed(), &Unconfirmed)),
         }
@@ -90,22 +103,49 @@ services:
     async fn uninstall(&self, id: &str) -> Result<StoreApp> {
         let _claim = self.locks.claim_change(id)?;
         let _change = self.change().await?;
-        let app = match self.files.apps().await {
+        // Read from the disk, as an install's: what it acts on is the link as it is now.
+        let app = match self.store.apps().await {
             Ok(apps) => apps
-                .iter()
+                .into_iter()
                 .find(|app| app.id == id)
-                .cloned()
                 .map(|app| self.view(app)),
-            Err(error)
-                if matches!(
-                    StoreFiles::store_error(&error),
-                    Some(StoreError::Config { .. })
-                ) =>
-            {
+            Err(error @ StoreError::Config { .. }) => {
                 tracing::warn!(app = ?id, error = %Failure::chain(&error), "uninstalling by the link alone");
                 None
             }
-            Err(error) => return Err(StoreFiles::failure(ErrorCode::AppsUnreadable, &error)),
+            Err(
+                error @ (StoreError::DataDirNotSet
+                | StoreError::NotUtf8 { .. }
+                | StoreError::Io { .. }
+                | StoreError::Git { .. }
+                | StoreError::NotInstalled
+                | StoreError::InvalidName { .. }
+                | StoreError::InvalidAppId { .. }
+                | StoreError::InTheWay { .. }
+                | StoreError::InvalidVariable { .. }
+                | StoreError::UnwritableValue { .. }
+                | StoreError::UnknownApp { .. }
+                | StoreError::SharedFile { .. }
+                | StoreError::AppExists { .. }
+                | StoreError::InvalidPath { .. }
+                | StoreError::ThroughFile { .. }
+                | StoreError::OutsideApp { .. }
+                | StoreError::HiddenFile { .. }
+                | StoreError::BrokenSymlink { .. }
+                | StoreError::NoSuchFile { .. }
+                | StoreError::NotAFile { .. }
+                | StoreError::TooLarge { .. }
+                | StoreError::Binary { .. }
+                | StoreError::NotUtf8Text { .. }
+                | StoreError::FileExists { .. }
+                | StoreError::FileAppeared { .. }
+                | StoreError::Interrupted { .. }
+                | StoreError::InvalidFile { .. }
+                | StoreError::Rejected { .. }
+                | StoreError::Unchecked { .. }),
+            ) => {
+                return Err(Failure::logged(ErrorCode::AppsUnreadable, &error));
+            }
         };
 
         match app {
@@ -141,13 +181,13 @@ services:
                 | ComposeError::Unchecked { .. } => Failure::logged(failed(), &error),
             })?;
         self.swarm.remove_on_uninstall(&app.id).await;
-        let uninstalled = self.store.uninstall_app(&app.id).await;
+        // The route tells the rest of the server, whatever it answered.
+        self.store
+            .uninstall_app(&app.id)
+            .await
+            .map_err(|error| Failure::logged(failed(), &error))?;
 
-        // The check below reads the apps again; the route tells the rest of the server.
-        self.files.changed();
-        uninstalled.map_err(|error| Failure::logged(failed(), &error))?;
-
-        match self.find(&app.id).await? {
+        match self.find_on_disk(&app.id).await? {
             Some(uninstalled) if !uninstalled.installed => Ok(uninstalled),
             _ => Err(Failure::logged(failed(), &Unconfirmed)),
         }
@@ -320,8 +360,10 @@ impl StoreServer for App {
 #[cfg(test)]
 mod tests {
     use hangar_api::{AppFilter, StoreApp};
+    use hangar_core::Runtime;
 
     use super::StoreState;
+    use crate::store::sync::tests::Fixture;
 
     fn app(id: &str, installed: bool) -> StoreApp {
         StoreApp {
@@ -342,6 +384,39 @@ mod tests {
             .into_iter()
             .map(|app| app.id)
             .collect()
+    }
+
+    #[tokio::test]
+    async fn installs_an_app_whose_link_was_removed_by_hand_before_the_server_sees_it() {
+        let fixture = Fixture::new();
+        let state = fixture
+            .state_of(
+                fixture.remote.to_str().expect("UTF-8"),
+                Runtime::new(),
+                false,
+            )
+            .await;
+
+        state.start_sync().await.expect("no batch runs");
+        state.sync_ended().await.expect("a sync");
+
+        let link = fixture.data().join("app-installed/alpha");
+        let kept = state.files.apps().await.expect("the apps");
+
+        assert!(kept[0].installed, "linked by the sync, and kept so");
+
+        // Removed by hand on a mount that sends no event: what the server keeps still says installed.
+        std::fs::remove_file(&link).expect("removed");
+
+        assert!(state.files.apps().await.expect("the apps")[0].installed);
+
+        let installed = state.install("alpha").await.expect("installed");
+
+        assert!(installed.installed);
+        assert!(
+            link.is_symlink(),
+            "linked again, the decision read from the disk"
+        );
     }
 
     #[test]

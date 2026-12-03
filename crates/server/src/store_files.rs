@@ -1,8 +1,9 @@
 //! The store's files as the server reads them: `hangar.yml` parsed, its users, the variables of `.env.global`, and the
 //! store's apps. Each is one value of quoll-cache, loaded at its first read and kept until it changes, which drops all
-//! four: the next read loads it again. Every reader of the server takes them from here. Two stay on the disk: the
-//! editor of `hangar.yml`, which shows the file as it is written, and compose's batch, which checks the apps asked
-//! against the links of `app-installed/`, what compose runs. The core reads the disk for the writes it makes.
+//! four: the next read loads it again. Every reader of the server takes them from here, but a decision that acts,
+//! which reads the disk: the editor of `hangar.yml`, which shows the file as it is written, compose's batch, which
+//! checks the apps asked against the links of `app-installed/`, what compose runs, and an install or an uninstall,
+//! which reads the app's link as it is now. The core reads the disk for the writes it makes.
 //!
 //! A change is seen two ways. The server says so of each write it makes, so that it reads its own writes at once.
 //! A watcher of the data directory sees the writers outside it, the CLI, git, an editor over SSH, within moments: the
@@ -84,6 +85,29 @@ impl StoreFiles {
     /// The files of `store`, watched in its data directory. Nothing is read before a value is.
     pub(crate) fn new(store: Store<Runtime>) -> Self {
         let data_dir = store.data_dir().clone();
+        let values = Self::values(store);
+        let watch = Watch::start(&data_dir, values.clone());
+
+        Self {
+            values,
+            _watch: Arc::new(watch),
+        }
+    }
+
+    /// The files of `store`, not watched, as on a mount that sends no event: a change the server does not make is seen
+    /// within 10 minutes alone.
+    #[cfg(test)]
+    pub(crate) fn unwatched(store: Store<Runtime>) -> Self {
+        Self {
+            values: Self::values(store),
+            _watch: Arc::new(Watch {
+                stop: mpsc::channel().0,
+            }),
+        }
+    }
+
+    /// The four values of `store`'s files, none read yet.
+    fn values(store: Store<Runtime>) -> Values {
         let store = Arc::new(store);
         let config: Cache<Arc<Config>> = Cache::builder().source(&store).expire_after(FRESH).build(
             |store: Arc<Store<Runtime>>, _| async move { store.config().await.map(Arc::new) },
@@ -111,18 +135,12 @@ impl StoreFiles {
                     Ok::<_, LoadFailure>(Arc::new(store.apps_with(&config).await?))
                 },
             );
-        let values = Values {
+        Values {
             config,
             users,
             env,
             apps,
             changes: Arc::new(watch::Sender::new(())),
-        };
-        let watch = Watch::start(&data_dir, values.clone());
-
-        Self {
-            values,
-            _watch: Arc::new(watch),
         }
     }
 

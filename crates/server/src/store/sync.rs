@@ -213,7 +213,7 @@ impl StoreState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
@@ -227,13 +227,13 @@ mod tests {
     use crate::store::StoreState;
 
     /// A data directory, and a bare repository holding a store of one app, `alpha`, that `hangar.yml` lists.
-    struct Fixture {
+    pub(in crate::store) struct Fixture {
         dir: tempfile::TempDir,
-        remote: PathBuf,
+        pub(in crate::store) remote: PathBuf,
     }
 
     impl Fixture {
-        fn new() -> Self {
+        pub(in crate::store) fn new() -> Self {
             let dir = tempfile::tempdir().expect("a temporary directory");
             let work = dir.path().join("work");
             let remote = dir.path().join("remote.git");
@@ -273,12 +273,23 @@ mod tests {
             assert!(status.success(), "git {args:?}");
         }
 
-        fn data(&self) -> PathBuf {
+        pub(in crate::store) fn data(&self) -> PathBuf {
             self.dir.path().join("data")
         }
 
         /// The store of the data directory, cloned from `url`, its commands run by `runtime`.
         async fn state(&self, url: &str, runtime: Runtime) -> std::sync::Arc<StoreState> {
+            self.state_of(url, runtime, true).await
+        }
+
+        /// [`state`](Self::state), its store's files not watched when `watched` is false, as on a mount that sends no
+        /// event.
+        pub(in crate::store) async fn state_of(
+            &self,
+            url: &str,
+            runtime: Runtime,
+            watched: bool,
+        ) -> std::sync::Arc<StoreState> {
             let data = self.data().to_str().expect("UTF-8").to_owned();
             let url = url.to_owned();
             let settings = Settings::read(|name| match name {
@@ -294,7 +305,16 @@ mod tests {
             let changes = crate::docker::DockerChanges::new();
             let notifier = Notifier::load(&settings.data_dir).await;
             let locks = std::sync::Arc::default();
-            let files = crate::store_files::StoreFiles::of(&settings, runtime.clone());
+            let store = hangar_core::Store::new(
+                settings.store_url.clone(),
+                settings.data_dir.clone(),
+                runtime.clone(),
+            );
+            let files = if watched {
+                crate::store_files::StoreFiles::new(store)
+            } else {
+                crate::store_files::StoreFiles::unwatched(store)
+            };
             let docker = crate::docker::DockerState::new(
                 files.clone(),
                 hangar_core::Docker::with_host("tcp://127.0.0.1:1").expect("a client"),
