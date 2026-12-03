@@ -195,3 +195,18 @@ async fn places_its_card_no_more_once_hangar_yml_edited_by_hand_says_so() -> quo
     .await;
     Ok(())
 }
+
+#[tokio::test]
+async fn follows_the_card_its_route_reads() {
+    let (_fixture, server) = serve(&beszel().await, "beszel-token").await;
+    let key = server.key("beszel-server-stats").await;
+
+    server
+        .follows_the_card_its_route_reads(
+            "beszel",
+            &key,
+            "systems=true",
+            json!({ "systems": true }),
+        )
+        .await;
+}

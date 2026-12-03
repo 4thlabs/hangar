@@ -10,12 +10,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use hangar_api::Shown;
 use hangar_core::WidgetKind;
 use quoll_cache::{Cache, Policy};
 
 use super::error::LoadError;
 use super::{Declared, Reads, Service, ServicesState};
 use crate::failure::Failure;
+use crate::follow::{Told, told};
 
 /// A service's card, as one module reads it: what a card asks, what it gives, the client it reads with, and what its
 /// declaration gives its load. The rest, the cache, the service and the route's answer, is [`Cards`]'s.
@@ -23,8 +25,8 @@ pub(super) trait Card: 'static {
     /// What a card asks: its parts, and their limits.
     type Read: Clone + Eq + Hash + fmt::Debug + Send + Sync + 'static;
 
-    /// What a card gives.
-    type Data: Clone + Send + Sync + 'static;
+    /// What a card gives: compared with the one before it by a follower, which is told a card that differs.
+    type Data: Clone + PartialEq + Send + Sync + 'static;
 
     /// The client of the service's contract, kept per service: a clone shares its connections.
     type Client: Clone + Send + Sync + 'static;
@@ -176,6 +178,15 @@ impl<C: Card> Cards<C> {
 
                 Failure::logged(code, &error)
             })
+    }
+
+    /// Follows the card of a widget of `kind` as `read` asks it, told as `shown`, which keeps it reloaded at 9/10 of its
+    /// `ttl` while the stream lives: its state, then each card that differs, and its failures. `None` for a widget of
+    /// another service, which the route answers 404.
+    pub(super) fn follow(&self, shown: Shown, kind: WidgetKind, read: C::Read) -> Option<Told> {
+        C::options(Declared::of(&kind))?;
+
+        Some(told(shown, self.cards.changes((kind, read))))
     }
 
     /// The card of a widget of `kind` as `read` asks it, its failure with the service, the widget's type and the read,

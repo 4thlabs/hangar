@@ -206,3 +206,19 @@ async fn fails_a_card_whose_miniflux_refuses_its_token() {
         )
     );
 }
+
+#[tokio::test]
+async fn follows_the_card_its_route_reads() {
+    let (_fixture, server) = serve(&miniflux().await, "miniflux-token").await;
+    let key = server.key("miniflux-entries").await;
+
+    // A limit not asked left out of the query, and `null` in the body.
+    server
+        .follows_the_card_its_route_reads(
+            "miniflux",
+            &key,
+            "unread=true",
+            json!({ "unread": true, "entries": null }),
+        )
+        .await;
+}

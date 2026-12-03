@@ -93,6 +93,8 @@ impl InstalledStats {
         loop {
             match self.changes.try_recv() {
                 Ok(DockerChange::Containers) | Err(TryRecvError::Lagged(_)) => has_changed = true,
+                // An image check or a batch changes no container: the batch's own commands are told by the events.
+                Ok(DockerChange::Images | DockerChange::Batches) => {}
                 Err(TryRecvError::Empty | TryRecvError::Closed) => return has_changed,
             }
         }

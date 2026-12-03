@@ -20,7 +20,7 @@ use hangar_core::{
 
 use crate::Settings;
 use crate::app_locks::{AppClaim, AppLocks};
-use crate::docker::DockerState;
+use crate::docker::{DockerChange, DockerState};
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
 use crate::store_files::StoreFiles;
@@ -74,8 +74,9 @@ impl ComposeState {
         })
     }
 
-    /// Starts `action` over `apps`, once each is checked, and keeps the batch: it runs on its own, carrying on after
-    /// an app that fails, in the order of `hangar.yml`, `down` in reverse, and holds its apps until it ends.
+    /// Starts `action` over `apps`, once each is checked, keeps the batch and tells the follow streams that the batches
+    /// changed: it runs on its own, carrying on after an app that fails, in the order of `hangar.yml`, `down` in
+    /// reverse, and holds its apps until it ends.
     ///
     /// # Errors
     ///
@@ -109,6 +110,7 @@ impl ComposeState {
 
         tracing::info!(id, command = %command, apps = %kept.apps().join(", "), "a compose batch starts");
         self.keep(&kept);
+        self.docker.changed(DockerChange::Batches);
         tokio::spawn(Arc::clone(self).watch(Arc::clone(&kept), claim));
 
         Ok(kept)
@@ -247,8 +249,8 @@ impl ComposeState {
         code.into()
     }
 
-    /// Tells of the end of each app of `kept` as it comes, then lets its apps go, held by `claim`, and records its
-    /// report; forgets the batch once it has been kept long enough.
+    /// Tells of the end of each app of `kept` as it comes, then lets its apps go, held by `claim`, records its report
+    /// and tells the follow streams that the batches changed; forgets the batch once it has been kept long enough.
     ///
     /// The apps are told in a task of their own, so that a panic there still lets them go and records the report: the
     /// readers of the output wait for it.
@@ -263,6 +265,7 @@ impl ComposeState {
         // Before the report: a page told of the end runs a command on the apps at once.
         drop(claim);
         kept.record().await;
+        self.docker.changed(DockerChange::Batches);
 
         // Let go while it waits: a batch the listing's cap forgets meanwhile frees its output.
         let id = kept.id();

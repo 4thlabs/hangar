@@ -25,7 +25,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hangar_api::ErrorCode;
+use hangar_api::{ErrorCode, ShownCard};
 use hangar_core::{Config, FollowedCard, GlobalEnv, ServiceOptions, StoreApp, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
 use quoll::Route;
@@ -36,6 +36,7 @@ use reqwest_middleware::Middleware;
 
 use crate::Settings;
 use crate::failure::Failure;
+use crate::follow::Told;
 use crate::store_files::StoreFiles;
 use crate::widgets::Placement;
 use backrest::Backrest;
@@ -160,6 +161,53 @@ impl ServicesState {
         ErrorCode::WidgetUnavailable {
             widget: placement.widget.kind.name().to_owned(),
         }
+    }
+
+    /// Follows the `cards` a page shows, each placed as `hangar.yml` places it now, read once from the one copy the
+    /// placements are listed from, that of the apps' value: a card whose key it does not place, or places as a widget
+    /// of another service, is left out, and so is every card while the apps cannot be read. Each card is reloaded at
+    /// 9/10 of its `ttl` while its stream lives.
+    pub(crate) async fn follow(&self, cards: Vec<ShownCard>) -> Vec<Told> {
+        let apps = match self.reads.files.apps().await {
+            Ok(apps) => apps,
+            Err(error) => {
+                tracing::warn!(
+                    error = %Failure::chain(&error),
+                    "the store's apps could not be read: a page's follow stream tells none of its cards"
+                );
+
+                return Vec::new();
+            }
+        };
+        let placements = Placement::all(apps.config.widgets.clone());
+
+        cards
+            .into_iter()
+            .filter_map(|card| {
+                let kind = placements
+                    .iter()
+                    .find(|placement| placement.key == card.widget())?
+                    .widget
+                    .kind
+                    .clone();
+                let shown = card.shown();
+
+                match card {
+                    ShownCard::Backrest { read, .. } => self.backrest.follow(shown, kind, read),
+                    ShownCard::Beszel { read, .. } => self.beszel.follow(shown, kind, read),
+                    ShownCard::Finnhub { read, .. } => self.finnhub.follow(shown, kind, read),
+                    ShownCard::Forgejo { read, .. } => self.forgejo.follow(shown, kind, read),
+                    ShownCard::Frigate { read, .. } => self.frigate.follow(shown, kind, read),
+                    ShownCard::Github { read, .. } => self.github.follow(shown, kind, read),
+                    ShownCard::Gluetun { read, .. } => self.gluetun.follow(shown, kind, read),
+                    ShownCard::Jellyfin { read, .. } => self.jellyfin.follow(shown, kind, read),
+                    ShownCard::Miniflux { read, .. } => self.miniflux.follow(shown, kind, read),
+                    ShownCard::TcgCollector { read, .. } => {
+                        self.tcg_collector.follow(shown, kind, read)
+                    }
+                }
+            })
+            .collect()
     }
 
     /// The answer to a read whose service did not answer, logged whole, for the widget of `placement`.

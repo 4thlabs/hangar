@@ -106,7 +106,8 @@ quoll::group! {
     /// says, then served at once while it is read again behind the reader, for ever, until the server restarts: a
     /// service that stops answering keeps its last answer. The card is what is kept: its parts are read in one load,
     /// and no call is kept or shared apart from it, so two cards that name one service each call it. Nothing is
-    /// called without a reader. A 404 for a key the dashboard does not place, or that of a widget of
+    /// called without a reader, or a page that follows the card (`POST /follow`), which reloads it at 9/10 of its
+    /// `ttl`. A 404 for a key the dashboard does not place, or that of a widget of
     /// another service; a 400 for a read the query cannot hold, as a limit past its part's; a 502 when the service did
     /// not answer a part asked, and no card is kept.
     #[auth(crate::Session)]

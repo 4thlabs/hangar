@@ -413,3 +413,20 @@ async fn relays_a_thumbnail_for_frigate_s_widget_alone() {
         )
     );
 }
+
+#[tokio::test]
+async fn follows_the_card_its_route_reads() {
+    let url = frigate(Calls::default()).await;
+    let fixture = fixture(&url);
+    let server = fixture.serve().await;
+    let key = server.key("frigate-events").await;
+
+    server
+        .follows_the_card_its_route_reads(
+            "frigate",
+            &key,
+            "stats=true&events=5",
+            json!({ "stats": true, "events": 5 }),
+        )
+        .await;
+}
