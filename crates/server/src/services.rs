@@ -93,7 +93,6 @@ struct Reads {
     frigate: Frigate,
     github: Github,
     jellyfin: Jellyfin,
-    miniflux: Miniflux,
     tcg_collector: TcgCollector,
 }
 
@@ -142,7 +141,6 @@ impl ServicesState {
             frigate: Frigate::new(),
             github: Github::new(),
             jellyfin: Jellyfin::new(),
-            miniflux: Miniflux::new(),
             tcg_collector: TcgCollector::new(),
         });
         let cards = Self::cards(&reads);
@@ -490,7 +488,7 @@ impl Reads {
     ) -> Result<MinifluxData, Arc<LoadError>> {
         let locator = self.card_locator(&Declared::of(kind))?;
 
-        self.miniflux.read(&locator, read).await
+        Ok(Miniflux::read(&locator, read).await?)
     }
 
     async fn tcg_collector(
