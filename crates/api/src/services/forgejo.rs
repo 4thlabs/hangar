@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// What a card reads of Forgejo, in one call: each part asked is in the answer, the others are `null`. Both cover the
 /// widget's `owners`, or every repository its key sees.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ForgejoRead {
     /// The repositories.

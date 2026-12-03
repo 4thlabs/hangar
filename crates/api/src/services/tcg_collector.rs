@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// What a card reads of tcg-collector, in one call: each part asked is in the answer, the others are `null`. Both
 /// cover the cards the widget follows, in the order `hangar.yml` lists them.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TcgCollectorRead {
     /// Each card, as the catalog has it, with its latest prices.

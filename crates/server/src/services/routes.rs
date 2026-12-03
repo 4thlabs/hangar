@@ -1,4 +1,4 @@
-//! The routes of the group `Services`: each service's parts, read for a placement, and the images they name.
+//! The routes of the group `Services`: each service's card, read for a placement, and the images they name.
 
 use hangar_api::{
     BackrestData, BackrestRead, BeszelData, BeszelRead, FinnhubData, FinnhubRead, ForgejoData,
@@ -21,21 +21,10 @@ impl ServicesServer for App {
         read: BackrestRead,
     ) -> Result<Response<BackrestData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Backrest(_) = declared else {
-                        return None;
-                    };
+        let is = |found: &Declared<'_>| matches!(found, Declared::Backrest(_));
+        let card = services.card(&widget, is, &services.backrest, read).await?;
 
-                    Some(())
-                },
-                async |locator, ()| services.backrest.read(&locator, read).await,
-            )
-            .await?;
-
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn beszel(
@@ -45,21 +34,10 @@ impl ServicesServer for App {
         read: BeszelRead,
     ) -> Result<Response<BeszelData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Beszel(_) = declared else {
-                        return None;
-                    };
+        let is = |found: &Declared<'_>| matches!(found, Declared::Beszel(_));
+        let card = services.card(&widget, is, &services.beszel, read).await?;
 
-                    Some(())
-                },
-                async |locator, ()| services.beszel.read(&locator, read).await,
-            )
-            .await?;
-
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn finnhub(
@@ -69,21 +47,10 @@ impl ServicesServer for App {
         read: FinnhubRead,
     ) -> Result<Response<FinnhubData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Finnhub { tickers, .. } = declared else {
-                        return None;
-                    };
+        let is = |found: &Declared<'_>| matches!(found, Declared::Finnhub { .. });
+        let card = services.card(&widget, is, &services.finnhub, read).await?;
 
-                    Some(tickers.to_vec())
-                },
-                async |locator, needs| services.finnhub.read(&locator, &needs, read).await,
-            )
-            .await?;
-
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn forgejo(
@@ -93,26 +60,10 @@ impl ServicesServer for App {
         read: ForgejoRead,
     ) -> Result<Response<ForgejoData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Forgejo { owners, .. } = declared else {
-                        return None;
-                    };
+        let is = |found: &Declared<'_>| matches!(found, Declared::Forgejo { .. });
+        let card = services.card(&widget, is, &services.forgejo, read).await?;
 
-                    Some(owners.map(<[String]>::to_vec))
-                },
-                async |locator, needs| {
-                    services
-                        .forgejo
-                        .read(&locator, needs.as_deref(), read)
-                        .await
-                },
-            )
-            .await?;
-
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn frigate(
@@ -122,21 +73,10 @@ impl ServicesServer for App {
         read: FrigateRead,
     ) -> Result<Response<FrigateData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Frigate(_) = declared else {
-                        return None;
-                    };
+        let is = |found: &Declared<'_>| matches!(found, Declared::Frigate(_));
+        let card = services.card(&widget, is, &services.frigate, read).await?;
 
-                    Some(())
-                },
-                async |locator, ()| services.frigate.read(&locator, read).await,
-            )
-            .await?;
-
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn github(
@@ -146,21 +86,10 @@ impl ServicesServer for App {
         read: GithubRead,
     ) -> Result<Response<GithubData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Github { repositories, .. } = declared else {
-                        return None;
-                    };
+        let is = |found: &Declared<'_>| matches!(found, Declared::Github { .. });
+        let card = services.card(&widget, is, &services.github, read).await?;
 
-                    Some(repositories.to_vec())
-                },
-                async |locator, needs| services.github.read(&locator, &needs, read).await,
-            )
-            .await?;
-
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn gluetun(
@@ -170,21 +99,10 @@ impl ServicesServer for App {
         read: GluetunRead,
     ) -> Result<Response<GluetunData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Gluetun(_) = declared else {
-                        return None;
-                    };
+        let is = |found: &Declared<'_>| matches!(found, Declared::Gluetun(_));
+        let card = services.card(&widget, is, &services.gluetun, read).await?;
 
-                    Some(())
-                },
-                async |locator, ()| services.gluetun.read(&locator, read).await,
-            )
-            .await?;
-
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn jellyfin(
@@ -194,21 +112,10 @@ impl ServicesServer for App {
         read: JellyfinRead,
     ) -> Result<Response<JellyfinData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Jellyfin { user, .. } = declared else {
-                        return None;
-                    };
+        let is = |found: &Declared<'_>| matches!(found, Declared::Jellyfin { .. });
+        let card = services.card(&widget, is, &services.jellyfin, read).await?;
 
-                    Some((*user).to_owned())
-                },
-                async |locator, needs| services.jellyfin.read(&locator, &needs, read).await,
-            )
-            .await?;
-
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn miniflux(
@@ -218,21 +125,10 @@ impl ServicesServer for App {
         read: MinifluxRead,
     ) -> Result<Response<MinifluxData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::Miniflux(_) = declared else {
-                        return None;
-                    };
+        let is = |found: &Declared<'_>| matches!(found, Declared::Miniflux(_));
+        let card = services.card(&widget, is, &services.miniflux, read).await?;
 
-                    Some(())
-                },
-                async |locator, ()| services.miniflux.read(&locator, read).await,
-            )
-            .await?;
-
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn tcg_collector(
@@ -242,26 +138,12 @@ impl ServicesServer for App {
         read: TcgCollectorRead,
     ) -> Result<Response<TcgCollectorData>> {
         let services = &self.services;
-        let data = services
-            .read(
-                &widget,
-                |declared| {
-                    let Declared::TcgCollector { days, cards, .. } = declared else {
-                        return None;
-                    };
-
-                    Some((*days, cards.to_vec()))
-                },
-                async |locator, needs| {
-                    services
-                        .tcg_collector
-                        .read(&locator, needs.0, &needs.1, read)
-                        .await
-                },
-            )
+        let is = |found: &Declared<'_>| matches!(found, Declared::TcgCollector { .. });
+        let card = services
+            .card(&widget, is, &services.tcg_collector, read)
             .await?;
 
-        Ok(Response::new(data))
+        Ok(Response::new(card))
     }
 
     async fn image(&self, _: &SignedIn, widget: String, id: String) -> Result<Response<Bytes>> {

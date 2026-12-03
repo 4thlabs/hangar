@@ -39,9 +39,13 @@ reads the `frigate` app. From that app Hangar takes the `container_name` of its 
 - **API key:** `<CONTAINER>_API_KEY` from `.env.global`, for instance `MINIFLUX_API_KEY`. The key
   is optional: without one, the request is sent unauthenticated.
 
-When a service cannot be reached, Hangar serves its last good answer for 15 minutes past the
-widget's `ttl`, 45 minutes from when it was read by default. A card already on screen keeps what
-it shows; past that time, a card opened anew, on a new visit, shows the error.
+Hangar keeps each card it reads until it restarts. Within the widget's `ttl`, a card is served as
+it is. Past it, the card is still served at once, and Hangar reads the service again behind it: the
+next read shows the new card. When a service cannot be reached, its card keeps its last good
+answer for as long as Hangar runs. After a failed read, Hangar asks the service again no sooner
+than 2 seconds later, then waits twice as long after each failure, up to the `ttl`. Nothing calls a
+service while no page reads its card. Only a card not read since Hangar started waits for its
+service, and shows the error when the service does not answer.
 
 ## Available widgets
 

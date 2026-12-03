@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// What a card reads of Finnhub, in one call: each part asked is in the answer, the others are `null`. Each costs a
 /// call per symbol, of the 60 a minute Finnhub's free plan gives, kept for the widget's `ttl`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FinnhubRead {
     /// The quote of each symbol.
