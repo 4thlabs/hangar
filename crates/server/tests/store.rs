@@ -340,7 +340,10 @@ async fn every_app_answered_has_the_url_of_its_container_when_the_reverse_proxy_
 async fn lists_no_app_before_the_store_is_cloned() {
     let fixture = Fixture::new();
 
-    fs::remove_dir_all(fixture.data.join("app-store/.git")).expect("removed");
+    // No clone and no `store/`: an app is listed whenever `store/` is there. `hangar.yml` stays, for the sign-in.
+    for folder in [".git", "store"] {
+        fs::remove_dir_all(fixture.data.join("app-store").join(folder)).expect("removed");
+    }
 
     let server = fixture.serve(None).await;
     let (status, listing) = server.get("/api/store/apps").await;
@@ -420,6 +423,23 @@ async fn an_app_the_store_does_not_carry_is_a_404() {
             "{problem}"
         );
     }
+}
+
+#[tokio::test]
+async fn an_install_of_an_app_gone_since_the_last_whole_read_is_a_404() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(None).await;
+
+    // Read whole once, then hangar.yml not there, as in a pull, which keeps that read: beta in it, gone on the disk.
+    assert_eq!(server.get("/api/store/apps").await.0, StatusCode::OK);
+    fs::remove_file(fixture.data.join("app-store/config/hangar.yml")).expect("removed");
+    fs::remove_dir_all(fixture.data.join("app-store/store/beta")).expect("removed upstream");
+
+    let (status, problem) = server.post("/api/store/apps/beta/install").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
+    assert_eq!(problem["type"], "/problems/store.unknown_app");
+    assert!(!fixture.installed("beta"));
 }
 
 #[tokio::test]

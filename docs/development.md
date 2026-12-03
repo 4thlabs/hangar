@@ -430,25 +430,28 @@ empty with `BeingWritten`, and a file that does not parse fails it with its own 
 last whole value, which every reader gets: the crons keep what they have, a backup runs, a session stands, and a batch's
 output is masked by the last whole `.env.global`. Before any whole value a reader gets none, and no file of a store not
 cloned yet declares anything: before the clone, a file not there reads as the defaults, no user and no variable. For the
-apps, none is what the core gives: a `hangar.yml` not there or empty is the defaults, and the apps of `store/` that read
-are listed, the others skipped and logged. Their load fails with `AppsBeingWritten` while `hangar.yml`, or an app's
-`compose.yml`, is not there, empty or not loading, and the error carries the core's read: quoll-cache keeps the last
-whole read once there is one, and before it a reader takes the core's read from the error, with no state of its own. No
-reader sees `BeingWritten` or `AppsBeingWritten`. The users follow the rule too, the maintainer's choice: on a parse
-error the last whole list stands, so that a user removed in the same edit as a mistake keeps their access until the file
-is fixed. A `hangar.yml` broken by hand, or deleted while Hangar runs, leaves the last whole one in use, and each load
-that fails logs a `WARN`, its retries spaced 2 s, 4 s and on to 10 minutes; the Configuration tab still shows the file
-as it is written.
+apps, none is what the core gives: a `hangar.yml` not there or empty is the defaults, and the apps of `store/` are
+listed. Their load fails with `AppsBeingWritten` while `hangar.yml` is not there or empty, and the error carries the
+core's read: quoll-cache keeps the last read with a whole `hangar.yml` once there is one, and before it a reader takes
+the core's read from the error, with no state of its own. An app's `compose.yml` is outside the rule: `store/` is listed
+whenever it is there, and an app that does not read is skipped and logged, as before, the others current. A file over 4
+KB cut short at a page where it still parses, as a pull can leave `hangar.yml` for milliseconds, is read as whole until
+the next event's load: the residual the study accepted, its option C, a file written within the last 100 ms taken as
+being written, left for later, should such partials show in the field. No reader sees `BeingWritten` or
+`AppsBeingWritten`. The users follow the rule too, the maintainer's choice: on a parse error the last whole list stands,
+so that a user removed in the same edit as a mistake keeps their access until the file is fixed. A `hangar.yml` broken
+by hand, or deleted while Hangar runs, leaves the last whole one in use, and each load that fails logs a `WARN`, its
+retries spaced 2 s, 4 s and on to 10 minutes; the Configuration tab still shows the file as it is written.
 
 A reader that shows takes the value kept, `config()`, `env()` or `apps()`. A decision that acts, or that guards a secret
 or an access, loads the value from the disk first, `config_now()`, `users_now()`, `env_now()` or `apps_now()`, a
-`refresh` awaited, and takes the last whole value when that load fails: a change no event told, on a mount that sends
-none, never misleads it, as Docker's uninstall reads the daemon. An install and an uninstall read whether the app is
-installed from its link, which a last whole read older than it does not know, and check what they did by it alone. An
-uninstall reads the app's `compose.yml` as compose will read it, as it is written now, the maintainer's choice of
-2026-12-03: one that does not load goes by its link alone, as compose could not take it down. The crons of the backups
-follow quoll-cache's `Changes` of `hangar.yml`, read once first, each whole file that differs, a failure passed over;
-the stats feed follows the apps' in the same way.
+`refresh` awaited, and takes the last whole value when that load fails, logged at `WARN` each time, naming the file: a
+change no event told, on a mount that sends none, never misleads it, as Docker's uninstall reads the daemon. An install
+and an uninstall read whether the app is installed from its link, which a last whole read older than it does not know,
+and check what they did by it alone. An uninstall reads the app's `compose.yml` as compose will read it, as it is
+written now, the maintainer's choice of 2026-12-03: one that does not load goes by its link alone, as compose could not
+take it down. The crons of the backups follow quoll-cache's `Changes` of `hangar.yml`, read once first, each whole file
+that differs, a failure passed over; the stats feed follows the apps' in the same way.
 
 | Reader                                         | Reads                                        |
 | ---------------------------------------------- | -------------------------------------------- |
@@ -478,18 +481,20 @@ write: `StoreState::installed_changed`, which an install, an uninstall, a save o
 before its end is published, `StoreState::files_changed`, which a save of `.env.global` and the editor's writes call,
 whatever they answered, and a deploy of a stack, which seeds `.env.global`. And a watcher sees the writers outside it,
 the CLI's `hangar store install`, git, an editor over SSH: one `notify` `RecommendedWatcher`, owned by a thread of its
-own, watches the data directory and `app-installed/`, not recursive, and `app-store/` recursive, never `app-data/` nor
-`app-backups/`. It takes the core kinds of events alone, `EventKindMask::CORE`: notify's default counts each read as an
-event. An event whose every path is inside `app-store/.git`, git's own files, thousands on a pull, is passed over; the
-`.git` folder itself, created or removed, is not. Any other event, an error or a rescan reloads the values once a burst
-of 100 ms is over, quoll-cache's `refresh_after`, on the server's runtime, which the thread enters: the events of a pull
-give one load of each value. A folder of the store that appears, `app-store/` or `app-installed/`, created, as by a new
-clone after a `rm -rf`, or renamed into place, as by `mv app-store.bak app-store`, is watched within the burst of the
-event that put it there, so that the reload at its end reads what was written in it before its watch. A folder not there
-is watched once it appears; a watch that fails otherwise, as past inotify's `max_user_watches`, logs a `WARN`. Once its
-first watches are in place, the watcher reloads the values, for a `.env.global` written before them. A data directory
-not there at the start is not made, as it is the operator's to mount: the watcher gives up, logs one `WARN`, and the
-values are reloaded every 9 minutes alone. The thread stops once the last `StoreFiles` is dropped.
+own, watches the data directory, `app-installed/` and `app-store/` itself, not recursive, and each folder of
+`app-store/` recursive but `.git`, whose objects and refs would take thousands of inotify's watches, never `app-data/`
+nor `app-backups/`. It takes the core kinds of events alone, `EventKindMask::CORE`: notify's default counts each read as
+an event. An event whose every path is inside `app-store/.git`, git's own files, thousands on a pull, is passed over;
+the `.git` folder itself, created or removed, is not. Any other event, an error or a rescan reloads the values once a
+burst of 100 ms is over, quoll-cache's `refresh_after`, on the server's runtime, which the thread enters: the events of
+a pull give one load of each value. A folder of the store that appears, `app-store/`, one of its folders, or
+`app-installed/`, created, as by a new clone after a `rm -rf`, or renamed into place, as by `mv app-store.bak
+app-store`, is watched within the burst of the event that put it there, so that the reload at its end reads what was
+written in it before its watch. A folder not there is watched once it appears; a watch that fails otherwise, as past
+inotify's `max_user_watches`, logs a `WARN`. Once its first watches are in place, the watcher reloads the values, for a
+`.env.global` written before them. A data directory not there at the start is not made, as it is the operator's to
+mount: the watcher gives up, logs one `WARN`, and the values are reloaded every 9 minutes alone. The thread stops once
+the last `StoreFiles` is dropped.
 
 Behind a card there is nothing else kept but its service's client: no call. Two cards that name one service, one
 repository or one symbol each call it in their own load, and a card asking another limit is another card. A service that

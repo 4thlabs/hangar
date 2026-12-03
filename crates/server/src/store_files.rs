@@ -23,7 +23,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use hangar_api::ErrorCode;
-use hangar_core::{Config, DataDir, Dotenv, ReadApps, Runtime, Store, StoreApp, StoreError, User};
+use hangar_core::{Config, DataDir, Dotenv, Runtime, Store, StoreApp, StoreError, User};
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 use quoll_cache::{Cache, Changes, Policy};
@@ -103,12 +103,12 @@ struct BeingWritten {
     path: PathBuf,
 }
 
-/// What the load of the apps fails with while `hangar.yml` is not there or empty, or the `compose.yml` of a folder of
-/// `store/` is not there or does not load, as while it is written: their last whole read stands. It carries what the
-/// core gives meanwhile, the defaults for `hangar.yml` and the apps that read, the others skipped, which a reader takes
-/// while no whole read is kept. No reader sees it: [`StoreFiles`] gives the last whole read, or the core's.
+/// What the load of the apps fails with while `hangar.yml` is not there or empty, as while it is written: their last
+/// read with a whole `hangar.yml` stands. It carries what the core gives meanwhile, the defaults for `hangar.yml` and
+/// the apps of `store/`, which a reader takes while no such read is kept. No reader sees it: [`StoreFiles`] gives the
+/// last read with a whole `hangar.yml`, or the core's.
 #[derive(Debug, thiserror::Error)]
-#[error("{} is not there or not whole, as while it is written: the apps last read whole are kept", path.display())]
+#[error("{} is not there or empty, as while it is written: the apps last read with it whole are kept", path.display())]
 struct AppsBeingWritten {
     path: PathBuf,
     core: Arc<Apps>,
@@ -243,12 +243,13 @@ impl StoreFiles {
 
     /// The store's apps, with the `hangar.yml` they are read from, from the disk, not from its value: the one copy of
     /// it for the readers of both, which the value, loaded at another time, may not be. An app the store shares is no
-    /// app.
+    /// app. `store/` is listed whenever it is there, and an app whose `compose.yml` does not read is skipped and
+    /// logged, the others current: the rule of the whole file is `hangar.yml`'s, not an app's.
     ///
     /// # Errors
     ///
-    /// [`AppsBeingWritten`] while `hangar.yml` is not there or empty, or an app's `compose.yml` does not read, with
-    /// what the core gives meanwhile; the store's error, or [`ConfigFailed`], when a file cannot be read.
+    /// [`AppsBeingWritten`] while `hangar.yml` is not there or empty, with what the core gives meanwhile; the store's
+    /// error, or [`ConfigFailed`], when a file cannot be read.
     async fn read_apps(store: &Store<Runtime>) -> Result<Arc<Apps>, LoadFailure> {
         let (config, written) = match Self::read_config(store).await {
             Ok(config) => (config, None),
@@ -257,21 +258,10 @@ impl StoreFiles {
                 Err(error) => return Err(Self::config_failed(error)),
             },
         };
-        let config = Arc::new(config);
-        let read = if store.is_installed().await {
-            store.read_apps(&config).await?
-        } else {
-            ReadApps::default()
-        };
-
-        for unread in &read.unread {
-            tracing::warn!(app = %unread.id, error = %unread.error, "an app of the store does not read");
-        }
-
-        let written = written.or_else(|| read.unread.first().map(|unread| unread.compose.clone()));
+        let all = store.apps_with(&config).await?;
         let apps = Arc::new(Apps {
-            config,
-            all: read.apps,
+            config: Arc::new(config),
+            all,
         });
 
         match written {
@@ -336,8 +326,8 @@ impl StoreFiles {
         }
     }
 
-    /// `read`, or what the core gives when it failed on a file being written with no whole read kept yet: the defaults
-    /// for `hangar.yml`, and the apps that read, the others skipped.
+    /// `read`, or what the core gives when it failed on a `hangar.yml` being written with no read of it whole kept yet:
+    /// the defaults for `hangar.yml`, and the apps of `store/`.
     fn or_core(
         read: Result<Arc<Apps>, quoll_cache::Error>,
     ) -> Result<Arc<Apps>, quoll_cache::Error> {
@@ -350,20 +340,28 @@ impl StoreFiles {
         }
     }
 
-    /// The value of `cache` loaded from the disk now, or the last whole one when that load fails: for a decision that
-    /// acts, which a change not seen yet, on a mount that sends no event, must not mislead.
+    /// The value of `cache`, `what` of the store, loaded from the disk now, or the last whole one when that load fails:
+    /// for a decision that acts, which a change not seen yet, on a mount that sends no event, must not mislead. A
+    /// fallback is logged at `WARN` each time, as a decision, a user's access say, then rests on a value older than the
+    /// file.
     async fn now<V: Clone + Send + Sync + 'static>(
         cache: &Cache<V>,
+        what: &str,
     ) -> Result<V, quoll_cache::Error> {
         match cache.refresh().await {
             Ok(value) => Ok(value),
             Err(error) => {
-                tracing::debug!(
-                    error = %Failure::chain(&error),
-                    "a file of the store read again: its last whole value is used"
-                );
+                let kept = cache.get().await;
 
-                cache.get().await
+                if kept.is_ok() {
+                    tracing::warn!(
+                        what,
+                        error = %Failure::chain(&error),
+                        "read again from the disk, it is not whole: its last whole value is used"
+                    );
+                }
+
+                kept
             }
         }
     }
@@ -384,7 +382,7 @@ impl StoreFiles {
     ///
     /// As [`config`](Self::config).
     pub(crate) async fn config_now(&self) -> Result<Arc<Config>, quoll_cache::Error> {
-        Self::or_none(Self::now(&self.values.config).await)
+        Self::or_none(Self::now(&self.values.config, "hangar.yml").await)
     }
 
     /// What follows `hangar.yml`, as the crons of the backups do: the last whole one, then each whole one that differs,
@@ -405,7 +403,7 @@ impl StoreFiles {
     ///
     /// When the file cannot be read, or its users are wrong, and no list was read whole.
     pub(crate) async fn users_now(&self) -> Result<Arc<[User]>, quoll_cache::Error> {
-        Self::or_none(Self::now(&self.values.users).await)
+        Self::or_none(Self::now(&self.values.users, "the users of hangar.yml").await)
     }
 
     /// The variables of `.env.global`, the last whole file read; none while it is not there before the store is cloned.
@@ -426,11 +424,12 @@ impl StoreFiles {
     pub(crate) async fn env_now(
         &self,
     ) -> Result<Arc<BTreeMap<String, String>>, quoll_cache::Error> {
-        Self::or_none(Self::now(&self.values.env).await)
+        Self::or_none(Self::now(&self.values.env, ".env.global").await)
     }
 
     /// The store's apps, none before it is cloned, with the `hangar.yml` they were read from: the last whole read, or
-    /// before it what the core gives, the defaults for a `hangar.yml` not there or empty and the apps that read.
+    /// before it what the core gives, the defaults for a `hangar.yml` not there or empty and the apps of `store/`. An
+    /// app whose `compose.yml` does not read is skipped.
     ///
     /// # Errors
     ///
@@ -446,7 +445,7 @@ impl StoreFiles {
     ///
     /// As [`apps`](Self::apps).
     pub(crate) async fn apps_now(&self) -> Result<Arc<Apps>, quoll_cache::Error> {
-        Self::or_core(Self::now(&self.values.apps).await)
+        Self::or_core(Self::now(&self.values.apps, "the store's apps").await)
     }
 
     /// What follows the store's apps, as the stats feed does: each read that differs from the one before it. Read once
@@ -571,7 +570,9 @@ impl Drop for Watch {
 }
 
 /// The folders watched: the data directory itself, which holds `.env.global` and sees `app-store/` and
-/// `app-installed/` come and go, `app-store/` whole, and the links of `app-installed/`.
+/// `app-installed/` come and go; `app-store/` itself, which sees its folders come and go, and each of them whole but
+/// `.git`, whose objects and refs would take thousands of inotify's watches for files no reader reads; and the links of
+/// `app-installed/`.
 #[derive(Debug)]
 struct Folders {
     root: PathBuf,
@@ -580,15 +581,22 @@ struct Folders {
 }
 
 impl Folders {
-    /// How `path` is watched, when it is `app-store/` or `app-installed/`.
+    /// How `path` is watched, when it is `app-store/`, a folder of it but `.git`, or `app-installed/`.
     fn mode(&self, path: &Path) -> Option<RecursiveMode> {
-        if path == self.store {
-            Some(RecursiveMode::Recursive)
-        } else if path == self.installed {
+        if path == self.store || path == self.installed {
             Some(RecursiveMode::NonRecursive)
+        } else if self.is_store_folder(path) {
+            Some(RecursiveMode::Recursive)
         } else {
             None
         }
+    }
+
+    /// Whether `path` is a folder of `app-store/` itself, other than `.git`.
+    fn is_store_folder(&self, path: &Path) -> bool {
+        path.parent() == Some(self.store.as_path())
+            && path.file_name().is_some_and(|name| name != ".git")
+            && path.is_dir()
     }
 
     /// Whether every path of `event` is inside a `.git` folder of `app-store/`: git's own files, thousands on a pull,
@@ -729,16 +737,23 @@ impl Watch {
         )
     }
 
-    /// Watches `path` when it is `app-store/` or `app-installed/`. What was written in it before its watch was in
-    /// place, as by a clone, is read by the reload after: at the start, once the first watches are in place; past it,
-    /// at the end of the burst of the event that put the folder in place, which this watch comes within. A folder not
-    /// there is watched once it appears; a watch that fails otherwise, as past inotify's `max_user_watches`, is logged.
+    /// Watches `path` when it is `app-store/`, a folder of it but `.git`, or `app-installed/`; `app-store/`'s folders
+    /// with it. What was written in it before its watch was in place, as by a clone, is read by the reload after: at
+    /// the start, once the first watches are in place; past it, at the end of the burst of the event that put the
+    /// folder in place, which this watch comes within. A folder not there is watched once it appears; a watch that
+    /// fails otherwise, as past inotify's `max_user_watches`, is logged.
     fn appeared(watcher: &mut RecommendedWatcher, folders: &Folders, path: &Path) {
         let Some(mode) = folders.mode(path) else {
             return;
         };
 
         match watcher.watch(path, mode) {
+            // Its folders there already, as in a store moved into place; one made later is seen by its watch.
+            Ok(()) if path == folders.store => {
+                for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+                    Self::appeared(watcher, folders, &entry.path());
+                }
+            }
             Ok(()) => {}
             Err(error) if Self::is_missing(&error) => {}
             Err(error) => tracing::warn!(
@@ -774,7 +789,9 @@ pub(crate) mod tests {
 
     use hangar_core::{Config, DataDir, Runtime, Store};
 
-    use super::{FRESH_FOR, StoreFiles};
+    use notify::RecursiveMode;
+
+    use super::{FRESH_FOR, Folders, StoreFiles};
 
     /// How long a change written outside the server takes to be seen, at most.
     const SEEN_WITHIN: Duration = Duration::from_secs(5);
@@ -1085,10 +1102,11 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn keeps_the_last_whole_apps_while_the_compose_yml_of_one_is_written() {
+    async fn skips_an_app_whose_compose_yml_does_not_read_and_keeps_the_others_current() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let store = dir.path().join("app-store");
         let beta = store.join("store/beta/compose.yml");
+        let alpha = vec![("alpha".to_owned(), "Alpha".to_owned())];
 
         std::fs::create_dir_all(store.join(".git")).expect("created");
         write_config(&store, "Apps");
@@ -1096,19 +1114,25 @@ pub(crate) mod tests {
         write_app(&store, "beta", "services: {}\n");
 
         let files = unwatched(&dir);
-        let first = apps_now(&files).await;
 
-        assert_eq!(first.len(), 2);
+        assert_eq!(apps_now(&files).await.len(), 2);
 
-        // As a pull or an editor leaves it: not there, empty, then cut short.
+        // Not there, empty, then not loading, for good say: skipped, the others listed.
         std::fs::remove_file(&beta).expect("removed");
-        assert_eq!(apps_now(&files).await, first, "not there");
+        assert_eq!(apps_now(&files).await, alpha, "not there");
 
         std::fs::write(&beta, "").expect("written");
-        assert_eq!(apps_now(&files).await, first, "empty");
+        assert_eq!(apps_now(&files).await, alpha, "empty");
 
         std::fs::write(&beta, "services: [").expect("written");
-        assert_eq!(apps_now(&files).await, first, "cut short");
+        assert_eq!(apps_now(&files).await, alpha, "not loading");
+
+        // hangar.yml stays current meanwhile.
+        write_config(&store, "Edited");
+
+        let apps = files.apps_now().await.expect("read");
+
+        assert_eq!(apps.config.categories[0].name, "Edited");
 
         std::fs::write(&beta, "x-hangar:\n  name: Bêta\nservices: {}\n").expect("written");
         assert_eq!(
@@ -1117,8 +1141,88 @@ pub(crate) mod tests {
                 ("alpha".to_owned(), "Alpha".to_owned()),
                 ("beta".to_owned(), "Bêta".to_owned())
             ],
-            "whole again"
+            "read again"
         );
+    }
+
+    #[tokio::test]
+    async fn lists_the_apps_of_store_whenever_it_is_there() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+
+        // No `.git`, as a store copied by hand.
+        write_app(&dir.path().join("app-store"), "alpha", "services: {}\n");
+
+        assert_eq!(
+            apps_now(&unwatched(&dir)).await,
+            [("alpha".to_owned(), "Alpha".to_owned())]
+        );
+    }
+
+    #[test]
+    fn watches_the_folders_of_app_store_whole_but_git() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+        let folders = Folders {
+            root: dir.path().to_owned(),
+            store: store.clone(),
+            installed: dir.path().join("app-installed"),
+        };
+
+        for folder in [".git", "store", "config"] {
+            std::fs::create_dir_all(store.join(folder)).expect("created");
+        }
+        std::fs::write(store.join("README.md"), "").expect("written");
+
+        assert_eq!(folders.mode(&store), Some(RecursiveMode::NonRecursive));
+        assert_eq!(folders.mode(&store.join(".git")), None, "git's own");
+        assert_eq!(
+            folders.mode(&store.join("store")),
+            Some(RecursiveMode::Recursive)
+        );
+        assert_eq!(
+            folders.mode(&store.join("config")),
+            Some(RecursiveMode::Recursive)
+        );
+        assert_eq!(folders.mode(&store.join("README.md")), None, "a file");
+        assert_eq!(folders.mode(&store.join("store/alpha")), None, "within one");
+    }
+
+    #[tokio::test]
+    async fn sees_a_change_in_a_folder_of_the_store_made_after_its_watch() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_config(&store, "Apps");
+
+        let files = files(&dir);
+
+        files.watching().await;
+        assert!(apps_now(&files).await.is_empty());
+
+        // `store/` made, its event seen and its reload over: what is written in it next only its own watch sees.
+        let made = store.join("store");
+
+        std::fs::create_dir(&made).expect("created");
+        seen("the event of store/", || async {
+            files
+                .values
+                .reloaded_by
+                .lock()
+                .expect("no test panics with the lock")
+                .iter()
+                .any(|paths| paths.contains(&made))
+        })
+        .await;
+        tokio::time::sleep(super::BURST * 3).await;
+
+        write_app(&store, "alpha", "services: {}\n");
+
+        seen(
+            "an app written in a folder of the store made after its watch",
+            || async { files.apps().await.is_ok_and(|apps| apps.all.len() == 1) },
+        )
+        .await;
     }
 
     #[tokio::test]

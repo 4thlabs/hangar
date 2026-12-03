@@ -134,8 +134,13 @@ services:
 
         let installed = self.store.install_app(&app.id).await;
 
-        // Linked, or not, and its variables seeded: the route tells the rest of the server.
-        installed.map_err(|error| Failure::store(failed(), &error))?;
+        // Linked, or not, and its variables seeded: the route tells the rest of the server. An app the last read
+        // listed, which the core no longer reads, its folder gone or its `compose.yml` broken since, is not the
+        // store's.
+        installed.map_err(|error| match error {
+            StoreError::UnknownApp { .. } => Self::unknown(id),
+            error => Failure::store(failed(), &error),
+        })?;
 
         let failed = failed();
 

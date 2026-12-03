@@ -148,29 +148,6 @@ impl StoreApp {
     }
 }
 
-/// The apps of the store's `store/`, and the folders whose app could not be read, as
-/// [`Store::read_apps`](super::Store::read_apps) gives them.
-#[derive(Debug, Default)]
-#[non_exhaustive]
-pub struct ReadApps {
-    /// The apps read, by id.
-    pub apps: Vec<StoreApp>,
-    /// Each folder of `store/` whose `compose.yml` is not there, or does not load, as while it is written.
-    pub unread: Vec<UnreadApp>,
-}
-
-/// A folder of the store's `store/` whose app could not be read.
-#[derive(Debug)]
-#[non_exhaustive]
-pub struct UnreadApp {
-    /// The folder's name, the app's id.
-    pub id: String,
-    /// Its `compose.yml`.
-    pub compose: std::path::PathBuf,
-    /// Why it could not be read.
-    pub error: Box<dyn std::error::Error + Send + Sync>,
-}
-
 /// Why an app's `compose.yml` could not be read.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum AppReadError {
