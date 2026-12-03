@@ -30,9 +30,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hangar_api::{
-    BackrestData, BackrestRead, ErrorCode, ForgejoData, ForgejoRead, FrigateData, FrigateRead,
-    GithubData, GithubRead, GluetunData, GluetunRead, JellyfinData, JellyfinRead, MinifluxData,
-    MinifluxRead, TcgCollectorData, TcgCollectorRead,
+    ErrorCode, ForgejoData, ForgejoRead, FrigateData, FrigateRead, GithubData, GithubRead,
+    GluetunData, GluetunRead, JellyfinData, JellyfinRead, MinifluxData, MinifluxRead,
+    TcgCollectorData, TcgCollectorRead,
 };
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
@@ -66,7 +66,7 @@ use time::Moment;
 #[derive(Debug)]
 pub(crate) struct ServicesState {
     reads: Arc<Reads>,
-    backrest: Cache<BackrestData, (WidgetKind, BackrestRead)>,
+    backrest: Cards<Backrest>,
     beszel: Cards<Beszel>,
     finnhub: Cards<Finnhub>,
     forgejo: Cache<ForgejoData, (WidgetKind, ForgejoRead)>,
@@ -141,11 +141,7 @@ impl ServicesState {
         let cards = Self::cards(&reads);
 
         Arc::new(Self {
-            backrest: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.backrest(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            backrest: Cards::new(&reads),
             beszel: Cards::new(&reads),
             finnhub: Cards::new(&reads),
             forgejo: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
@@ -382,16 +378,6 @@ impl Reads {
         }
 
         loaded
-    }
-
-    async fn backrest(
-        &self,
-        kind: &WidgetKind,
-        read: BackrestRead,
-    ) -> Result<BackrestData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind))?;
-
-        Ok(Backrest::read(&locator, read).await?)
     }
 
     async fn forgejo(
