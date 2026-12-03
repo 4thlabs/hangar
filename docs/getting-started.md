@@ -235,9 +235,10 @@ secrets:
 
 The line holds a path, which compose does not interpolate, so a name that starts with a digit needs no `env_file`.
 
-Hangar reads the file once, when it starts: Docker changes a secret only when it recreates the container. A user's
-`passwordHash` in `hangar.yml` still wins over the file. A file that cannot be read, or that holds no hash, signs
-nobody in, as a wrong hash does, and the log names the variable and the file, never their content. Set either
+Hangar reads the file once, when it starts: restart Hangar after changing it, with `docker compose restart hangar`.
+A user's `passwordHash` in `hangar.yml` still wins over the file. An empty file is not set, as an empty variable is
+not. A file that cannot be read, that is no regular file or larger than 4 KiB, or that holds no hash, signs nobody in,
+as a wrong hash does, and the log names the variable and the file, never their content. Set either
 `<NAME>_PASSWORD_HASH` or `<NAME>_PASSWORD_HASH_FILE`: both set sign nobody in, and the log says to keep one.
 
 ## Terminal on the host
