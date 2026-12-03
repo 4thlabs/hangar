@@ -104,9 +104,9 @@ quoll::group! {
     /// read, the parts of the service its card shows: each part asked is in the answer, the others are `null`. A card
     /// is kept by the widget's declaration and its read: fresh for the widget's `ttl`, 30 minutes unless `hangar.yml`
     /// says, then served at once while it is read again behind the reader, for ever, until the server restarts: a
-    /// service that stops answering keeps its last answer. Each part is one call of the service, kept for the `ttl` by
-    /// the call: the service and its parameters, a limit included. Two cards that make the same call within it share
-    /// it. Nothing is called without a reader. A 404 for a key the dashboard does not place, or that of a widget of
+    /// service that stops answering keeps its last answer. The card is what is kept: its parts are read in one load,
+    /// and no call is kept or shared apart from it, so two cards that name one service each call it. Nothing is
+    /// called without a reader. A 404 for a key the dashboard does not place, or that of a widget of
     /// another service; a 400 for a read the query cannot hold, as a limit past its part's; a 502 when the service did
     /// not answer a part asked, and no card is kept.
     #[auth(crate::Session)]
