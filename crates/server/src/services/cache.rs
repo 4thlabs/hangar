@@ -39,7 +39,7 @@ pub(crate) struct Policy {
 /// answering shows its failure once the value is too old.
 ///
 /// An entry is forgotten once it would no longer be served at all, by the longest policy of the readers that read it
-/// since it was made: its value is older than `fresh` and `stale` together, 30 minutes and 15 minutes by default, and no
+/// since it was made: its value is older than `fresh` and `stale` together, a widget's `ttl` behind its card, and no
 /// load of it runs. Such a reader would wait for a load anyway. One of a longer policy that has not read it yet may
 /// come later and find it gone: it waits for a load too, and gets the failure of a service that stopped answering
 /// rather than its last value. The entries are judged as the same `Kept` is read: the values of a widget no longer in

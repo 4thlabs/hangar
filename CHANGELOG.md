@@ -61,6 +61,12 @@ All notable changes to Hangar are written in this file. The format follows
   on. A daemon that fails is asked again after 2 seconds, doubled up to a minute for the apps and up to five for the
   overview, rather than one, and each failure is logged at warn with `retry_in`, the time until it is asked again, and
   the name of the value (#276).
+- A widget's card is kept by quoll-cache, one cache per service, by the widget's declaration and the card's read. A
+  card read once is served at once until the server restarts, even while its service does not answer: no more error
+  45 minutes after its last good answer. Within the widget's `ttl` it is served as it is; past it, a read gets it at
+  once and reads the service again behind it, and a failed read is tried again no sooner than 2 seconds later, then
+  after twice as long at each failure, up to the `ttl`. Nothing calls a service while no page reads its card. A server
+  keeps 1,000 cards at most per service (#277).
 
 ### Removed
 

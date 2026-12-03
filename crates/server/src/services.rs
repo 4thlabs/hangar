@@ -1,6 +1,8 @@
 //! The services the dashboard's widgets read, one route each: where a placement's service is, by the one `match` that
-//! reads a declaration of `hangar.yml` into its service and its options; the client of each service, with its key;
-//! each part of a service, a call of it, kept by the call; and the images the parts name, relayed.
+//! reads a declaration of `hangar.yml` into its service and its options; each card, kept by quoll-cache for its
+//! declaration's `ttl`, then served stale for ever while it reloads behind its reader; the client of each service, with
+//! its key; each part of a service, a call of it, kept by the call behind the cards; and the images the parts name,
+//! relayed.
 
 mod backrest;
 mod beszel;
@@ -20,15 +22,23 @@ mod tcg_collector;
 mod time;
 
 use std::collections::HashSet;
+use std::error::Error as StdError;
 use std::fmt;
+use std::hash::Hash;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hangar_api::ErrorCode;
-use hangar_core::{FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
+use hangar_api::{
+    BackrestData, BackrestRead, BeszelData, BeszelRead, ErrorCode, FinnhubData, FinnhubRead,
+    ForgejoData, ForgejoRead, FrigateData, FrigateRead, GithubData, GithubRead, GluetunData,
+    GluetunRead, JellyfinData, JellyfinRead, MinifluxData, MinifluxRead, TcgCollectorData,
+    TcgCollectorRead,
+};
+use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
 use quoll::Route;
 use quoll::client::{self, Builder, Contract};
+use quoll_cache::{Cache, CacheBuilder, Expiry, NoTags};
 use reqwest::Request;
 use reqwest_middleware::Middleware;
 use tokio::sync::OnceCell;
@@ -51,10 +61,28 @@ use miniflux::Miniflux;
 use tcg_collector::TcgCollector;
 use time::Moment;
 
-/// What the services' routes run on: the store, whose `hangar.yml` places the widgets and whose `.env.global` holds
-/// the services' keys, and each service, with its clients and its calls kept.
+/// What the services' routes run on: the cards, one cache per service's route, each keyed by the widget's declaration
+/// and the card's read, and what their loads read.
 #[derive(Debug)]
 pub(crate) struct ServicesState {
+    reads: Arc<Reads>,
+    backrest: Cache<BackrestData, (WidgetKind, BackrestRead)>,
+    beszel: Cache<BeszelData, (WidgetKind, BeszelRead)>,
+    finnhub: Cache<FinnhubData, (WidgetKind, FinnhubRead)>,
+    forgejo: Cache<ForgejoData, (WidgetKind, ForgejoRead)>,
+    frigate: Cache<FrigateData, (WidgetKind, FrigateRead)>,
+    github: Cache<GithubData, (WidgetKind, GithubRead)>,
+    gluetun: Cache<GluetunData, (WidgetKind, GluetunRead)>,
+    jellyfin: Cache<JellyfinData, (WidgetKind, JellyfinRead)>,
+    miniflux: Cache<MinifluxData, (WidgetKind, MinifluxRead)>,
+    tcg_collector: Cache<TcgCollectorData, (WidgetKind, TcgCollectorRead)>,
+}
+
+/// What a card's load reads: the store, whose `hangar.yml` places the widgets and whose `.env.global` holds the
+/// services' keys, the domain, the two services of the server's settings, and each service, with its clients and its
+/// calls kept.
+#[derive(Debug)]
+struct Reads {
     store: Arc<Store<Runtime>>,
     /// The domain the apps are served under, which a service's default address is under.
     domain: Arc<str>,
@@ -74,10 +102,25 @@ pub(crate) struct ServicesState {
     tcg_collector: TcgCollector,
 }
 
+/// How long a card is kept: its declaration's own policy, from its key, so that two declarations of one service keep
+/// their own `ttl`.
+#[derive(Debug, Clone, Copy)]
+struct DeclaredTtl;
+
+impl<V, R> Expiry<V, (WidgetKind, R)> for DeclaredTtl {
+    fn policy(&self, (kind, _): &(WidgetKind, R), _: &V) -> quoll_cache::Policy {
+        Declared::of(kind).policy()
+    }
+}
+
 impl ServicesState {
-    /// The services of the store of `settings`, read with `runtime`.
+    /// The cards a service keeps at most: the dashboard places a few dozen, and a declaration changed in `hangar.yml`
+    /// leaves its old card behind until the bound evicts it.
+    const CARDS: usize = 1_000;
+
+    /// The services of the store of `settings`, read with `runtime`. Nothing is loaded before a card is read.
     pub(crate) fn new(settings: &Settings, runtime: Runtime) -> Arc<Self> {
-        Arc::new(Self {
+        let reads = Arc::new(Reads {
             store: Arc::new(Store::new(
                 settings.store_url.clone(),
                 settings.data_dir.clone(),
@@ -110,33 +153,104 @@ impl ServicesState {
             jellyfin: Jellyfin::new(),
             miniflux: Miniflux::new(),
             tcg_collector: TcgCollector::new(),
+        });
+        let cards = Self::cards(&reads);
+
+        Arc::new(Self {
+            backrest: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.backrest(&kind, read).await
+            }),
+            beszel: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.beszel(&kind, read).await
+            }),
+            finnhub: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.finnhub(&kind, read).await
+            }),
+            forgejo: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.forgejo(&kind, read).await
+            }),
+            frigate: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.frigate(&kind, read).await
+            }),
+            github: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.github(&kind, read).await
+            }),
+            gluetun: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.gluetun(&kind, read).await
+            }),
+            jellyfin: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.jellyfin(&kind, read).await
+            }),
+            miniflux: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.miniflux(&kind, read).await
+            }),
+            tcg_collector: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
+                reads.tcg_collector(&kind, read).await
+            }),
+            reads,
         })
     }
 
-    /// What a service's route answers for the widget placed as `key`. `pick` takes from its declaration what the read
-    /// needs of it, `None` for a widget of another service, a 404; `read` reads the parts, a 502 when one asked failed
-    /// with no value kept. The service is resolved inside a part's load, never before the cache, and once per read.
-    async fn read<Needs, T, F>(
+    /// The builder of every service's cards, whose loads take `source`: each card kept by its declaration's policy,
+    /// [`CARDS`](Self::CARDS) at most per service.
+    fn cards<S: Clone>(source: &S) -> CacheBuilder<S, DeclaredTtl, NoTags> {
+        Cache::builder()
+            .source(source)
+            .expire_after(DeclaredTtl)
+            .max_capacity(Self::CARDS)
+    }
+
+    /// The card of the widget placed as `key` as `read` asks it, from `cards`, whose service `is` tells: kept for its
+    /// declaration's `ttl`, then served at once while it reloads behind its reader, loaded once for every reader. A key
+    /// of another service's widget is answered before the cache, and calls nothing. A declaration changed in
+    /// `hangar.yml` is another key, read anew; a removed one is never read again, and goes out with the capacity.
+    ///
+    /// # Errors
+    ///
+    /// A 404 for a key that places no widget of that service, a 502 when its load failed with no card kept.
+    async fn card<T, R>(
         &self,
         key: &str,
-        pick: impl for<'a> FnOnce(&Declared<'a>) -> Option<Needs>,
-        read: impl FnOnce(Locator, Needs) -> F,
+        is: fn(&Declared<'_>) -> bool,
+        cards: &Cache<T, (WidgetKind, R)>,
+        read: R,
     ) -> quoll::Result<T>
     where
-        F: Future<Output = Result<T, Arc<LoadError>>>,
+        T: Clone + Send + Sync + 'static,
+        R: Clone + Eq + Hash + Send + Sync + 'static,
     {
-        let (placement, declared) = self.placement(key).await?;
-        let found = Declared::of(&placement.widget.kind);
-        let needs = pick(&found).ok_or_else(|| Self::unknown(key))?;
-        let locator = self
-            .locator(&found, declared)
-            .ok_or_else(|| Self::unknown(key))?;
+        let (placement, _) = self.reads.placement(key).await?;
 
-        read(locator, needs)
+        if !is(&Declared::of(&placement.widget.kind)) {
+            return Err(Self::unknown(key));
+        }
+
+        cards
+            .get((placement.widget.kind.clone(), read))
             .await
             .map_err(|error| Self::unavailable(&placement, &error))
     }
 
+    /// The answer to a key that places no widget of the service asked: none at all, or one of another service.
+    fn unknown(key: &str) -> quoll::Error {
+        ErrorCode::UnknownPlacement {
+            key: key.to_owned(),
+        }
+        .into()
+    }
+
+    /// The answer to a read whose service did not answer, logged whole, for the widget of `placement`.
+    fn unavailable(placement: &Placement, error: &dyn StdError) -> quoll::Error {
+        Failure::logged(
+            ErrorCode::WidgetUnavailable {
+                widget: placement.widget.kind.name().to_owned(),
+            },
+            error,
+        )
+    }
+}
+
+impl Reads {
     /// The widget placed as `key`, as `hangar.yml` places it now, and where every declaration of it says its service
     /// is.
     async fn placement(&self, key: &str) -> quoll::Result<(Placement, Arc<HashSet<ServiceKey>>)> {
@@ -145,18 +259,25 @@ impl ServicesState {
             .config()
             .await
             .map_err(|error| Failure::store(ErrorCode::ConfigUnreadable, &error))?;
+        let declared = self.declared(&config);
+        let placement = Placement::all(config.widgets)
+            .into_iter()
+            .find(|placement| placement.key == key)
+            .ok_or_else(|| ServicesState::unknown(key))?;
+
+        Ok((placement, declared))
+    }
+
+    /// Where every declaration of `config` says its service is.
+    fn declared(&self, config: &Config) -> Arc<HashSet<ServiceKey>> {
         let declared = config
             .widgets
             .iter()
             .filter_map(|widget| self.origin(&Declared::of(&widget.kind)))
             .map(|origin| origin.key())
             .collect();
-        let placement = Placement::all(config.widgets)
-            .into_iter()
-            .find(|placement| placement.key == key)
-            .ok_or_else(|| Self::unknown(key))?;
 
-        Ok((placement, Arc::new(declared)))
+        Arc::new(declared)
     }
 
     /// Where the service `found` reads is: a store app, or one of the server's settings; `None` for a widget that
@@ -189,28 +310,149 @@ impl ServicesState {
     fn locator(&self, found: &Declared<'_>, declared: Arc<HashSet<ServiceKey>>) -> Option<Locator> {
         Some(Locator {
             origin: self.origin(found)?,
-            policy: found.policy(),
+            policy: found.calls(),
             declared,
             resolved: Arc::new(OnceCell::new()),
         })
     }
 
-    /// The answer to a key that places no widget of the service asked: none at all, or one of another service.
-    fn unknown(key: &str) -> quoll::Error {
-        ErrorCode::UnknownPlacement {
-            key: key.to_owned(),
-        }
-        .into()
+    /// What finds the service of a card's load, among the services `hangar.yml` declares as the load reads it.
+    ///
+    /// # Errors
+    ///
+    /// When `hangar.yml` cannot be read, or the widget reads no service.
+    async fn card_locator(&self, found: &Declared<'_>) -> Result<Locator, LoadError> {
+        let config = self
+            .store
+            .config()
+            .await
+            .map_err(|source| LoadError::Store {
+                what: "configuration",
+                source,
+            })?;
+
+        self.locator(found, self.declared(&config))
+            .ok_or_else(|| LoadError::refused("the widget reads no service"))
     }
 
-    /// The answer to a read whose service did not answer, logged whole, for the widget of `placement`.
-    fn unavailable(placement: &Placement, error: &LoadError) -> quoll::Error {
-        Failure::logged(
-            ErrorCode::WidgetUnavailable {
-                widget: placement.widget.kind.name().to_owned(),
-            },
-            error,
-        )
+    async fn backrest(
+        &self,
+        kind: &WidgetKind,
+        read: BackrestRead,
+    ) -> Result<BackrestData, Arc<LoadError>> {
+        let locator = self.card_locator(&Declared::of(kind)).await?;
+
+        self.backrest.read(&locator, read).await
+    }
+
+    async fn beszel(
+        &self,
+        kind: &WidgetKind,
+        read: BeszelRead,
+    ) -> Result<BeszelData, Arc<LoadError>> {
+        let locator = self.card_locator(&Declared::of(kind)).await?;
+
+        self.beszel.read(&locator, read).await
+    }
+
+    async fn finnhub(
+        &self,
+        kind: &WidgetKind,
+        read: FinnhubRead,
+    ) -> Result<FinnhubData, Arc<LoadError>> {
+        let found = Declared::of(kind);
+        let Declared::Finnhub { tickers, .. } = found else {
+            return Err(Arc::new(LoadError::refused("not a Finnhub widget")));
+        };
+        let locator = self.card_locator(&found).await?;
+
+        self.finnhub.read(&locator, tickers, read).await
+    }
+
+    async fn forgejo(
+        &self,
+        kind: &WidgetKind,
+        read: ForgejoRead,
+    ) -> Result<ForgejoData, Arc<LoadError>> {
+        let found = Declared::of(kind);
+        let Declared::Forgejo { owners, .. } = found else {
+            return Err(Arc::new(LoadError::refused("not a Forgejo widget")));
+        };
+        let locator = self.card_locator(&found).await?;
+
+        self.forgejo.read(&locator, owners, read).await
+    }
+
+    async fn frigate(
+        &self,
+        kind: &WidgetKind,
+        read: FrigateRead,
+    ) -> Result<FrigateData, Arc<LoadError>> {
+        let locator = self.card_locator(&Declared::of(kind)).await?;
+
+        self.frigate.read(&locator, read).await
+    }
+
+    async fn github(
+        &self,
+        kind: &WidgetKind,
+        read: GithubRead,
+    ) -> Result<GithubData, Arc<LoadError>> {
+        let found = Declared::of(kind);
+        let Declared::Github { repositories, .. } = found else {
+            return Err(Arc::new(LoadError::refused("not a GitHub widget")));
+        };
+        let locator = self.card_locator(&found).await?;
+
+        self.github.read(&locator, repositories, read).await
+    }
+
+    async fn gluetun(
+        &self,
+        kind: &WidgetKind,
+        read: GluetunRead,
+    ) -> Result<GluetunData, Arc<LoadError>> {
+        let locator = self.card_locator(&Declared::of(kind)).await?;
+
+        self.gluetun.read(&locator, read).await
+    }
+
+    async fn jellyfin(
+        &self,
+        kind: &WidgetKind,
+        read: JellyfinRead,
+    ) -> Result<JellyfinData, Arc<LoadError>> {
+        let found = Declared::of(kind);
+        let Declared::Jellyfin { user, .. } = found else {
+            return Err(Arc::new(LoadError::refused("not a Jellyfin widget")));
+        };
+        let locator = self.card_locator(&found).await?;
+
+        self.jellyfin.read(&locator, user, read).await
+    }
+
+    async fn miniflux(
+        &self,
+        kind: &WidgetKind,
+        read: MinifluxRead,
+    ) -> Result<MinifluxData, Arc<LoadError>> {
+        let locator = self.card_locator(&Declared::of(kind)).await?;
+
+        self.miniflux.read(&locator, read).await
+    }
+
+    async fn tcg_collector(
+        &self,
+        kind: &WidgetKind,
+        read: TcgCollectorRead,
+    ) -> Result<TcgCollectorData, Arc<LoadError>> {
+        let found = Declared::of(kind);
+        let Declared::TcgCollector { days, cards, .. } = found else {
+            return Err(Arc::new(LoadError::refused("not a tcg-collector widget")));
+        };
+        let locator = self.card_locator(&found).await?;
+
+        self.tcg_collector.read(&locator, days, cards, read).await
     }
 }
 
@@ -270,13 +512,13 @@ pub(crate) enum Declared<'a> {
 }
 
 impl<'a> Declared<'a> {
-    /// How long a call is served as it is when the declaration gives no `ttl`: the dashboard does not read it again by
+    /// How long a card is served as it is when the declaration gives no `ttl`: the dashboard does not read it again by
     /// itself, so this is what a visit sees.
     const FRESH: Duration = Duration::from_secs(30 * 60);
 
-    /// How long past its `ttl` a call is still served while it is made again: how long a service that stopped
-    /// answering keeps showing its last answer.
-    const STALE: Duration = Duration::from_secs(15 * 60);
+    /// How long past its `ttl` a card is still served at once while it is read again: for ever, so that a card seen
+    /// once never waits for its service again until the server restarts, even while its service does not answer.
+    const STALE: Duration = Duration::MAX;
 
     /// What the declaration of a widget of `kind` says of its service.
     pub(crate) fn of(kind: &'a WidgetKind) -> Self {
@@ -337,8 +579,24 @@ impl<'a> Declared<'a> {
         }
     }
 
-    /// How long the calls it makes are kept: fresh for its `ttl`, else 30 minutes, then stale for 15 minutes.
-    pub(crate) fn policy(&self) -> Policy {
+    /// How long its card is kept: fresh for its `ttl`, else 30 minutes, then stale for ever. Not warm: nothing calls
+    /// its service while no page reads its card.
+    pub(crate) fn policy(&self) -> quoll_cache::Policy {
+        quoll_cache::Policy::fresh(self.ttl()).stale(Self::STALE)
+    }
+
+    /// How long the calls behind its card are kept: for its `ttl`, and not past it, so that a card reloaded once its
+    /// `ttl` passes calls its service again rather than take a call as old as itself. Two cards of one service share a
+    /// call made within it.
+    pub(crate) fn calls(&self) -> Policy {
+        Policy {
+            fresh: self.ttl(),
+            stale: Duration::ZERO,
+        }
+    }
+
+    /// Its `ttl`, else 30 minutes.
+    fn ttl(&self) -> Duration {
         let ttl = match self {
             Self::Github { ttl, .. } | Self::Finnhub { ttl, .. } => *ttl,
             Self::Nothing => None,
@@ -352,10 +610,7 @@ impl<'a> Declared<'a> {
             | Self::TcgCollector { at, .. } => at.options.ttl,
         };
 
-        Policy {
-            fresh: ttl.unwrap_or(Self::FRESH),
-            stale: Self::STALE,
-        }
+        ttl.unwrap_or(Self::FRESH)
     }
 }
 
@@ -650,15 +905,16 @@ impl fmt::Debug for Service {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use std::collections::HashSet;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
 
-    use hangar_core::{Config, DataDir, Runtime, Store};
+    use hangar_core::{Config, DataDir, Runtime, Store, WidgetKind};
+    use quoll_cache::{Cache, Policy};
     use tokio::sync::OnceCell;
 
-    use super::{Declared, FixedService, Locator, Origin, ServiceAt, ServiceKey};
+    use super::{Declared, FixedService, Locator, Origin, ServiceAt, ServiceKey, ServicesState};
 
     fn config(widgets: &str) -> Config {
         Config::parse(&format!("categories: []\nwidgets:\n{widgets}"))
@@ -666,26 +922,182 @@ mod tests {
     }
 
     #[test]
-    fn keeps_a_call_for_the_ttl_of_its_declaration_or_30_minutes_then_15_minutes_stale() {
+    fn keeps_a_card_for_the_ttl_of_its_declaration_or_30_minutes_then_stale_for_ever() {
         let config = config(
             "  - { type: miniflux-entries, column: 1, ttl: 5 }\n  - { type: github-releases, column: 1, \
              repositories: [a/b] }\n  - { type: stock-prices, column: 1, ttl: 600, tickers: [AAPL] }\n",
         );
-        let fresh: Vec<_> = config
+        let declared: Vec<_> = config
             .widgets
             .iter()
-            .map(|widget| Declared::of(&widget.kind).policy())
-            .map(|policy| (policy.fresh, policy.stale))
+            .map(|widget| Declared::of(&widget.kind))
             .collect();
-        let stale = Duration::from_secs(15 * 60);
+        let card = |secs| Policy::fresh(Duration::from_secs(secs)).stale(Duration::MAX);
+        let calls = |secs| (Duration::from_secs(secs), Duration::ZERO);
 
         assert_eq!(
-            fresh,
-            [
-                (Duration::from_secs(5), stale),
-                (Duration::from_secs(30 * 60), stale),
-                (Duration::from_secs(600), stale),
-            ]
+            declared.iter().map(Declared::policy).collect::<Vec<_>>(),
+            [card(5), card(30 * 60), card(600)]
+        );
+        assert_eq!(
+            declared
+                .iter()
+                .map(|found| (found.calls().fresh, found.calls().stale))
+                .collect::<Vec<_>>(),
+            [calls(5), calls(30 * 60), calls(600)],
+            "the calls behind a card are kept for its ttl alone"
+        );
+    }
+
+    /// A service that counts its loads, each giving its number, or failing while `fails` says.
+    #[derive(Debug, Default)]
+    struct Counted {
+        loads: AtomicUsize,
+        fails: AtomicBool,
+    }
+
+    impl Counted {
+        fn loads(&self) -> usize {
+            self.loads.load(Ordering::SeqCst)
+        }
+    }
+
+    /// Cards kept as the services' are, by the same builder, each loaded from `counted`.
+    fn cards(counted: &Arc<Counted>) -> Cache<usize, (WidgetKind, ())> {
+        ServicesState::cards(counted).build(|counted: Arc<Counted>, _| async move {
+            let load = counted.loads.fetch_add(1, Ordering::SeqCst) + 1;
+
+            if counted.fails.load(Ordering::SeqCst) {
+                return Err("the service is gone".to_owned());
+            }
+
+            Ok(load)
+        })
+    }
+
+    /// The widget `hangar.yml` declares as `widget`, the line of its `widgets:`.
+    fn kind(widget: &str) -> WidgetKind {
+        config(&format!("  - {widget}\n")).widgets[0].kind.clone()
+    }
+
+    /// A Miniflux card whose `ttl` is a minute.
+    fn minute() -> (WidgetKind, ()) {
+        (kind("{ type: miniflux-entries, column: 1, ttl: 60 }"), ())
+    }
+
+    async fn read(cards: &Cache<usize, (WidgetKind, ())>, card: &(WidgetKind, ())) -> usize {
+        cards.get(card.clone()).await.expect("a card")
+    }
+
+    /// Lets the loads that run in the background end, time paused.
+    async fn settle() {
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reads_a_card_once_within_its_ttl() {
+        let counted = Arc::new(Counted::default());
+        let cards = cards(&counted);
+
+        assert_eq!(read(&cards, &minute()).await, 1);
+        tokio::time::advance(Duration::from_secs(59)).await;
+        assert_eq!(read(&cards, &minute()).await, 1);
+        settle().await;
+        assert_eq!(counted.loads(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn serves_a_card_past_its_ttl_at_once_and_reloads_it_once_behind_its_reader() {
+        let counted = Arc::new(Counted::default());
+        let cards = cards(&counted);
+
+        read(&cards, &minute()).await;
+        tokio::time::advance(Duration::from_secs(61)).await;
+
+        assert_eq!(read(&cards, &minute()).await, 1, "the stale card, at once");
+        assert_eq!(read(&cards, &minute()).await, 1, "the reload runs");
+        settle().await;
+        assert_eq!(read(&cards, &minute()).await, 2, "the reloaded card");
+        assert_eq!(counted.loads(), 2, "one reload for both stale reads");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn serves_a_card_read_30_days_past_its_ttl_at_once() {
+        let counted = Arc::new(Counted::default());
+        let cards = cards(&counted);
+
+        read(&cards, &minute()).await;
+        tokio::time::advance(Duration::from_secs(30 * 24 * 60 * 60)).await;
+
+        assert_eq!(read(&cards, &minute()).await, 1);
+        settle().await;
+        assert_eq!(read(&cards, &minute()).await, 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_each_declaration_for_its_own_ttl() {
+        let counted = Arc::new(Counted::default());
+        let cards = cards(&counted);
+        let half_hour = (kind("{ type: miniflux-entries, column: 1 }"), ());
+
+        assert_eq!(read(&cards, &minute()).await, 1);
+        assert_eq!(read(&cards, &half_hour).await, 2);
+        tokio::time::advance(Duration::from_secs(61)).await;
+        read(&cards, &minute()).await;
+        read(&cards, &half_hour).await;
+        settle().await;
+
+        assert_eq!(
+            read(&cards, &minute()).await,
+            3,
+            "past its minute, reloaded"
+        );
+        assert_eq!(read(&cards, &half_hour).await, 2, "within its 30 minutes");
+        assert_eq!(counted.loads(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn loads_nothing_over_a_day_while_nobody_reads() {
+        let counted = Arc::new(Counted::default());
+        let cards = cards(&counted);
+
+        read(&cards, &minute()).await;
+
+        for _ in 0..24 * 60 {
+            tokio::time::advance(Duration::from_secs(60)).await;
+        }
+
+        settle().await;
+        assert_eq!(counted.loads(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_a_card_through_a_failed_reload_and_reloads_it_no_sooner_than_2_seconds_after() {
+        let counted = Arc::new(Counted::default());
+        let cards = cards(&counted);
+
+        read(&cards, &minute()).await;
+        counted.fails.store(true, Ordering::SeqCst);
+        tokio::time::advance(Duration::from_secs(61)).await;
+        read(&cards, &minute()).await;
+        settle().await;
+
+        assert_eq!(counted.loads(), 2, "the reload failed");
+        tokio::time::advance(Duration::from_millis(1_900)).await;
+        assert_eq!(read(&cards, &minute()).await, 1, "kept through the failure");
+        settle().await;
+        assert_eq!(counted.loads(), 2, "no reload within 2 s of the failure");
+
+        tokio::time::advance(Duration::from_millis(200)).await;
+        counted.fails.store(false, Ordering::SeqCst);
+        assert_eq!(read(&cards, &minute()).await, 1);
+        settle().await;
+        assert_eq!(
+            read(&cards, &minute()).await,
+            3,
+            "reloaded once the wait is over"
         );
     }
 
@@ -743,7 +1155,7 @@ mod tests {
     fn locator(origin: Origin) -> Locator {
         Locator {
             origin,
-            policy: Declared::Nothing.policy(),
+            policy: Declared::Nothing.calls(),
             declared: Arc::new(HashSet::new()),
             resolved: Arc::new(OnceCell::new()),
         }

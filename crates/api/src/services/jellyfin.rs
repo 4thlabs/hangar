@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::Limit;
 
 /// What a card reads of Jellyfin, in one call: each part asked is in the answer, the others are `null`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct JellyfinRead {
     /// What the server holds, in every library.

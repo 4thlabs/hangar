@@ -143,3 +143,49 @@ async fn reads_the_latest_release_of_each_repository_in_its_order_and_leaves_one
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn reads_a_card_once_within_its_ttl_and_calls_nothing_for_a_key_of_another_service() {
+    let calls = Calls::default();
+    let url = github(calls.clone()).await;
+    let fixture = Fixture::new(
+        "  - { type: github-releases, column: 3, repositories: [4thlabs/hangar] }\n  - { type: clock, column: 1 }\n",
+    );
+    let server = fixture
+        .serve_with(
+            &[("GITHUB_TOKEN", "github-token")],
+            |settings: &mut Settings| {
+                settings.github_api_url = url;
+            },
+        )
+        .await;
+    let placements = server.placements().await;
+    let (github, clock) = (&placements[0].key, &placements[1].key);
+
+    for _ in 0..2 {
+        let (status, _, _) = server
+            .get(&format!("/api/services/github/{github}?releases=true"))
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    assert_eq!(calls.get(), 1, "the second read is served the card kept");
+
+    for path in [
+        format!("/api/services/finnhub/{github}?quotes=true"),
+        format!("/api/services/github/{clock}?releases=true"),
+        "/api/services/github/github-releases-1?releases=true".to_owned(),
+    ] {
+        assert_eq!(
+            server.problem(&path).await,
+            (
+                StatusCode::NOT_FOUND,
+                Some("widgets.unknown_placement".to_owned())
+            ),
+            "{path}"
+        );
+    }
+
+    assert_eq!(calls.get(), 1, "a key of no GitHub widget calls nothing");
+}
