@@ -301,7 +301,8 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   page had to reconcile. Now one source per value: a page reads its route, which serves a cache the server keeps warm
   from its start (`Cached::keep_warm` in `crates/server/src/docker/cache.rs`, the Waku version's `keepWarm`: at each
   tick, a value that would go stale before the next is read again, so none gets older than its fresh; with a tick as
-  long as the fresh, as for the containers, that is a read at every tick, the cost of it). The page reads again every 10
+  long as the fresh, as for the containers, that is a read at every tick, the cost of it; since #276, quoll-cache's
+  `Policy::warm`, which reloads a value at 9/10 of its fresh after each load). The page reads again every 10
   seconds while the tab is visible, `dockerPollMs` as the `refetchInterval` of `dockerQueries`,
   `composeQueries.batches`, `clusterQueries.view` and an open stack's `clusterQueries.tasks`, a 404 too, so that an app
   installed from another tab shows. TanStack stops a poll while the tab is hidden, and starts its interval again as the

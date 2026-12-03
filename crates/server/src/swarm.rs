@@ -24,7 +24,7 @@ use regex::Regex;
 
 use crate::Settings;
 use crate::app_locks::AppLocks;
-use crate::docker::{DockerState, LoadError};
+use crate::docker::DockerState;
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
 use crate::store::CommandLog;
@@ -86,7 +86,7 @@ impl SwarmState {
             .swarm()
             .await
             .map_err(|error| Self::load_failed(&error))?;
-        let manageable = match &*view {
+        let manageable = match &view {
             hangar_core::SwarmView::Manager(_) => self.manageable().await?,
             hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => {
                 BTreeSet::new()
@@ -265,7 +265,7 @@ impl SwarmState {
     /// to leave Hangar: only a manager can remove a stack.
     pub(crate) async fn remove_on_uninstall(&self, app: &str) {
         let has_stack = match self.docker.swarm().await {
-            Ok(view) => match &*view {
+            Ok(view) => match &view {
                 hangar_core::SwarmView::Manager(cluster) => {
                     cluster.stacks.iter().any(|stack| stack.name == app)
                 }
@@ -276,7 +276,7 @@ impl SwarmState {
             Err(error) => {
                 tracing::warn!(
                     %app,
-                    error = %Failure::chain(&*error),
+                    error = %Failure::chain(&error),
                     "could not tell whether an app uninstalled has a stack: any is left to remove by hand"
                 );
 
@@ -419,12 +419,10 @@ impl SwarmState {
     }
 
     /// The answer of a read of the swarm from the cache that failed.
-    fn load_failed(error: &LoadError) -> Error {
-        match error {
-            LoadError::Swarm(error) => Self::refused(error, &Secrets::default()),
-            LoadError::Docker(_) | LoadError::Panicked { .. } => {
-                Failure::logged(ErrorCode::DockerUnavailable, error)
-            }
+    fn load_failed(error: &quoll_cache::Error) -> Error {
+        match error.downcast_ref::<SwarmError>() {
+            Some(error) => Self::refused(error, &Secrets::default()),
+            None => Failure::logged(ErrorCode::DockerUnavailable, error),
         }
     }
 
