@@ -123,13 +123,9 @@ impl ServicesServer for App {
         widget: String,
         read: TcgCollectorRead,
     ) -> Result<Response<TcgCollectorData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::TcgCollector { .. });
-        let card = services
-            .card(&widget, is, &services.tcg_collector, read)
-            .await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.tcg_collector.get(&widget, read).await?,
+        ))
     }
 
     async fn image(&self, _: &SignedIn, widget: String, id: String) -> Result<Response<Bytes>> {

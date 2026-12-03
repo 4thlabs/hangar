@@ -9,15 +9,16 @@ use hangar_core::FollowedCard;
 use quoll::Bytes;
 use serde::Deserialize;
 
+use super::card::Card as CardOf;
 use super::error::{Found, LoadError};
-use super::{Image, Locator, Service};
+use super::{Declared, Image, Service};
 
 quoll::api! {
     /// The API of tcg-collector's web server, under `/api`. It takes no key.
     #[server(none)]
-    api TcgCollectorApi = "/api";
+    pub(super) api TcgCollectorApi = "/api";
 
-    group Catalog {
+    pub(super) group Catalog {
         GET "/card?game={game}&product={product}" => card(game: u32, product: u32) -> Listing;
         GET "/daily?game={game}&product={product}&days={days}" => daily(game: u32, product: u32, days: u16) -> Daily;
         GET "/image?game={game}&product={product}&size={size}" => image(game: u32, product: u32, size: &str) -> Bytes;
@@ -26,7 +27,7 @@ quoll::api! {
 
 /// The catalog's entry of a product: `null` for one it does not know.
 #[derive(Debug, Deserialize)]
-struct Listing {
+pub(super) struct Listing {
     card: Option<Card>,
 }
 
@@ -42,7 +43,7 @@ struct Card {
 }
 
 #[derive(Debug, Deserialize)]
-struct Daily {
+pub(super) struct Daily {
     days: Vec<Day>,
 }
 
@@ -79,20 +80,38 @@ fn parse_image_id(id: &str) -> Option<(u32, u32)> {
 /// tcg-collector, as the widgets read it.
 pub(super) struct TcgCollector;
 
-impl TcgCollector {
-    /// The parts `read` asks of the tcg-collector `locator` finds, for `cards`, their prices over `days`, read in one
-    /// load from one client. A call that fails fails the card.
-    pub(super) async fn read(
-        locator: &Locator,
-        days: u16,
-        cards: &[FollowedCard],
+impl CardOf for TcgCollector {
+    type Read = TcgCollectorRead;
+    type Data = TcgCollectorData;
+    type Client = TcgCollectorApiClient;
+    /// How many days the price curves cover, and the cards followed.
+    type Options<'a> = (u16, &'a [FollowedCard]);
+
+    const NAME: &'static str = "tcg-collector";
+
+    fn options<'a>(found: Declared<'a>) -> Option<(u16, &'a [FollowedCard])> {
+        match found {
+            Declared::TcgCollector { days, cards, .. } => Some((days, cards)),
+            _ => None,
+        }
+    }
+
+    /// The client of the tcg-collector of `service`, which takes no key.
+    fn client(service: &Service) -> Result<TcgCollectorApiClient, LoadError> {
+        service.keyless_client::<TcgCollectorApi>("tcg-collector")
+    }
+
+    /// The parts `read` asks of tcg-collector, for `cards`, their prices over `days`, read with one client. A call
+    /// that fails fails the card.
+    async fn load<'a>(
+        client: &TcgCollectorApiClient,
+        (days, cards): Self::Options<'a>,
         read: TcgCollectorRead,
     ) -> Result<TcgCollectorData, LoadError> {
         let TcgCollectorRead {
             cards: listed,
             prices,
         } = read;
-        let client = &Self::client(&locator.service().await?)?;
         let (listed, prices) = tokio::join!(
             OptionFuture::from(listed.then(|| Self::cards(client, cards))),
             OptionFuture::from(prices.then(|| Self::prices(client, days, cards))),
@@ -103,7 +122,9 @@ impl TcgCollector {
             prices: prices.transpose()?,
         })
     }
+}
 
+impl TcgCollector {
     /// The image of the card `id` names, `None` for an id the widget never gives or a card with no image, which is
     /// common, and no failure; from a client built for it: an image is not kept, the browser keeps it a day.
     pub(super) async fn image(service: &Service, id: &str) -> Result<Option<Bytes>, LoadError> {
@@ -117,11 +138,6 @@ impl TcgCollector {
             .await
             .found()
             .map_err(LoadError::call("fetch an image of tcg-collector's"))
-    }
-
-    /// The client of the tcg-collector of `service`, which takes no key.
-    fn client(service: &Service) -> Result<TcgCollectorApiClient, LoadError> {
-        service.keyless_client::<TcgCollectorApi>("tcg-collector")
     }
 
     /// The catalog's entry of each of `cards`, in their order, all asked at once.

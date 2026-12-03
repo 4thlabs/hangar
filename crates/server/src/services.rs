@@ -29,9 +29,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hangar_api::{
-    ErrorCode, ForgejoData, ForgejoRead, GithubData, GithubRead, TcgCollectorData, TcgCollectorRead,
-};
+use hangar_api::{ErrorCode, ForgejoData, ForgejoRead, GithubData, GithubRead};
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
 use quoll::Route;
@@ -73,7 +71,7 @@ pub(crate) struct ServicesState {
     gluetun: Cards<Gluetun>,
     jellyfin: Cards<Jellyfin>,
     miniflux: Cards<Miniflux>,
-    tcg_collector: Cache<TcgCollectorData, (WidgetKind, TcgCollectorRead)>,
+    tcg_collector: Cards<TcgCollector>,
 }
 
 /// What a card's load reads: the store, whose `hangar.yml` places the widgets and whose `.env.global` holds the
@@ -156,11 +154,7 @@ impl ServicesState {
             gluetun: Cards::new(&reads),
             jellyfin: Cards::new(&reads),
             miniflux: Cards::new(&reads),
-            tcg_collector: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.tcg_collector(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            tcg_collector: Cards::new(&reads),
             reads,
         })
     }
@@ -364,20 +358,6 @@ impl Reads {
         let locator = self.card_locator(&found)?;
 
         self.github.read(&locator, repositories, read).await
-    }
-
-    async fn tcg_collector(
-        &self,
-        kind: &WidgetKind,
-        read: TcgCollectorRead,
-    ) -> Result<TcgCollectorData, Arc<LoadError>> {
-        let found = Declared::of(kind);
-        let Declared::TcgCollector { days, cards, .. } = found else {
-            return Err(Arc::new(LoadError::refused("not a tcg-collector widget")));
-        };
-        let locator = self.card_locator(&found)?;
-
-        Ok(TcgCollector::read(&locator, days, cards, read).await?)
     }
 }
 
