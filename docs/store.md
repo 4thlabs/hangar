@@ -336,9 +336,10 @@ provider where anyone can claim an email cannot sign in as them.
 The users are checked at each request, against the file as it is: a user added in **Settings →
 Configuration** can sign in at once, and one removed, or whose password's hash or `oidcSubject` changed, is
 signed out at their next request, wherever the hash comes from. Hangar watches the file, so an edit by hand on the
-disk, or a store installed with the CLI, is seen within moments too. The
-users are read apart from the rest of the file: a mistake among them never stops the CLI, compose or the editor,
-but while it is there the server signs nobody in, and its log says which field is at fault.
+disk, or a store installed with the CLI, is seen within moments too. On a data directory whose file system sends no
+inotify events, as some network mounts, such a change is seen within 10 minutes. The users are read apart from the
+rest of the file: a mistake among them never stops the CLI, compose or the editor, but while it is there the server
+signs nobody in, and its log says which field is at fault.
 **Settings → Configuration** checks them too, and refuses to save a file with a user
 wrong, naming the field: saved from the page, the file would sign out everyone, the one who would
 fix it included.

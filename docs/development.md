@@ -430,7 +430,10 @@ install`, git, an editor over SSH: one `notify` `RecommendedWatcher`, owned by a
 directory and `app-installed/`, not recursive, and `app-store/` recursive, never `app-data/` nor `app-backups/`. It
 takes the core kinds of events alone, `EventKindMask::CORE`: notify's default counts each read as an event. Any
 event, an error or a rescan drops the values, with no debounce, as a load that runs at a drop keeps nothing; a
-`Create` of `app-store/` or `app-installed/` watches it again, as after a `rm -rf` and a new clone. The thread stops
+folder of the store that appears, `app-store/` or `app-installed/`, created, as by a new clone after a `rm -rf`, or
+renamed into place, as by `mv app-store.bak app-store`, is watched, then the values dropped again, so that what was
+written in it before its watch is read. A folder not there is watched once it appears; a watch that fails otherwise,
+as past inotify's `max_user_watches`, logs a `WARN`. A data directory not there at the start is made. The thread stops
 once the last `StoreFiles` is dropped. As a net for an event lost or a watcher that does not start, which logs one
 `WARN`, each value is fresh for 10 minutes, then loaded again at its next read. A read that fails is not kept, nor a
 `.env.global` not there yet: the next one reads the file again. Two readers stay on the
