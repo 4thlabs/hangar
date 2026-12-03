@@ -9,7 +9,7 @@ use hangar_api::{
 use http::header::CACHE_CONTROL;
 use quoll::{Bytes, Response, Result};
 
-use super::{Declared, Image};
+use super::Image;
 use crate::App;
 use crate::auth::SignedIn;
 
@@ -53,11 +53,9 @@ impl ServicesServer for App {
         widget: String,
         read: ForgejoRead,
     ) -> Result<Response<ForgejoData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::Forgejo { .. });
-        let card = services.card(&widget, is, &services.forgejo, read).await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.forgejo.get(&widget, read).await?,
+        ))
     }
 
     async fn frigate(

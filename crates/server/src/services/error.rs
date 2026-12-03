@@ -27,12 +27,6 @@ pub(crate) enum LoadError {
         #[source]
         source: hangar_core::StoreError,
     },
-    /// The load panicked: a bug, which the next load may not meet.
-    #[error("the load of a {name} panicked")]
-    Panicked {
-        /// What was loaded, as the cache names it.
-        name: &'static str,
-    },
 }
 
 impl LoadError {
