@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use super::{Down, Fixture, advance, keeps_through_a_failed_reload};
 
-/// The repositories the fake was asked the runs of, in no order.
+/// The repositories the fake was asked the runs of, and the pages of `mo` and `pat` it was asked, in no order.
 #[derive(Debug, Clone, Default)]
 struct Asked(Arc<Mutex<Vec<String>>>);
 
@@ -55,7 +55,8 @@ fn repository(
 /// fail, a 500; `eve`'s repositories fail, a 500; `fay` owns one that runs nothing now; `gil` is withheld from the key,
 /// a 403, and `hal`, a 451; `ivy` owns two whose runs are withheld, a 403 and a 451; `jo` and `kim` own a full first
 /// page, whose second answers 404 and 403; `lu` owns 45, which a Forgejo capped at 30 a page gives in two pages; `mo`
-/// owns one, its first page answered for every page asked, as by a proxy that drops `page`; `ned` owns one Forgejo
+/// owns one, its first page answered for every page asked, as by a proxy that drops `page`; `pat` owns one more on
+/// each page, a list that never ends; `ned` owns one Forgejo
 /// names with no owner, `solo`. A page past the last is empty. The search finds a fifth, of `cleo`, whose runs
 /// Forgejo does not have, a 404. Its URL.
 async fn forgejo(asked: Asked) -> String {
@@ -126,7 +127,7 @@ async fn search(headers: HeaderMap, Query(query): Query<HashMap<String, String>>
 }
 
 async fn owned(
-    State((_, down, withheld)): State<(Asked, Down, Down)>,
+    State((asked, down, withheld)): State<(Asked, Down, Down)>,
     Path(owner): Path<String>,
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
@@ -155,6 +156,25 @@ async fn owned(
             .collect();
 
         return Json(found).into_response();
+    }
+
+    if matches!(owner.as_str(), "mo" | "pat") {
+        asked
+            .0
+            .lock()
+            .expect("no test panics with the lock")
+            .push(format!("{owner} page {}", query["page"]));
+    }
+
+    if owner == "pat" {
+        return Json(vec![repository(
+            &format!("pat/r{}", query["page"]),
+            "2026-10-01T10:00:00Z",
+            false,
+            false,
+            false,
+        )])
+        .into_response();
     }
 
     if owner == "mo" {
@@ -491,17 +511,35 @@ async fn reads_every_page_of_an_owner_from_a_forgejo_that_caps_its_pages() -> qu
 
 #[tokio::test]
 async fn fails_a_card_whose_list_of_repositories_never_ends_rather_than_read_on() {
-    let url = forgejo(Asked::default()).await;
+    let asked = Asked::default();
+    let url = forgejo(asked.clone()).await;
     let read = ForgejoRead {
         repositories: true,
         runs: false,
     };
-    let error = tokio::time::timeout(Duration::from_secs(10), ci(&url, Some("[mo]"), read))
+    let error = tokio::time::timeout(Duration::from_secs(30), ci(&url, Some("[pat]"), read))
         .await
         .expect("the load ends")
         .expect_err("past its pages, the list is cut");
 
     assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY));
+    assert_eq!(asked.sorted().len(), 1000, "a page more is asked of none");
+}
+
+#[tokio::test]
+async fn fails_a_card_whose_forgejo_answers_the_same_page_again_at_its_second_page() {
+    let asked = Asked::default();
+    let url = forgejo(asked.clone()).await;
+    let read = ForgejoRead {
+        repositories: true,
+        runs: false,
+    };
+    let error = ci(&url, Some("[mo]"), read)
+        .await
+        .expect_err("the list cannot be read whole");
+
+    assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY));
+    assert_eq!(asked.sorted(), ["mo page 1", "mo page 2"]);
 }
 
 #[tokio::test]

@@ -873,6 +873,39 @@ async fn streams_the_usage_of_an_app_installed_while_it_is_followed() -> quoll::
 }
 
 #[tokio::test]
+async fn streams_the_usage_of_an_app_linked_by_hand_while_it_is_followed() -> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (_, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, _) = fixture.serve(docker(&docker_host)).await;
+    let mut frames = server.api().docker().stats().await?;
+
+    assert!(
+        !next("a frame", &mut frames)
+            .await?
+            .containers
+            .contains_key(&beta_id())
+    );
+
+    // As the CLI or an operator over SSH links it: the watcher sees it, and no route of the server tells.
+    std::os::unix::fs::symlink(
+        fixture.data.join("app-store/store/beta"),
+        fixture.data.join("app-installed/beta"),
+    )
+    .expect("linked");
+
+    within("beta's usage", async {
+        while !next("a frame", &mut frames)
+            .await
+            .expect("a frame")
+            .containers
+            .contains_key(&beta_id())
+        {}
+    })
+    .await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn gives_the_usage_of_the_whole_host() -> quoll::Result<()> {
     let fixture = Fixture::new();
     let (_, docker_host, _events) = FakeDaemon::serve().await;

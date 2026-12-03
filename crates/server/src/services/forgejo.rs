@@ -89,8 +89,8 @@ struct Run {
 const PAGE_SIZE: u32 = 50;
 
 /// The most pages a list of repositories is read in: no bound of the card's, 50,000 repositories at Forgejo's default
-/// limit, but one against a Forgejo or a proxy that ignores `page` and answers the same page for ever, which fails the
-/// card rather than read on.
+/// limit, but one against a list that never ends, which fails the card rather than read on. A Forgejo or a proxy that
+/// ignores `page` and answers the same page for ever fails it sooner, at its second page.
 const MAX_PAGES: u32 = 1000;
 
 /// The statuses of a run that has not finished: running, or waiting for a runner or an approval.
@@ -217,7 +217,9 @@ impl Calls<'_> {
 
     /// Every repository the key sees, other people's public ones too.
     async fn every_repository(&self) -> Result<Vec<Repository>, LoadError> {
+        let what = "the repositories Forgejo's search finds";
         let mut repositories = Vec::new();
+        let mut first = None;
 
         for page in 1..=MAX_PAGES {
             let found = self
@@ -234,10 +236,33 @@ impl Calls<'_> {
                 return Ok(repositories);
             }
 
+            Self::is_new_page(&mut first, &found, what)?;
             repositories.extend(found);
         }
 
-        Err(Self::cut("the repositories Forgejo's search finds"))
+        Err(Self::cut(what))
+    }
+
+    /// Fails when `found` starts with `first`, the repository the page before it started with: a Forgejo or a proxy
+    /// that ignores `page` answers the same page again, and would for each of [`MAX_PAGES`]. Then keeps the first of
+    /// `found` for the next page.
+    fn is_new_page(
+        first: &mut Option<String>,
+        found: &[Repository],
+        what: &str,
+    ) -> Result<(), LoadError> {
+        let starts = found.first().map(|repository| &repository.full_name);
+
+        if starts.is_some() && starts == first.as_ref() {
+            return Err(LoadError::refused(format!(
+                "Forgejo gave the same page of {what} twice, as when it ignores the page asked: the list cannot be \
+                 read whole, so the card shows none of it"
+            )));
+        }
+
+        *first = starts.cloned();
+
+        Ok(())
     }
 
     /// The error of a list of `what` still going past [`MAX_PAGES`]: the card fails rather than show it cut.
@@ -251,7 +276,9 @@ impl Calls<'_> {
     /// logged: one Forgejo does not have, or does not show the key. Only the first page says so: a page past it that
     /// Forgejo refuses fails the card, rather than cut the owner's list.
     async fn owned(&self, owner: &str) -> Result<Result<Vec<Repository>, Missing>, LoadError> {
+        let what = format!("the repositories of {owner}");
         let mut repositories = Vec::new();
+        let mut first = None;
 
         for page in 1..=MAX_PAGES {
             let answer = self.client.repos().owned(owner, PAGE_SIZE, page).await;
@@ -282,10 +309,11 @@ impl Calls<'_> {
                 return Ok(Ok(repositories));
             }
 
+            Self::is_new_page(&mut first, &found, &what)?;
             repositories.extend(found);
         }
 
-        Err(Self::cut(&format!("the repositories of {owner}")))
+        Err(Self::cut(&what))
     }
 
     /// The runs of `repository` that have not finished, or why they are missing, which is logged: Forgejo has none of

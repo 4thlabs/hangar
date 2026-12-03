@@ -227,6 +227,16 @@ impl StoreFiles {
         self.store.config().await
     }
 
+    /// `hangar.yml` as it is on the disk now, `None` while there is none, which is not a file that declares nothing: in
+    /// the middle of a pull, which removes it before it writes it back, what acts on it does nothing.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read, or does not parse.
+    pub(crate) async fn written_config(&self) -> Result<Option<Config>, StoreError> {
+        self.store.written_config().await
+    }
+
     /// Whether the store's repository has been cloned: before, there is no `hangar.yml` to read.
     pub(crate) async fn is_installed(&self) -> bool {
         self.store.is_installed().await
@@ -513,11 +523,8 @@ impl Watch {
             Err(error) => return Self::not_watched(&error),
         };
 
-        // A data directory not there yet is made, so that what appears in it is seen from the start.
-        if let Err(error) = std::fs::create_dir_all(&folders.root) {
-            return Self::not_watched(&error);
-        }
-
+        // A data directory not there is not made, which is the operator's to mount: the watcher gives up, logged once,
+        // and each value is read again once it is no longer fresh.
         if let Err(error) = watcher.watch(&folders.root, RecursiveMode::NonRecursive) {
             return Self::not_watched(&error);
         }
@@ -618,7 +625,7 @@ pub(crate) mod tests {
 
     use hangar_core::{DataDir, Runtime, Store};
 
-    use super::StoreFiles;
+    use super::{FRESH_FOR, StoreFiles};
 
     /// How long a change written outside the server takes to be seen, at most.
     const SEEN_WITHIN: Duration = Duration::from_secs(5);
@@ -759,8 +766,9 @@ pub(crate) mod tests {
         .await;
     }
 
-    #[tokio::test]
-    async fn watches_a_data_directory_not_there_at_the_start() {
+    #[tokio::test(start_paused = true)]
+    async fn makes_no_data_directory_and_reads_one_made_after_the_start_once_its_values_are_not_fresh()
+     {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let root = dir.path().join("data");
         let files = StoreFiles::new(Store::new(
@@ -772,14 +780,25 @@ pub(crate) mod tests {
         // Kept: no `hangar.yml` places no category.
         assert!(categories(&files).await.is_empty());
 
+        // The watcher gave up on it, and made none: it is the operator's to mount.
         files.watching().await;
+
+        assert!(!root.exists(), "no data directory made");
+
         write_config(&root.join("app-store"), "Late");
 
-        seen(
-            "a hangar.yml of a data directory made after the start",
-            || async { categories(&files).await == ["Late"] },
-        )
-        .await;
+        assert!(
+            categories(&files).await.is_empty(),
+            "still fresh, the value is kept"
+        );
+
+        tokio::time::advance(FRESH_FOR + Duration::from_secs(1)).await;
+
+        assert_eq!(
+            categories(&files).await,
+            ["Late"],
+            "read again once no longer fresh"
+        );
     }
 
     #[tokio::test]

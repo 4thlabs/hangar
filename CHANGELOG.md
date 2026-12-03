@@ -86,7 +86,9 @@ All notable changes to Hangar are written in this file. The format follows
   each time: sign-in and the sessions, so that a user removed by hand is refused at their next request; the masking of
   compose's and a deploy's output, so that a value written in `.env.global` by hand is masked; a backup, the crons of
   the backups, at the latest every 10 minutes, a compose batch, the update of the apps, an install and an
-  uninstall. A key saved in **Settings → Environment** is used
+  uninstall. While a pull rewrites `hangar.yml`, the crons of the backups are kept, and a backup due then fails as
+  unreadable rather than undeclared. Docker's stats follow an app linked or unlinked by hand. A key saved in
+  **Settings → Environment** is used
   from the card's next load, as a kept card is served for its `ttl`, and a user removed in **Settings →
   Configuration** is signed out at their next request; the Configuration tab still shows the file as it is written
   (#277).
@@ -112,7 +114,8 @@ All notable changes to Hangar are written in this file. The format follows
   (#271).
 - The Forgejo card lists every repository of a Forgejo that caps its pages below 50, with `MAX_RESPONSE_ITEMS`: it
   read a short page as the last, and left out the rest. A listing now ends on an empty page, and fails the card past
-  1,000 pages rather than read on for ever, as on a proxy that ignores the page asked (#277).
+  1,000 pages rather than read on for ever, or at once on a page that starts as the one before it, as from a proxy
+  that ignores the page asked (#277).
 
 ## [2.1.0] - 2026-11-29
 
