@@ -116,11 +116,9 @@ impl ServicesServer for App {
         widget: String,
         read: MinifluxRead,
     ) -> Result<Response<MinifluxData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::Miniflux(_));
-        let card = services.card(&widget, is, &services.miniflux, read).await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.miniflux.get(&widget, read).await?,
+        ))
     }
 
     async fn tcg_collector(

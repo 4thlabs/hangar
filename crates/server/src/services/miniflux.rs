@@ -5,19 +5,20 @@ use hangar_api::{Limit, MinifluxData, MinifluxEntry, MinifluxRead};
 use quoll::client;
 use serde::Deserialize;
 
+use super::card::Card;
 use super::error::LoadError;
-use super::{Locator, Service};
+use super::{Declared, Service};
 
 quoll::api! {
     /// Miniflux's API, under `/v1`.
     #[server(none)]
-    api MinifluxApi = "/v1";
+    pub(super) api MinifluxApi = "/v1";
 
     /// A Miniflux API token.
-    scheme Token = header "X-Auth-Token";
+    pub(super) scheme Token = header "X-Auth-Token";
 
     #[auth(Token)]
-    group Reader {
+    pub(super) group Reader {
         GET "/entries?status={status}&order={order}&direction={direction}&limit={limit}"
             => entries(
                 status: Option<&str>,
@@ -30,7 +31,7 @@ quoll::api! {
 
 /// A page of entries, and how many the filter matches whatever the limit.
 #[derive(Debug, Deserialize)]
-struct Entries {
+pub(super) struct Entries {
     total: u64,
     entries: Vec<Entry>,
 }
@@ -58,14 +59,33 @@ const UNREAD: &str = "unread";
 /// Miniflux, as the widgets read it.
 pub(super) struct Miniflux;
 
-impl Miniflux {
-    /// The parts `read` asks of the Miniflux `locator` finds.
-    pub(super) async fn read(
-        locator: &Locator,
+impl Card for Miniflux {
+    type Read = MinifluxRead;
+    type Data = MinifluxData;
+    type Client = MinifluxApiClient;
+    type Options<'a> = ();
+
+    const NAME: &'static str = "Miniflux";
+
+    fn options<'a>(found: Declared<'a>) -> Option<()> {
+        match found {
+            Declared::Miniflux(_) => Some(()),
+            _ => None,
+        }
+    }
+
+    /// The client of the Miniflux of `service`, with its token.
+    fn client(service: &Service) -> Result<MinifluxApiClient, LoadError> {
+        service.client::<MinifluxApi>("Miniflux", service.key().map(client::key::<Token>))
+    }
+
+    /// The parts `read` asks of the Miniflux.
+    async fn load<'a>(
+        client: &MinifluxApiClient,
+        (): Self::Options<'a>,
         read: MinifluxRead,
     ) -> Result<MinifluxData, LoadError> {
         let MinifluxRead { unread, entries } = read;
-        let client = &Self::client(&locator.service().await?)?;
         let (unread, entries) = tokio::join!(
             OptionFuture::from(unread.then(|| Self::unread(client))),
             OptionFuture::from(entries.map(|limit| Self::entries(client, limit))),
@@ -76,12 +96,9 @@ impl Miniflux {
             entries: entries.transpose()?,
         })
     }
+}
 
-    /// The client of the Miniflux of `service`, with its token.
-    fn client(service: &Service) -> Result<MinifluxApiClient, LoadError> {
-        service.client::<MinifluxApi>("Miniflux", service.key().map(client::key::<Token>))
-    }
-
+impl Miniflux {
     /// How many entries are unread: Miniflux gives the count of a filter whatever its limit, so one unread entry is
     /// enough to count them.
     async fn unread(client: &MinifluxApiClient) -> Result<u64, LoadError> {
