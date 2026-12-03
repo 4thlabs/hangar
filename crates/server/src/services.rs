@@ -30,8 +30,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hangar_api::{
-    ErrorCode, ForgejoData, ForgejoRead, FrigateData, FrigateRead, GithubData, GithubRead,
-    JellyfinData, JellyfinRead, TcgCollectorData, TcgCollectorRead,
+    ErrorCode, ForgejoData, ForgejoRead, GithubData, GithubRead, JellyfinData, JellyfinRead,
+    TcgCollectorData, TcgCollectorRead,
 };
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
@@ -69,7 +69,7 @@ pub(crate) struct ServicesState {
     beszel: Cards<Beszel>,
     finnhub: Cards<Finnhub>,
     forgejo: Cache<ForgejoData, (WidgetKind, ForgejoRead)>,
-    frigate: Cache<FrigateData, (WidgetKind, FrigateRead)>,
+    frigate: Cards<Frigate>,
     github: Cache<GithubData, (WidgetKind, GithubRead)>,
     gluetun: Cards<Gluetun>,
     jellyfin: Cache<JellyfinData, (WidgetKind, JellyfinRead)>,
@@ -148,11 +148,7 @@ impl ServicesState {
 
                 Reads::logged(&kind, &read, loaded)
             }),
-            frigate: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.frigate(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            frigate: Cards::new(&reads),
             github: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
                 let loaded = reads.github(&kind, read).await;
 
@@ -248,18 +244,6 @@ impl Reads {
         Self::placed(self.config().await?, key)
     }
 
-    /// The widget placed as `key`, as `hangar.yml` places it now, and where every declaration of it says its service
-    /// is.
-    async fn placement_and_declared(
-        &self,
-        key: &str,
-    ) -> quoll::Result<(Placement, Arc<HashSet<ServiceKey>>)> {
-        let config = self.config().await?;
-        let declared = self.declared(&config);
-
-        Ok((Self::placed(config, key)?, declared))
-    }
-
     /// `hangar.yml`, as the store has it now.
     async fn config(&self) -> quoll::Result<Config> {
         self.store
@@ -274,18 +258,6 @@ impl Reads {
             .into_iter()
             .find(|placement| placement.key == key)
             .ok_or_else(|| ServicesState::unknown(key))
-    }
-
-    /// Where every declaration of `config` says its service is.
-    fn declared(&self, config: &Config) -> Arc<HashSet<ServiceKey>> {
-        let declared = config
-            .widgets
-            .iter()
-            .filter_map(|widget| self.origin(&Declared::of(&widget.kind)))
-            .map(|origin| origin.key())
-            .collect();
-
-        Arc::new(declared)
     }
 
     /// Where the service `found` reads is: a store app, or one of the server's settings; `None` for a widget that
@@ -383,16 +355,6 @@ impl Reads {
         let locator = self.card_locator(&found)?;
 
         self.forgejo.read(&locator, owners, read).await
-    }
-
-    async fn frigate(
-        &self,
-        kind: &WidgetKind,
-        read: FrigateRead,
-    ) -> Result<FrigateData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind))?;
-
-        Ok(Frigate::read(&locator, read).await?)
     }
 
     async fn github(

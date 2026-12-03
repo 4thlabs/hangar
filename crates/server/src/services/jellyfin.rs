@@ -112,8 +112,8 @@ impl Jellyfin {
 
     /// The poster of the item `id`, `None` when Jellyfin has none, from a client built for it: an image is not kept,
     /// the browser keeps it a day.
-    pub(super) async fn poster(locator: &Locator, id: &str) -> Result<Option<Bytes>, LoadError> {
-        Self::client(&locator.service().await?)?
+    pub(super) async fn poster(service: &Service, id: &str) -> Result<Option<Bytes>, LoadError> {
+        Self::client(service)?
             .items()
             .poster(id)
             .await

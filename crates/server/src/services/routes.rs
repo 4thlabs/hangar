@@ -66,11 +66,9 @@ impl ServicesServer for App {
         widget: String,
         read: FrigateRead,
     ) -> Result<Response<FrigateData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::Frigate(_));
-        let card = services.card(&widget, is, &services.frigate, read).await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.frigate.get(&widget, read).await?,
+        ))
     }
 
     async fn github(
