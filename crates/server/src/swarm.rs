@@ -86,7 +86,7 @@ impl SwarmState {
             .swarm()
             .await
             .map_err(|error| Self::load_failed(&error))?;
-        let manageable = match &view {
+        let manageable = match &*view {
             hangar_core::SwarmView::Manager(_) => self.manageable().await?,
             hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => {
                 BTreeSet::new()
@@ -265,7 +265,7 @@ impl SwarmState {
     /// to leave Hangar: only a manager can remove a stack.
     pub(crate) async fn remove_on_uninstall(&self, app: &str) {
         let has_stack = match self.docker.swarm().await {
-            Ok(view) => match &view {
+            Ok(view) => match &*view {
                 hangar_core::SwarmView::Manager(cluster) => {
                     cluster.stacks.iter().any(|stack| stack.name == app)
                 }
@@ -276,6 +276,7 @@ impl SwarmState {
             Err(error) => {
                 tracing::warn!(
                     %app,
+                    value = "swarm",
                     error = %Failure::chain(&error),
                     "could not tell whether an app uninstalled has a stack: any is left to remove by hand"
                 );
@@ -422,7 +423,7 @@ impl SwarmState {
     fn load_failed(error: &quoll_cache::Error) -> Error {
         match error.downcast_ref::<SwarmError>() {
             Some(error) => Self::refused(error, &Secrets::default()),
-            None => Failure::logged(ErrorCode::DockerUnavailable, error),
+            None => DockerState::unavailable("swarm", error),
         }
     }
 

@@ -67,7 +67,7 @@ impl InstalledStats {
 
                 Views::frame(frame)
             })
-            .map_err(|error| DockerState::unavailable(&error));
+            .map_err(|error| DockerState::unavailable("stats", &error));
 
         Some((frame, self))
     }

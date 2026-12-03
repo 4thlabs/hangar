@@ -36,9 +36,11 @@ All notable changes to Hangar are written in this file. The format follows
   `Bearer` token: they write through quoll's `Scrubbed`. A panic is written to the logs too, rather than to stderr as it
   is. Hangar is built on quoll v0.13.0, and `cargo quoll` is installed at that tag (#275).
 - The server keeps what it reads of Docker in quoll-cache rather than in a cache of its own. The swarm is no longer
-  read every minute with no page: only by the reads of `/cluster` and on the daemon's events. A daemon that fails is
-  asked again after 2 seconds, doubled up to a minute for the apps and up to five for the overview, rather than one,
-  and each failure is logged at warn with `retry_in`, the time until it is asked again (#276).
+  read every minute with no page: only by the reads of `/cluster` and on the daemon's events, and `/cluster` shows its
+  last view at once after a quiet spell, read again behind it. A daemon that hangs holds a compose batch or an update
+  5 seconds per app at most before it goes on. A daemon that fails is asked again after 2 seconds, doubled up to a
+  minute for the apps and up to five for the overview, rather than one, and each failure is logged at warn with
+  `retry_in`, the time until it is asked again (#276).
 
 ### Removed
 

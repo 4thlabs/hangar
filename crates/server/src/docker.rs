@@ -17,7 +17,7 @@ use hangar_core::{
     ComposeContainers, Docker, DockerOverview, ImageDigests, RegistryDigests, RunningImage,
     Runtime, Store, StoreApp, SwarmView,
 };
-use quoll_cache::{Cache, Changes, Error, Policy};
+use quoll_cache::{Cache, Changes, Error, Policy, Refresh};
 use tokio::sync::broadcast;
 
 use crate::Settings;
@@ -25,19 +25,20 @@ use crate::failure::Failure;
 
 /// What the Docker routes run on: the client of the daemon, the store, which says what is installed, what is kept of
 /// the daemon, and what the registries served at the last image check. Shared: `App` holds it in an `Arc`. The caches
-/// stay private: the routes read them and settle them, and nothing else may invalidate or reload them.
+/// stay private: the routes read them and settle them, and nothing else may invalidate or reload them. Each keeps its
+/// value in an `Arc`, which a read clones.
 #[derive(Debug)]
 pub(crate) struct DockerState {
     docker: Docker,
     store: Store<Runtime>,
-    containers: Cache<ComposeContainers>,
+    containers: Cache<Arc<ComposeContainers>>,
     /// The registry digests of the images on the host, which the containers' are read in.
-    images: Cache<ImageDigests>,
+    images: Cache<Arc<ImageDigests>>,
     /// What the registries served at the last image check; none before the first.
     registry: Mutex<Arc<RegistryDigests>>,
-    overview: Cache<DockerOverview>,
+    overview: Cache<Arc<DockerOverview>>,
     /// The swarm as this node sees it.
-    swarm: Cache<SwarmView>,
+    swarm: Cache<Arc<SwarmView>>,
     changes: DockerChanges,
 }
 
@@ -54,10 +55,15 @@ impl DockerState {
         .stale(Duration::from_secs(3600))
         .warm();
 
-    /// How long the swarm is kept: shortly, as the daemon sends no event for a task, and only time moves their counts.
+    /// How long the swarm is kept: fresh shortly, as the daemon sends no event for a task, and only time moves their
+    /// counts, then stale for ever, so that a page that comes back after a quiet spell is served the last view at once.
     /// It is not warm: the page reads it again at this pace, and a read past `fresh` reloads it behind its reader. After
-    /// a failure, a stale read starts no reload for 2 s, then up to 10 s; an expired read loads at once.
-    const SWARM: Policy = Policy::fresh(Duration::from_secs(10)).stale(Duration::from_secs(10));
+    /// a failure, a stale read starts no reload for 2 s, doubled up to 10 s.
+    const SWARM: Policy = Policy::fresh(Duration::from_secs(10)).stale(Duration::MAX);
+
+    /// How long a settle waits for its load: a daemon that hangs holds a command's next step that long at most, well
+    /// under the client's deadline of 30 s, and the page reads what is kept until the load ends.
+    const SETTLE: Duration = Duration::from_secs(5);
 
     /// How long the events of the containers, the images and the swarm gather before one reload: the first opens the
     /// window, which the others join, so that a steady trickle cannot put the reload off as a debounce would.
@@ -80,16 +86,18 @@ impl DockerState {
         Arc::new(Self {
             containers: values
                 .expire_after(Self::CONTAINERS)
-                .build(|docker: Docker, _| async move { docker.containers().await }),
+                .build(|docker: Docker, _| async move { docker.containers().await.map(Arc::new) }),
             images: values
                 .expire_after(Self::CONTAINERS)
-                .build(|docker: Docker, _| async move { docker.image_digests().await }),
+                .build(
+                    |docker: Docker, _| async move { docker.image_digests().await.map(Arc::new) },
+                ),
             overview: values
                 .expire_after(Self::OVERVIEW)
-                .build(|docker: Docker, _| async move { docker.overview().await }),
+                .build(|docker: Docker, _| async move { docker.overview().await.map(Arc::new) }),
             swarm: values
                 .expire_after(Self::SWARM)
-                .build(|docker: Docker, _| async move { docker.swarm().await }),
+                .build(|docker: Docker, _| async move { docker.swarm().await.map(Arc::new) }),
             docker,
             store: Store::new(
                 settings.store_url.clone(),
@@ -102,17 +110,17 @@ impl DockerState {
     }
 
     /// The containers of every compose project, as kept.
-    pub(crate) async fn containers(&self) -> Result<ComposeContainers, Error> {
+    pub(crate) async fn containers(&self) -> Result<Arc<ComposeContainers>, Error> {
         self.containers.get().await
     }
 
     /// The usage of the whole host, as kept.
-    pub(crate) async fn overview(&self) -> Result<DockerOverview, Error> {
+    pub(crate) async fn overview(&self) -> Result<Arc<DockerOverview>, Error> {
         self.overview.get().await
     }
 
     /// The swarm as this node sees it, as kept.
-    pub(crate) async fn swarm(&self) -> Result<SwarmView, Error> {
+    pub(crate) async fn swarm(&self) -> Result<Arc<SwarmView>, Error> {
         self.swarm.get().await
     }
 
@@ -123,25 +131,34 @@ impl DockerState {
 
     /// Reads the containers again after a change this server made, as a compose command, and resolves once the cache
     /// holds what the daemon runs since: a page that reads them then reads the new state. The overview is left to the
-    /// events, as it lists every image, container and volume of the host. Readers keep what is kept meanwhile.
+    /// events, as it lists every image, container and volume of the host. Readers keep what is kept meanwhile. It
+    /// resolves after [`SETTLE`](Self::SETTLE) at most, whatever the daemon does.
     pub(crate) async fn settle(&self) {
-        if let Err(error) = self.containers.refresh().await {
-            // The cache logs no failure that a caller awaits: the page reads the containers as they were kept.
-            tracing::warn!(
-                error = %Failure::chain(&error),
-                "the containers could not be read again after a change"
-            );
-        }
+        Self::settled("containers", self.containers.refresh()).await;
     }
 
     /// Reads the swarm again after a change this server made, and resolves once the cache holds it: a page that reads
-    /// it then is served the change.
+    /// it then is served the change. It resolves after [`SETTLE`](Self::SETTLE) at most, as [`settle`](Self::settle).
     pub(crate) async fn settle_swarm(&self) {
-        if let Err(error) = self.swarm.refresh().await {
-            tracing::warn!(
+        Self::settled("swarm", self.swarm.refresh()).await;
+    }
+
+    /// Once `refresh`, the load of `value` after a change, has ended, or [`SETTLE`](Self::SETTLE) has passed: the load
+    /// goes on past it, and keeps what it reads. A failure is logged here, as the cache logs none that a caller awaits.
+    async fn settled<V: Clone + Send + Sync + 'static>(value: &'static str, refresh: Refresh<V>) {
+        match tokio::time::timeout(Self::SETTLE, refresh).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => tracing::warn!(
+                value,
                 error = %Failure::chain(&error),
-                "the swarm could not be read again after a change"
-            );
+                "a value of the Docker daemon could not be read again after a change: its page reads what is kept"
+            ),
+            Err(_) => tracing::warn!(
+                value,
+                wait = ?Self::SETTLE,
+                "a value of the Docker daemon was not read again in time after a change: its page reads what is \
+                 kept until the load ends"
+            ),
         }
     }
 
@@ -172,8 +189,9 @@ impl DockerState {
         let digests = match self.images.get().await {
             Ok(digests) => digests,
             Err(error) => {
-                // The cache logs no failure that a reader awaits.
-                tracing::warn!(
+                // At debug, as a page reads it every few seconds: the cache logs the failures of its own reloads.
+                tracing::debug!(
+                    value = "images",
                     error = %Failure::chain(&error),
                     "the images could not be read: no app shows an update"
                 );
@@ -222,7 +240,7 @@ impl DockerState {
     /// Tells `changes` of the containers first kept, then each time a load keeps containers that differ from the ones
     /// before, and once at the first success after a failure, until they are gone. A failure is told nothing: it
     /// changes no container.
-    async fn tell(mut containers: Changes<ComposeContainers>, changes: DockerChanges) {
+    async fn tell(mut containers: Changes<Arc<ComposeContainers>>, changes: DockerChanges) {
         while let Some(next) = containers.next().await {
             if next.is_ok() {
                 changes.send(DockerChange::Containers);
@@ -308,8 +326,8 @@ mod tests {
     use super::{DockerChange, DockerChanges, DockerState};
     use crate::Settings;
 
-    /// The compose containers a fake daemon lists, which the test changes: `alpha`'s, in its state, or `null` for a
-    /// daemon that fails.
+    /// The compose containers a fake daemon lists, which the test changes: `alpha`'s, in its state, `null` for a
+    /// daemon that fails, or `"hang"` for one that never answers.
     type Containers = Arc<Mutex<Value>>;
 
     /// The list entry of `alpha`'s container, in `state`.
@@ -342,6 +360,10 @@ mod tests {
 
                     if containers.is_null() {
                         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+
+                    if containers == "hang" {
+                        std::future::pending::<()>().await;
                     }
 
                     Json(containers).into_response()
@@ -394,6 +416,27 @@ mod tests {
         state.settle().await;
 
         assert_eq!(alpha_state(&state).await, ContainerState::Exited);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn settles_within_its_bound_each_time_while_the_daemon_hangs() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let containers = Arc::new(Mutex::new(Value::from("hang")));
+        let state = state(&dir, &containers).await;
+        let started = tokio::time::Instant::now();
+
+        // As a compose batch of three apps settles after each, or an update after each app it brings up again: the
+        // load of the first still runs, which the next ones queue after.
+        for _ in 0..3 {
+            state.settle().await;
+        }
+
+        // The client's deadline, 30 s, fails a load that hangs: each settle would wait for one.
+        assert!(
+            started.elapsed() <= 3 * DockerState::SETTLE,
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test(start_paused = true)]

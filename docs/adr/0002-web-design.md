@@ -299,11 +299,10 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   the SPA, the study `quoll-studies/hangar-cache-report.md`'s option A. #263 tried feeds that carry whole values; each
   of its review rounds found a hole of the same family, as a value had two sources, a route and a feed, whose errors the
   page had to reconcile. Now one source per value: a page reads its route, which serves a cache the server keeps warm
-  from its start (`Cached::keep_warm` in `crates/server/src/docker/cache.rs`, the Waku version's `keepWarm`: at each
-  tick, a value that would go stale before the next is read again, so none gets older than its fresh; with a tick as
-  long as the fresh, as for the containers, that is a read at every tick, the cost of it; since #276, quoll-cache's
-  `Policy::warm`, which reloads a value at 9/10 of its fresh after each load). The page reads again every 10
-  seconds while the tab is visible, `dockerPollMs` as the `refetchInterval` of `dockerQueries`,
+  from its start (quoll-cache's `Policy::warm`, in `crates/server/src/docker.rs`: a value is reloaded at 9/10 of its
+  fresh after each load ends, so none gets older than its fresh; until #276, Hangar's own `Cached::keep_warm`, the
+  Waku version's `keepWarm`, which read again at each tick a value that would go stale before the next). The page
+  reads again every 10 seconds while the tab is visible, `dockerPollMs` as the `refetchInterval` of `dockerQueries`,
   `composeQueries.batches`, `clusterQueries.view` and an open stack's `clusterQueries.tasks`, a 404 too, so that an app
   installed from another tab shows. TanStack stops a poll while the tab is hidden, and starts its interval again as the
   query changes, so the next read comes 10 seconds after the last one ended. Hangar's own commands read again at once:
