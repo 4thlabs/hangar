@@ -183,10 +183,11 @@ The latest release of each repository, newest first.
 
 `repositories` is **required**, at least one, each written `owner/repo`. A repository with no
 release, renamed, private or blocked is left out of the card and named in the logs. GitHub limits
-calls, 60 an hour without a token: each repository is asked once per `ttl`, and a longer `ttl` keeps
-the card under it. Past the limit, or when GitHub shows the key none of the repositories, the card
-keeps its last answer. Set `GITHUB_TOKEN` in Hangar's own environment to lift the limit, or
-`GITHUB_TOKEN_FILE` for a token in a [Docker secret](getting-started.md#secrets-in-files).
+calls, 60 an hour without a token: a card asks each of its repositories once per `ttl`, and a longer
+`ttl` keeps the card under it. Two cards that name one repository each ask it. Past the limit, or
+when GitHub shows the key none of the repositories, the card keeps its last answer. Set
+`GITHUB_TOKEN` in Hangar's own environment to lift the limit, or `GITHUB_TOKEN_FILE` for a token in
+a [Docker secret](getting-started.md#secrets-in-files).
 
 ### `stock-prices`
 

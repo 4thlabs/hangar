@@ -29,7 +29,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hangar_api::{ErrorCode, ForgejoData, ForgejoRead, GithubData, GithubRead};
+use hangar_api::{ErrorCode, ForgejoData, ForgejoRead};
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
 use quoll::Route;
@@ -67,7 +67,7 @@ pub(crate) struct ServicesState {
     finnhub: Cards<Finnhub>,
     forgejo: Cache<ForgejoData, (WidgetKind, ForgejoRead)>,
     frigate: Cards<Frigate>,
-    github: Cache<GithubData, (WidgetKind, GithubRead)>,
+    github: Cards<Github>,
     gluetun: Cards<Gluetun>,
     jellyfin: Cards<Jellyfin>,
     miniflux: Cards<Miniflux>,
@@ -87,7 +87,6 @@ struct Reads {
     /// Finnhub's public API, at the address and with the key of the server's settings.
     finnhub_api: FixedService,
     forgejo: Forgejo,
-    github: Github,
 }
 
 /// How long a card is kept: its declaration's own policy, from its key, so that two declarations of one service keep
@@ -132,7 +131,6 @@ impl ServicesState {
                     .map(|key| key.expose().to_owned()),
             },
             forgejo: Forgejo::new(),
-            github: Github::new(),
         });
         let cards = Self::cards(&reads);
 
@@ -146,11 +144,7 @@ impl ServicesState {
                 Reads::logged(&kind, &read, loaded)
             }),
             frigate: Cards::new(&reads),
-            github: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.github(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            github: Cards::new(&reads),
             gluetun: Cards::new(&reads),
             jellyfin: Cards::new(&reads),
             miniflux: Cards::new(&reads),
@@ -344,20 +338,6 @@ impl Reads {
         let locator = self.card_locator(&found)?;
 
         self.forgejo.read(&locator, owners, read).await
-    }
-
-    async fn github(
-        &self,
-        kind: &WidgetKind,
-        read: GithubRead,
-    ) -> Result<GithubData, Arc<LoadError>> {
-        let found = Declared::of(kind);
-        let Declared::Github { repositories, .. } = found else {
-            return Err(Arc::new(LoadError::refused("not a GitHub widget")));
-        };
-        let locator = self.card_locator(&found)?;
-
-        self.github.read(&locator, repositories, read).await
     }
 }
 
