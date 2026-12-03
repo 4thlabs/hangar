@@ -30,9 +30,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hangar_api::{
-    BackrestData, BackrestRead, BeszelData, BeszelRead, ErrorCode, ForgejoData, ForgejoRead,
-    FrigateData, FrigateRead, GithubData, GithubRead, GluetunData, GluetunRead, JellyfinData,
-    JellyfinRead, MinifluxData, MinifluxRead, TcgCollectorData, TcgCollectorRead,
+    BackrestData, BackrestRead, ErrorCode, ForgejoData, ForgejoRead, FrigateData, FrigateRead,
+    GithubData, GithubRead, GluetunData, GluetunRead, JellyfinData, JellyfinRead, MinifluxData,
+    MinifluxRead, TcgCollectorData, TcgCollectorRead,
 };
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
@@ -67,7 +67,7 @@ use time::Moment;
 pub(crate) struct ServicesState {
     reads: Arc<Reads>,
     backrest: Cache<BackrestData, (WidgetKind, BackrestRead)>,
-    beszel: Cache<BeszelData, (WidgetKind, BeszelRead)>,
+    beszel: Cards<Beszel>,
     finnhub: Cards<Finnhub>,
     forgejo: Cache<ForgejoData, (WidgetKind, ForgejoRead)>,
     frigate: Cache<FrigateData, (WidgetKind, FrigateRead)>,
@@ -146,11 +146,7 @@ impl ServicesState {
 
                 Reads::logged(&kind, &read, loaded)
             }),
-            beszel: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.beszel(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            beszel: Cards::new(&reads),
             finnhub: Cards::new(&reads),
             forgejo: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
                 let loaded = reads.forgejo(&kind, read).await;
@@ -396,16 +392,6 @@ impl Reads {
         let locator = self.card_locator(&Declared::of(kind))?;
 
         Ok(Backrest::read(&locator, read).await?)
-    }
-
-    async fn beszel(
-        &self,
-        kind: &WidgetKind,
-        read: BeszelRead,
-    ) -> Result<BeszelData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind))?;
-
-        Ok(Beszel::read(&locator, read).await?)
     }
 
     async fn forgejo(

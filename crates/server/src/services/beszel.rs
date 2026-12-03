@@ -4,16 +4,17 @@ use futures::future::OptionFuture;
 use hangar_api::{BeszelData, BeszelRead, BeszelSystem};
 use serde::Deserialize;
 
+use super::card::Card;
 use super::error::LoadError;
-use super::{Locator, Service};
+use super::{Declared, Service};
 
 quoll::api! {
     /// The PocketBase of a Beszel hub, under `/api`. Its key, a Beszel API token, goes in `Authorization` as it is:
     /// PocketBase reads a raw token there.
     #[server(none)]
-    api BeszelApi = "/api";
+    pub(super) api BeszelApi = "/api";
 
-    group Records {
+    pub(super) group Records {
         GET "/collections/systems/records?sort={sort}&fields={fields}&perPage={per_page}"
             => systems(sort: &str, fields: &str, per_page: u32) -> Page<System>;
     }
@@ -21,13 +22,13 @@ quoll::api! {
 
 /// A page of a collection: PocketBase pages every list.
 #[derive(Debug, Deserialize)]
-struct Page<T> {
+pub(super) struct Page<T> {
     items: Vec<T>,
 }
 
 /// A system, with the fields the card reads.
 #[derive(Debug, Deserialize)]
-struct System {
+pub(super) struct System {
     id: String,
     name: String,
     status: String,
@@ -66,16 +67,19 @@ const UP: &str = "up";
 /// Beszel, as the widgets read it.
 pub(super) struct Beszel;
 
-impl Beszel {
-    /// The parts `read` asks of the Beszel hub `locator` finds.
-    pub(super) async fn read(locator: &Locator, read: BeszelRead) -> Result<BeszelData, LoadError> {
-        let BeszelRead { systems } = read;
-        let client = &Self::client(&locator.service().await?)?;
-        let systems = OptionFuture::from(systems.then(|| Self::systems(client))).await;
+impl Card for Beszel {
+    type Read = BeszelRead;
+    type Data = BeszelData;
+    type Client = BeszelApiClient;
+    type Options<'a> = ();
 
-        Ok(BeszelData {
-            systems: systems.transpose()?,
-        })
+    const NAME: &'static str = "Beszel";
+
+    fn options<'a>(found: Declared<'a>) -> Option<()> {
+        match found {
+            Declared::Beszel(_) => Some(()),
+            _ => None,
+        }
     }
 
     /// The client of the Beszel hub of `service`, which sends its token as the whole of `Authorization`, written by
@@ -92,6 +96,22 @@ impl Beszel {
         service.client::<BeszelApi>("Beszel", Some(Service::authorization(token, "Beszel")?))
     }
 
+    /// The parts `read` asks of the Beszel hub, read with `client`.
+    async fn load<'a>(
+        client: &BeszelApiClient,
+        (): Self::Options<'a>,
+        read: BeszelRead,
+    ) -> Result<BeszelData, LoadError> {
+        let BeszelRead { systems } = read;
+        let systems = OptionFuture::from(systems.then(|| Self::systems(client))).await;
+
+        Ok(BeszelData {
+            systems: systems.transpose()?,
+        })
+    }
+}
+
+impl Beszel {
     /// The systems, by name, as the hub's own page lists them.
     async fn systems(client: &BeszelApiClient) -> Result<Vec<BeszelSystem>, LoadError> {
         let page = client
