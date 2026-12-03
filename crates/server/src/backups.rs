@@ -611,7 +611,7 @@ esac
         let fixture = Fixture::new();
         let (backups, _) = fixture.backups_of(0, 0, Backups::TIMEOUT, false).await;
 
-        // Kept: the crons read it.
+        // Kept: the status route reads it.
         assert!(
             backups
                 .config()

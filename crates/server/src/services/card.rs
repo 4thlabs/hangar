@@ -7,6 +7,7 @@ use std::future::Future;
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use hangar_core::WidgetKind;
@@ -73,6 +74,32 @@ pub(super) struct Cards<C: Card> {
     card: PhantomData<fn() -> C>,
 }
 
+/// A card's load that failed, with the card it was of: the service, the widget's type and the read. Logged once per
+/// failure: by quoll-cache, with its sources, when no reader waited for the load, as a reload behind a stale card; else
+/// by the first reader that waited for it, the others sharing it.
+#[derive(Debug, thiserror::Error)]
+#[error("could not load a {widget} card of {service}, read {read}")]
+pub(super) struct CardFailure {
+    service: &'static str,
+    widget: String,
+    read: String,
+    #[source]
+    error: LoadError,
+    logged: AtomicBool,
+}
+
+impl CardFailure {
+    /// Logs the failure, unless a reader did already.
+    fn log_once(&self) {
+        if !self.logged.swap(true, Ordering::SeqCst) {
+            tracing::warn!(
+                error = %Failure::chain(self),
+                "a widget's card did not load: the one kept, if any, is served as it was"
+            );
+        }
+    }
+}
+
 /// What the loads of a service's cards read with: where the service is, and its clients.
 type Source<C> = (Arc<Reads>, Cache<<C as Card>::Client, Service>);
 
@@ -92,9 +119,7 @@ impl<C: Card> Cards<C> {
             .build(|(), service: Service| async move { C::client(&service) });
         let cards = ServicesState::cards(&(Arc::clone(reads), clients.clone())).build(
             |(reads, clients): Source<C>, (kind, read): (WidgetKind, C::Read)| async move {
-                Self::load(&reads, &clients, &kind, read)
-                    .await
-                    .map_err(Arc::new)
+                Self::load(&reads, &clients, &kind, read).await
             },
         );
 
@@ -142,8 +167,10 @@ impl<C: Card> Cards<C> {
             .map_err(|error| {
                 let code = ServicesState::unavailable_code(&placement);
 
-                // A load's own failure is logged by the load, which every reader of it shares.
-                if error.downcast_ref::<Arc<LoadError>>().is_some() {
+                // A load's own failure, which every reader of it shares: logged once.
+                if let Some(failure) = error.downcast_ref::<CardFailure>() {
+                    failure.log_once();
+
                     return code.into();
                 }
 
@@ -151,27 +178,23 @@ impl<C: Card> Cards<C> {
             })
     }
 
-    /// The card of a widget of `kind` as `read` asks it, its failure logged with the service, the widget's type and
-    /// the read: a reload that no reader waits for logs nothing else.
+    /// The card of a widget of `kind` as `read` asks it, its failure with the service, the widget's type and the read,
+    /// for its one log.
     async fn load(
         reads: &Reads,
         clients: &Cache<C::Client, Service>,
         kind: &WidgetKind,
         read: C::Read,
-    ) -> Result<C::Data, LoadError> {
-        let loaded = Self::loaded(reads, clients, kind, read.clone()).await;
-
-        if let Err(error) = &loaded {
-            tracing::warn!(
-                service = C::NAME,
-                widget = kind.name(),
-                ?read,
-                error = %Failure::chain(error),
-                "could not load a widget's card: the one kept, if any, is served as it was"
-            );
-        }
-
-        loaded
+    ) -> Result<C::Data, CardFailure> {
+        Self::loaded(reads, clients, kind, read.clone())
+            .await
+            .map_err(|error| CardFailure {
+                service: C::NAME,
+                widget: kind.name().to_owned(),
+                read: format!("{read:?}"),
+                error,
+                logged: AtomicBool::new(false),
+            })
     }
 
     /// The card: the service the declaration names, resolved now, its kept client, and `C`'s load.

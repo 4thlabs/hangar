@@ -20,44 +20,44 @@ impl StoreState {
             app: new.id.clone(),
         };
 
-        // An id that is no app's yet: the page's to fix, as a shared file's is the store's already.
-        self.store
-            .create_app(&new.id, &new.compose)
-            .await
-            .map_err(|error| match error {
-                StoreError::InvalidAppId { id } => ErrorCode::InvalidAppId { app: id }.into(),
-                StoreError::SharedFile { id } => ErrorCode::AppExists { app: id }.into(),
-                other @ (StoreError::DataDirNotSet
-                | StoreError::NotUtf8 { .. }
-                | StoreError::Io { .. }
-                | StoreError::Git { .. }
-                | StoreError::Config { .. }
-                | StoreError::NotInstalled
-                | StoreError::InvalidName { .. }
-                | StoreError::InTheWay { .. }
-                | StoreError::InvalidVariable { .. }
-                | StoreError::UnwritableValue { .. }
-                | StoreError::UnknownApp { .. }
-                | StoreError::AppExists { .. }
-                | StoreError::InvalidPath { .. }
-                | StoreError::ThroughFile { .. }
-                | StoreError::OutsideApp { .. }
-                | StoreError::HiddenFile { .. }
-                | StoreError::BrokenSymlink { .. }
-                | StoreError::NoSuchFile { .. }
-                | StoreError::NotAFile { .. }
-                | StoreError::TooLarge { .. }
-                | StoreError::Binary { .. }
-                | StoreError::NotUtf8Text { .. }
-                | StoreError::FileExists { .. }
-                | StoreError::FileAppeared { .. }
-                | StoreError::Interrupted { .. }
-                | StoreError::InvalidFile { .. }
-                | StoreError::Rejected { .. }
-                | StoreError::Unchecked { .. }) => Self::refusal(other, failed()),
-            })?;
-        tracing::info!(app = %new.id, "an app was created");
+        let created = self.store.create_app(&new.id, &new.compose).await;
+
+        // Whatever it answered: a write that failed half way may have changed the files.
         self.files_changed();
+        // An id that is no app's yet: the page's to fix, as a shared file's is the store's already.
+        created.map_err(|error| match error {
+            StoreError::InvalidAppId { id } => ErrorCode::InvalidAppId { app: id }.into(),
+            StoreError::SharedFile { id } => ErrorCode::AppExists { app: id }.into(),
+            other @ (StoreError::DataDirNotSet
+            | StoreError::NotUtf8 { .. }
+            | StoreError::Io { .. }
+            | StoreError::Git { .. }
+            | StoreError::Config { .. }
+            | StoreError::NotInstalled
+            | StoreError::InvalidName { .. }
+            | StoreError::InTheWay { .. }
+            | StoreError::InvalidVariable { .. }
+            | StoreError::UnwritableValue { .. }
+            | StoreError::UnknownApp { .. }
+            | StoreError::AppExists { .. }
+            | StoreError::InvalidPath { .. }
+            | StoreError::ThroughFile { .. }
+            | StoreError::OutsideApp { .. }
+            | StoreError::HiddenFile { .. }
+            | StoreError::BrokenSymlink { .. }
+            | StoreError::NoSuchFile { .. }
+            | StoreError::NotAFile { .. }
+            | StoreError::TooLarge { .. }
+            | StoreError::Binary { .. }
+            | StoreError::NotUtf8Text { .. }
+            | StoreError::FileExists { .. }
+            | StoreError::FileAppeared { .. }
+            | StoreError::Interrupted { .. }
+            | StoreError::InvalidFile { .. }
+            | StoreError::Rejected { .. }
+            | StoreError::Unchecked { .. }) => Self::refusal(other, failed()),
+        })?;
+        tracing::info!(app = %new.id, "an app was created");
 
         // Created, whatever the listing says now: a retry would find its id taken.
         self.edited(&new.id, failed()).await
@@ -135,12 +135,12 @@ impl StoreState {
             .await
             .map_err(|error| Self::refusal(error, failed()))?;
 
-        files
-            .create(path)
-            .await
-            .map_err(|error| Self::refusal(error, failed()))?;
-        tracing::info!(app = %id, path, "a file of an app was created");
+        let created = files.create(path).await;
+
+        // Whatever it answered, as for a save.
         self.files_changed();
+        created.map_err(|error| Self::refusal(error, failed()))?;
+        tracing::info!(app = %id, path, "a file of an app was created");
 
         Ok(AppFile {
             path: path.to_owned(),
@@ -159,14 +159,15 @@ impl StoreState {
             .files(id)
             .await
             .map_err(|error| Self::refusal(error, failed()))?;
-        let saved = files
-            .write(path, source)
-            .await
-            .map_err(|error| Self::refusal(error, failed()))?;
+        let saved = files.write(path, source).await;
+
+        // Whatever it answered: a write that failed half way may have changed the file. Its `compose.yml` may name
+        // another container: the services' keys and addresses follow it.
+        self.files_changed();
+
+        let saved = saved.map_err(|error| Self::refusal(error, failed()))?;
 
         tracing::info!(app = %id, path, "a file of an app was saved");
-        // Its `compose.yml` may name another container: the services' keys and addresses follow it.
-        self.files_changed();
 
         Ok(SavedFile {
             compose_changed: saved.compose_changed,

@@ -115,7 +115,8 @@ card covers every repository the key can see, other people's public ones include
 Forgejo does not have or does not show the key, on the first page of its repositories, is skipped
 and logged; one whose repositories fail otherwise, or past that first page, fails the card, and so
 does a key Forgejo shows no owner, or no repository's runs. Hangar reads a list of repositories page by page until
-an empty one, 100 pages at most: a list that goes on past them fails the card rather than show it cut.
+an empty one, 1,000 pages at most, against a server or a proxy that ignores the page asked and answers the same one for
+ever: a list that goes on past them fails the card rather than show it cut.
 
 Key: a Forgejo access token in `FORGEJO_API_KEY`, sent as `Authorization: token …`, with the
 `read:repository` scope. Without one, only public repositories are counted and listed.

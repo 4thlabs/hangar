@@ -1,6 +1,8 @@
 //! Finnhub's route, `stock-prices`' service, on a fake Finnhub.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::Json;
 use axum::extract::{Query, Request};
@@ -54,6 +56,38 @@ async fn counting_down(calls: Calls, down: Down) -> String {
                     }
 
                     next.run(request).await
+                }
+            },
+        ));
+
+    quoll::test::spawn(router).await
+}
+
+/// The Finnhub of [`finnhub`], which answers 429 to a call past `most` in flight at once, as a rate limit of calls a
+/// second does, each call taking 20 ms; its URL.
+async fn limited(most: usize) -> String {
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let router = axum::Router::new()
+        .route("/api/v1/quote", get(quote))
+        .route("/api/v1/stock/profile2", get(profile))
+        .route("/api/v1/stock/candle", get(candles))
+        .layer(axum::middleware::from_fn(
+            move |request: Request, next: Next| {
+                let in_flight = Arc::clone(&in_flight);
+
+                async move {
+                    if in_flight.fetch_add(1, Ordering::SeqCst) >= most {
+                        in_flight.fetch_sub(1, Ordering::SeqCst);
+
+                        return StatusCode::TOO_MANY_REQUESTS.into_response();
+                    }
+
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+
+                    let response = next.run(request).await;
+
+                    in_flight.fetch_sub(1, Ordering::SeqCst);
+                    response
                 }
             },
         ));
@@ -216,6 +250,33 @@ async fn quotes_each_symbol_in_its_order_and_leaves_out_one_finnhub_does_not_kno
         (None, None),
         "the parts not asked are not read"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn loads_a_card_of_10_symbols_from_a_finnhub_that_refuses_more_than_4_calls_at_once()
+-> quoll::Result<()> {
+    let url = limited(4).await;
+    let tickers: Vec<String> = std::iter::once("AAPL".to_owned())
+        .chain((1..10).map(|n| format!("S{n}")))
+        .collect();
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: stock-prices, column: 3, tickers: [{}] }}\n",
+        tickers.join(", ")
+    ));
+    let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
+    let key = server.key("stock-prices").await;
+    let read = FinnhubRead {
+        quotes: true,
+        profiles: true,
+        closes: true,
+    };
+
+    // As many tickers as hangar.yml takes: 30 calls, 3 a symbol, never more than 4 in flight, so none refused.
+    let data = server.api().services().finnhub(&key, read).await?;
+
+    assert_eq!(data.profiles.map(|profiles| profiles.len()), Some(10));
+    assert_eq!(data.closes.map(|closes| closes.len()), Some(10));
     Ok(())
 }
 

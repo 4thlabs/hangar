@@ -452,17 +452,20 @@ the projects' page or the check of the updates, takes them from the one value of
 it was read with: an event between two reads never gives it one newer than the other.
 
 Behind a card there is nothing else kept but its service's client: no call. Two cards that name one service, one
-repository or one symbol each call it in their own load, and a card asking another limit is another card. A service
-that does not answer a part asked, or not as the server reads it, fails the card's load, which keeps
-its last card whole: a module leaves out only the facts of the data it names. A 404 is an item the service has not
-(`Found::found`), and one item of a fan-out, a repository, an owner or a symbol, is left out on a 404, a 403 or a 451 too,
-an item the service withholds from the key (`Found::item`), unless the service withholds every item of the fan-out: that
-is a refusal of the key or a limit, which fails the card (`gathered`). GitHub's rate limit, a 429 or a 403 whose headers
-say so, fails the card, and so does a 401, with its cause. Finnhub's closes its plan refuses, a 403 or a 451, give no
-curve, on every symbol too, as the free plan refuses them all. A failed load is logged with the service's `NAME`, the
-widget's type and the read, and answered 502, `widgets.unavailable`, when no card is kept. Docker's stats read
-`GET /api/docker/overview`, and the apps due an update from `GET /api/docker/apps`, as the image check marks them, both
-read again as the daemon's changes come.
+repository or one symbol each call it in their own load, and a card asking another limit is another card. A service that
+does not answer a part asked, or not as the server reads it, fails the card's load, which keeps its last card whole: a
+module leaves out only the facts of the data it names. A 404 is an item the service has not (`Found::found`), and one
+item of a fan-out, a repository, an owner or a symbol, is left out on a 404, a 403 or a 451 too, an item the service
+withholds from the key (`Found::item`), unless the service withholds every item of the fan-out: that is a refusal of the
+key or a limit, which fails the card (`gathered`). GitHub's rate limit, a 429 or a 403 whose headers say so, fails the
+card, and so does a 401, with its cause. Finnhub's closes its plan refuses, a 403 or a 451, give no curve, on every
+symbol too, as the free plan refuses them all. The calls of one load, one per item, go through one `FanOut`
+(`services/fan_out.rs`), at most `CONCURRENT_CALLS`, 4, in flight at once across all of its parts, Finnhub's three or
+tcg-collector's two, so that a card of many items never makes the rate limit it would then fail on. A failed load is a
+`CardFailure`, with the service's `NAME`, the widget's type and the read, logged once: by quoll-cache when no reader
+waited for it, as a reload behind a stale card, else by the first reader that waited; and answered 502,
+`widgets.unavailable`, when no card is kept. Docker's stats read `GET /api/docker/overview`, and the apps due an update
+from `GET /api/docker/apps`, as the image check marks them, both read again as the daemon's changes come.
 
 `GET /api/services/images/<key>/<id>` relays a Jellyfin poster, a Frigate thumbnail or a tcg-collector card, so that
 the browser needs neither the service's address nor its key. The id is the one the server wrote in a part, its kind
@@ -587,7 +590,8 @@ A widget on known parts needs nothing more. A new service, or a new part of one,
 Token="..."`, goes through `Service::authorization`: quoll's header schemes leave that header to its `Bearer` and
    `Basic`. An image it names is a variant of `Image`, relayed by `GET /services/images/{widget}/{id}`. The service is
    a `Cards<Service>` field of `ServicesState`, built in its `new` by `Cards::new`, which keeps its cards in
-   quoll-cache, resolves the service, builds the client, and logs a failed load with its `NAME` and the read.
+   quoll-cache, resolves the service, builds the client, and logs a failed load once, with its `NAME` and the read.
+   Its fan-outs, a call per item, go through the load's `FanOut`, never `try_join_all` alone.
 4. Its route in `crates/server/src/services/routes.rs`, one line: `self.services.<service>.get(&widget, read)`.
 5. Its read in `web/src/modules/widgets/api/services-queries.ts`, on orval's options.
 6. A test in `crates/server/tests/widgets/`, against its service faked on port 0.

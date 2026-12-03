@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use futures::future::{self, OptionFuture};
+use futures::future::OptionFuture;
 use hangar_api::{GithubData, GithubRead, GithubRelease};
 use http::StatusCode;
 use http::header::RETRY_AFTER;
@@ -14,6 +14,7 @@ use serde::Deserialize;
 
 use super::card::Card;
 use super::error::{Found, LoadError, Missing, gathered};
+use super::fan_out::FanOut;
 use super::{Declared, Service};
 
 /// The version of GitHub's REST API the contract follows.
@@ -94,7 +95,7 @@ impl Card for Github {
 }
 
 impl Github {
-    /// The latest release of each of `repositories`, in their order, all asked at once. A repository GitHub shows no
+    /// The latest release of each of `repositories`, in their order, a few asked at once. A repository GitHub shows no
     /// release of, or withholds from the key, or a name that is not one, is left out: a fact of the data. Every one
     /// withheld, GitHub's rate limit and any other failure fail the card, which keeps its last value, so that an outage
     /// or a limit never replaces it with one that lacks repositories.
@@ -102,12 +103,13 @@ impl Github {
         client: &GithubApiClient,
         repositories: &[String],
     ) -> Result<Vec<GithubRelease>, LoadError> {
-        let releases = future::try_join_all(
-            repositories
-                .iter()
-                .map(|repository| Self::latest(client, repository)),
-        )
-        .await?;
+        let releases = FanOut::new()
+            .each(
+                repositories
+                    .iter()
+                    .map(|repository| Self::latest(client, repository)),
+            )
+            .await?;
 
         gathered(releases, || {
             format!(
