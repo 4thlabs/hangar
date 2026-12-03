@@ -11,7 +11,8 @@ pub struct AuthSettings {
     /// The URL the page is reached at, from `HANGAR_URL`: an origin, as the page is served at the root of its host,
     /// which a `POST` must come from, and under which the provider sends the browser back.
     pub url: Url,
-    /// What the cookies are signed and encrypted with, from `HANGAR_SECRET`: at least 32 bytes.
+    /// What the cookies are signed and encrypted with, from `HANGAR_SECRET` or the file `HANGAR_SECRET_FILE` names: at
+    /// least 32 bytes.
     pub secret: Secret,
     /// The OpenID Connect provider, when `HANGAR_OIDC_ISSUER` names one.
     pub oidc: Option<OidcSettings>,
@@ -25,7 +26,8 @@ pub struct OidcSettings {
     pub issuer: String,
     /// The client the provider knows Hangar as, from `HANGAR_OIDC_CLIENT_ID`.
     pub client_id: String,
-    /// The client's secret, from `HANGAR_OIDC_CLIENT_SECRET`; `None` for a public client, which PKCE alone protects.
+    /// The client's secret, from `HANGAR_OIDC_CLIENT_SECRET` or the file `HANGAR_OIDC_CLIENT_SECRET_FILE` names;
+    /// `None` for a public client, which PKCE alone protects.
     pub client_secret: Option<Secret>,
     /// Where the provider sends the browser back, from `HANGAR_OIDC_REDIRECT_URL`: `/api/auth/oidc/callback` of
     /// `HANGAR_URL` unless it says otherwise.
@@ -64,7 +66,7 @@ impl AuthSettings {
         variable: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, Vec<SettingError>> {
         let url = Self::origin(variable(Self::URL));
-        let secret = Self::secret(variable(Self::SECRET));
+        let secret = Self::secret(Secret::read(Self::SECRET, &variable));
         let oidc = match &url {
             Ok(url) => Self::oidc(url, &variable),
             Err(_) => Ok(None),
@@ -114,16 +116,16 @@ impl AuthSettings {
     }
 
     /// The secret, at least 32 bytes.
-    fn secret(value: Option<String>) -> Result<Secret, SettingError> {
-        let value = value.ok_or(SettingError::NotSet {
+    fn secret(value: Result<Option<Secret>, SettingError>) -> Result<Secret, SettingError> {
+        let secret = value?.ok_or(SettingError::NotSet {
             variable: Self::SECRET,
         })?;
 
-        if value.len() < Self::MIN_SECRET_LENGTH {
+        if secret.expose().len() < Self::MIN_SECRET_LENGTH {
             return Err(SettingError::ShortSecret);
         }
 
-        Ok(Secret(value))
+        Ok(secret)
     }
 
     /// The provider, whose issuer and client id are set together.
@@ -156,18 +158,22 @@ impl AuthSettings {
             Some(value) => Self::url(Self::OIDC_REDIRECT_URL, Some(value)),
             None => Ok(Self::callback(url)),
         };
+        // Read with the provider alone, as a client secret without one is not used.
+        let client_secret = Secret::read(Self::OIDC_CLIENT_SECRET, variable);
 
-        match (issuer, redirect_url) {
-            (Ok(issuer), Ok(redirect_url)) => Ok(Some(OidcSettings {
+        match (issuer, redirect_url, client_secret) {
+            (Ok(issuer), Ok(redirect_url), Ok(client_secret)) => Ok(Some(OidcSettings {
                 issuer,
                 client_id,
-                client_secret: variable(Self::OIDC_CLIENT_SECRET).map(Secret),
+                client_secret,
                 redirect_url,
             })),
-            (issuer, redirect_url) => Err([issuer.err(), redirect_url.err()]
-                .into_iter()
-                .flatten()
-                .collect()),
+            (issuer, redirect_url, client_secret) => {
+                Err([issuer.err(), redirect_url.err(), client_secret.err()]
+                    .into_iter()
+                    .flatten()
+                    .collect())
+            }
         }
     }
 

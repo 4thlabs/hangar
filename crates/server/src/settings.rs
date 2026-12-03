@@ -7,11 +7,12 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
-use hangar_core::{DataDir, Environment, PasswordHashes, StoreError};
+use hangar_core::{DataDir, Environment, PasswordHashes, StoreError, VariableFileError};
 
 pub use auth::{AuthSettings, OidcSettings};
 
 /// What the server reads from the environment. A variable that is empty is not set, as the `hangar` binary reads it.
+/// A secret, as `HANGAR_SECRET`, may come from the file its `_FILE` names instead, as a Docker secret.
 ///
 /// ```
 /// use std::collections::HashMap;
@@ -44,9 +45,11 @@ pub struct Settings {
     pub store_url: String,
     /// The domain the apps are served under, `<container>.<DOMAIN>`, from `DOMAIN`.
     pub domain: String,
-    /// The token the GitHub releases widget calls GitHub with, from `GITHUB_TOKEN`.
+    /// The token the GitHub releases widget calls GitHub with, from `GITHUB_TOKEN` or the file `GITHUB_TOKEN_FILE`
+    /// names.
     pub github_token: Option<Secret>,
-    /// The key the Finnhub widget calls Finnhub with, from `FINNHUB_API_KEY`.
+    /// The key the Finnhub widget calls Finnhub with, from `FINNHUB_API_KEY` or the file `FINNHUB_API_KEY_FILE`
+    /// names.
     pub finnhub_api_key: Option<Secret>,
     /// Where the GitHub releases widget calls GitHub's API: `https://api.github.com`, which no variable changes, as a
     /// test may to a fake of its own.
@@ -127,14 +130,17 @@ impl Settings {
         })
     }
 
-    /// The settings that `variable` gives, by the name of each variable; `None`, or an empty value, is not set.
+    /// The settings that `variable` gives, by the name of each variable; `None`, or an empty value, is not set. Each
+    /// secret is read by [`Environment::variable_or_file`], its file now: `HANGAR_SECRET`, `HANGAR_OIDC_CLIENT_SECRET`,
+    /// `GITHUB_TOKEN` and `FINNHUB_API_KEY`.
     ///
     /// # Errors
     ///
     /// Returns a [`SettingsError`] that lists every variable missing or bad: `HANGAR_DATA_DIR`, `HANGAR_STORE_URL` or
     /// `DOMAIN` not set, a `HOST` that is no IP address, a data directory that is no usable path, a port that is not 1
-    /// to 65535, a page's directory with no `index.html`, and those of [`AuthSettings`]: `HANGAR_URL` that is no
-    /// `http` origin, `HANGAR_SECRET` shorter than 32 bytes, or a provider's issuer without its client id.
+    /// to 65535, a page's directory with no `index.html`, a secret whose file cannot be read or that is set twice, and
+    /// those of [`AuthSettings`]: `HANGAR_URL` that is no `http` origin, `HANGAR_SECRET` shorter than 32 bytes, or a
+    /// provider's issuer without its client id.
     pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Self, SettingsError> {
         let variable = |name: &str| variable(name).filter(|value| !value.is_empty());
 
@@ -146,10 +152,21 @@ impl Settings {
         let domain = Self::required(Self::DOMAIN, variable(Self::DOMAIN));
         let ssh_port = Self::port(Self::SSH_PORT, variable(Self::SSH_PORT));
         let page = Self::page(variable(Self::PAGE_DIR));
+        let github_token = Secret::read(Self::GITHUB_TOKEN, variable);
+        let finnhub_api_key = Secret::read(Self::FINNHUB_API_KEY, variable);
         let auth = AuthSettings::read(variable);
 
         match (
-            host, port, data_dir, store_url, domain, ssh_port, page, auth,
+            host,
+            port,
+            data_dir,
+            store_url,
+            domain,
+            ssh_port,
+            page,
+            github_token,
+            finnhub_api_key,
+            auth,
         ) {
             (
                 Ok(host),
@@ -159,14 +176,16 @@ impl Settings {
                 Ok(domain),
                 Ok(ssh_port),
                 Ok(page),
+                Ok(github_token),
+                Ok(finnhub_api_key),
                 Ok(auth),
             ) => Ok(Self {
                 address: SocketAddr::new(host, port.unwrap_or(Self::DEFAULT_PORT)),
                 data_dir,
                 store_url,
                 domain,
-                github_token: variable(Self::GITHUB_TOKEN).map(Secret),
-                finnhub_api_key: variable(Self::FINNHUB_API_KEY).map(Secret),
+                github_token,
+                finnhub_api_key,
                 github_api_url: Self::GITHUB_API_URL.to_owned(),
                 finnhub_api_url: Self::FINNHUB_API_URL.to_owned(),
                 ssh_host: variable(Self::SSH_HOST),
@@ -177,7 +196,18 @@ impl Settings {
                 hostname: None,
                 password_hashes: PasswordHashes::default(),
             }),
-            (host, port, data_dir, store_url, domain, ssh_port, page, auth) => {
+            (
+                host,
+                port,
+                data_dir,
+                store_url,
+                domain,
+                ssh_port,
+                page,
+                github_token,
+                finnhub_api_key,
+                auth,
+            ) => {
                 let errors = [
                     host.err(),
                     port.err(),
@@ -186,6 +216,8 @@ impl Settings {
                     domain.err(),
                     ssh_port.err(),
                     page.err(),
+                    github_token.err(),
+                    finnhub_api_key.err(),
                 ];
 
                 Err(SettingsError {
@@ -263,6 +295,20 @@ impl Settings {
 pub struct Secret(String);
 
 impl Secret {
+    /// The secret `name`, from its variable or from the file its `_FILE` names, as [`Environment::variable_or_file`]
+    /// reads it; `None` when neither is set.
+    fn read(
+        name: &'static str,
+        variable: impl Fn(&str) -> Option<String>,
+    ) -> Result<Option<Self>, SettingError> {
+        Environment::variable_or_file(name, variable)
+            .map(|value| value.map(|value| Self(value.text)))
+            .map_err(|error| SettingError::File {
+                variable: name,
+                error,
+            })
+    }
+
     /// The value itself, for the call that sends it.
     pub fn expose(&self) -> &str {
         &self.0
@@ -349,6 +395,16 @@ pub enum SettingError {
         /// The variable that needs it.
         by: &'static str,
     },
+
+    /// A secret whose `_FILE` names a file that cannot be read, or that is set beside its `_FILE`. The message names
+    /// the variables and the file, never the value.
+    #[error("{error}")]
+    File {
+        /// The secret's variable, without its `_FILE`.
+        variable: &'static str,
+        /// What is wrong with the file.
+        error: VariableFileError,
+    },
 }
 
 impl SettingError {
@@ -360,7 +416,8 @@ impl SettingError {
             | Self::NotAPort { variable, .. }
             | Self::NotAUrl { variable, .. }
             | Self::NotAnOrigin { variable, .. }
-            | Self::NeededBy { variable, .. } => variable,
+            | Self::NeededBy { variable, .. }
+            | Self::File { variable, .. } => variable,
             Self::DataDir { .. } => DataDir::VARIABLE,
             Self::NoPage { .. } => Settings::PAGE_DIR,
             Self::ShortSecret => AuthSettings::SECRET,
@@ -409,6 +466,8 @@ impl std::error::Error for SettingsError {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+
+    use hangar_core::VariableFileError;
 
     use super::{SettingError, Settings, SettingsError};
 
@@ -576,5 +635,180 @@ mod tests {
         assert!(!debug.contains("ghp_secret"));
         assert!(!debug.contains("oidc_secret"));
         assert!(!debug.contains("0123456789abcdef"));
+    }
+
+    /// The required variables and `more`, without `HANGAR_SECRET` when `more` gives its `_FILE`.
+    fn with_secret_files<'a>(more: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+        let has_file = more.iter().any(|(name, _)| *name == "HANGAR_SECRET_FILE");
+
+        REQUIRED
+            .iter()
+            .filter(|(name, _)| !has_file || *name != "HANGAR_SECRET")
+            .chain(more)
+            .copied()
+            .collect()
+    }
+
+    /// A file of `dir` named `name`, holding `content`, and its path.
+    fn secret_file(dir: &tempfile::TempDir, name: &str, content: &str) -> String {
+        let path = dir.path().join(name);
+
+        std::fs::write(&path, content).expect("written");
+
+        path.to_str().expect("a UTF-8 path").to_owned()
+    }
+
+    #[test]
+    fn reads_each_secret_from_the_file_its_file_variable_names() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let hangar_secret = secret_file(
+            &dir,
+            "hangar_secret",
+            "abcdefghijklmnopqrstuvwxyz0123456789\n",
+        );
+        let client_secret = secret_file(&dir, "client_secret", "oidc_secret\r\n");
+        let github_token = secret_file(&dir, "github_token", "ghp_secret");
+        let finnhub_api_key = secret_file(&dir, "finnhub_api_key", "  finnhub\n");
+
+        let settings = read(&with_secret_files(&[
+            ("HANGAR_SECRET_FILE", &hangar_secret),
+            ("HANGAR_OIDC_ISSUER", "https://auth.example.com"),
+            ("HANGAR_OIDC_CLIENT_ID", "hangar"),
+            ("HANGAR_OIDC_CLIENT_SECRET_FILE", &client_secret),
+            ("GITHUB_TOKEN_FILE", &github_token),
+            ("FINNHUB_API_KEY_FILE", &finnhub_api_key),
+        ]))
+        .expect("the settings are valid");
+        let oidc = settings.auth.oidc.as_ref().expect("a provider");
+
+        assert_eq!(
+            settings.auth.secret.expose(),
+            "abcdefghijklmnopqrstuvwxyz0123456789"
+        );
+        assert_eq!(
+            oidc.client_secret.as_ref().map(super::Secret::expose),
+            Some("oidc_secret")
+        );
+        assert_eq!(
+            settings.github_token.as_ref().map(super::Secret::expose),
+            Some("ghp_secret")
+        );
+        assert_eq!(
+            settings.finnhub_api_key.as_ref().map(super::Secret::expose),
+            Some("finnhub")
+        );
+    }
+
+    #[test]
+    fn stops_on_a_missing_file_naming_the_variable_and_the_file() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+
+        for name in [
+            "HANGAR_SECRET",
+            "HANGAR_OIDC_CLIENT_SECRET",
+            "GITHUB_TOKEN",
+            "FINNHUB_API_KEY",
+        ] {
+            let file_variable = format!("{name}_FILE");
+            let missing = dir.path().join(name.to_lowercase());
+            let missing = missing.to_str().expect("a UTF-8 path");
+            let error = read(&with_secret_files(&[
+                ("HANGAR_OIDC_ISSUER", "https://auth.example.com"),
+                ("HANGAR_OIDC_CLIENT_ID", "hangar"),
+                (&file_variable, missing),
+            ]))
+            .expect_err("the file is missing");
+
+            assert_eq!(error.to_string(), format!("invalid environment: {name}"));
+            assert!(
+                matches!(
+                    error.errors(),
+                    [SettingError::File { variable, error: VariableFileError::Unreadable { .. } }]
+                        if *variable == name
+                ),
+                "{name}: {:?}",
+                error.errors()
+            );
+            assert!(
+                error.errors()[0]
+                    .to_string()
+                    .starts_with(&format!("{file_variable}: {missing} cannot be read: ")),
+                "{}",
+                error.errors()[0]
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_secret_set_both_ways_without_its_value() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let file = secret_file(&dir, "github_token", "ghp_from_file");
+
+        let error = read(&with_required(&[
+            ("GITHUB_TOKEN", "ghp_from_variable"),
+            ("GITHUB_TOKEN_FILE", &file),
+        ]))
+        .expect_err("both are set");
+        let message = error.errors()[0].to_string();
+
+        assert_eq!(
+            message,
+            "GITHUB_TOKEN and GITHUB_TOKEN_FILE are both set: keep one"
+        );
+        assert!(!format!("{error:?}").contains("ghp_from"));
+    }
+
+    #[test]
+    fn names_a_bad_file_beside_the_other_variables_at_fault() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let missing = dir.path().join("finnhub_api_key");
+        let short = secret_file(&dir, "hangar_secret", "too short\n");
+
+        let error = read(&with_secret_files(&[
+            ("HANGAR_SECRET_FILE", &short),
+            (
+                "FINNHUB_API_KEY_FILE",
+                missing.to_str().expect("a UTF-8 path"),
+            ),
+            ("PORT", "http"),
+        ]))
+        .expect_err("refused");
+
+        assert_eq!(
+            error.to_string(),
+            "invalid environment: PORT, FINNHUB_API_KEY, HANGAR_SECRET"
+        );
+        assert_eq!(
+            error.errors()[2].to_string(),
+            "HANGAR_SECRET must be at least 32 bytes: `openssl rand -base64 32` prints one"
+        );
+    }
+
+    #[test]
+    fn takes_an_empty_file_as_not_set() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let empty = secret_file(&dir, "empty", "\n");
+
+        let settings =
+            read(&with_required(&[("GITHUB_TOKEN_FILE", &empty)])).expect("the settings are valid");
+        let error =
+            read(&with_secret_files(&[("HANGAR_SECRET_FILE", &empty)])).expect_err("no secret");
+
+        assert!(settings.github_token.is_none());
+        assert_eq!(error.errors()[0].to_string(), "HANGAR_SECRET is not set");
+    }
+
+    #[test]
+    fn reads_no_client_secret_file_without_a_provider() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let missing = dir.path().join("client_secret");
+
+        let settings = read(&with_required(&[(
+            "HANGAR_OIDC_CLIENT_SECRET_FILE",
+            missing.to_str().expect("a UTF-8 path"),
+        )]))
+        .expect("the settings are valid");
+
+        assert!(settings.auth.oidc.is_none());
     }
 }

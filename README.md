@@ -111,7 +111,8 @@ Pass each hash to the container with a line of its own under `environment:`,
 `- <NAME>_PASSWORD_HASH=${<NAME>_PASSWORD_HASH}`, as
 [Getting started](docs/getting-started.md#a-users-password-hash) explains. To keep a hash out of the `.env` and out of
 `docker inspect`, put it in a Docker secret instead, named by `<NAME>_PASSWORD_HASH_FILE`
-([Getting started](docs/getting-started.md#from-a-docker-secret)).
+([Getting started](docs/getting-started.md#from-a-docker-secret)). `HANGAR_SECRET` and Hangar's other secrets take a
+`_FILE` too, as `HANGAR_SECRET_FILE` ([Getting started](docs/getting-started.md#secrets-in-files)).
 
 Then start it, and clone the store:
 

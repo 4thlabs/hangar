@@ -81,6 +81,7 @@ On start, the entrypoint starts the server on port `3010`. A health check polls 
 | `HANGAR_DATA_DIR`           |    ✓     | The data directory. The image defaults to `/app/data`; set it to the host path, as above.                         |
 | `HANGAR_URL`                |    ✓     | The URL you open Hangar at, an origin alone: `https://hangar.example.com`. See below.                             |
 | `HANGAR_SECRET`             |    ✓     | At least 32 bytes, which sign the session cookies. Generate one with `openssl rand -base64 32`.                   |
+| `<VARIABLE>_FILE`           |          | The file of a secret, as a Docker secret, in place of the secret's variable: see [below](#secrets-in-files).      |
 | `<NAME>_PASSWORD_HASH`      |          | The [password's hash](#a-users-password-hash) of a user of `hangar.yml`.                                          |
 | `<NAME>_PASSWORD_HASH_FILE` |          | The file that holds it instead, as a Docker secret: see [below](#from-a-docker-secret).                           |
 | `HANGAR_OIDC_ISSUER`        |          | An OpenID Connect provider users may sign in with, as [the store](store.md#users) describes.                      |
@@ -108,6 +109,41 @@ listen on the loopback too, as `0.0.0.0` does, or the container is reported unhe
 
 These are Hangar's own variables. The variables your **stacks** need live in `.env.global`,
 described below.
+
+### Secrets in files
+
+`HANGAR_SECRET`, `HANGAR_OIDC_CLIENT_SECRET`, `GITHUB_TOKEN` and `FINNHUB_API_KEY` can stay out of the `.env` and out
+of `docker inspect`, in [Docker secrets](https://docs.docker.com/compose/how-tos/use-secrets/): files that compose
+mounts under `/run/secrets`. The variable's name with `_FILE` at its end names the file, as `HANGAR_SECRET_FILE`, as
+the official images read `POSTGRES_PASSWORD_FILE`. The file holds the value alone. The whitespace around it, as the
+newline at its end, is left out.
+
+```bash
+mkdir -p secrets
+openssl rand -base64 32 > secrets/hangar_secret
+chmod 600 secrets/hangar_secret
+```
+
+```yaml
+services:
+  hangar:
+    environment:
+      # …the variables above, without HANGAR_SECRET
+      - HANGAR_SECRET_FILE=/run/secrets/hangar_secret
+    secrets:
+      - hangar_secret
+
+secrets:
+  hangar_secret:
+    file: ./secrets/hangar_secret
+```
+
+Hangar reads the file once, when it starts: restart Hangar after changing it, with `docker compose restart hangar`.
+An empty file is not set, as an empty variable is not. A file that cannot be read, that is no regular file or that is
+larger than 4 KiB stops the server, and the log names the variable and the file, never their content. Set either the
+variable or its `_FILE`: both set stop the server, and the log says to keep one. `HANGAR_OIDC_CLIENT_SECRET_FILE` is
+read only with `HANGAR_OIDC_ISSUER`, as the client's secret is. A user's password hash takes a `_FILE` too, by its
+own rules ([below](#from-a-docker-secret)).
 
 ## The data directory
 
