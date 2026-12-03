@@ -1,9 +1,10 @@
 //! The store's files as the server reads them: `hangar.yml` parsed, its users, the variables of `.env.global`, and the
 //! store's apps. Each is one value of quoll-cache, loaded at its first read and kept until it changes, which drops all
 //! four: the next read loads it again. Every reader of the server takes them from here, but a decision that acts,
-//! which reads the disk: the editor of `hangar.yml`, which shows the file as it is written, compose's batch, which
-//! checks the apps asked against the links of `app-installed/`, what compose runs, and an install or an uninstall,
-//! which reads the app's link as it is now. The core reads the disk for the writes it makes.
+//! which reads the disk: the editor of `hangar.yml`, which shows the file as it is written; compose's batch, which
+//! checks the apps asked against the links of `app-installed/`, what compose runs, and orders them by `hangar.yml` as
+//! it is; a backup, which runs as `hangar.yml` declares it now; and an install or an uninstall, which reads the app's
+//! link as it is now. The core reads the disk for the writes it makes.
 //!
 //! A change is seen two ways. The server says so of each write it makes, so that it reads its own writes at once.
 //! A watcher of the data directory sees the writers outside it, the CLI, git, an editor over SSH, within moments: the
@@ -33,8 +34,30 @@ use crate::failure::Failure;
 /// clone is dropped.
 #[derive(Debug, Clone)]
 pub(crate) struct StoreFiles {
+    store: Arc<Store<Runtime>>,
     values: Values,
     _watch: Arc<Watch>,
+}
+
+/// The store's apps, with the `hangar.yml` they were read from: a reader of both takes them from this one value,
+/// which a change drops whole, never one of them older than the other.
+#[derive(Debug)]
+pub(crate) struct Apps {
+    /// `hangar.yml`, as the apps were read from it.
+    pub(crate) config: Arc<Config>,
+    /// The apps, none before the store is cloned.
+    pub(crate) all: Vec<StoreApp>,
+}
+
+impl Apps {
+    /// The apps that are installed.
+    pub(crate) fn installed(&self) -> Vec<StoreApp> {
+        self.all
+            .iter()
+            .filter(|app| app.installed)
+            .cloned()
+            .collect()
+    }
 }
 
 /// The four values, dropped together, and what tells their followers.
@@ -43,7 +66,7 @@ struct Values {
     config: Cache<Arc<Config>>,
     users: Cache<Arc<[User]>>,
     env: Cache<Arc<BTreeMap<String, String>>>,
-    apps: Cache<Arc<Vec<StoreApp>>>,
+    apps: Cache<Arc<Apps>>,
     changes: Arc<watch::Sender<()>>,
 }
 
@@ -85,10 +108,12 @@ impl StoreFiles {
     /// The files of `store`, watched in its data directory. Nothing is read before a value is.
     pub(crate) fn new(store: Store<Runtime>) -> Self {
         let data_dir = store.data_dir().clone();
-        let values = Self::values(store);
+        let store = Arc::new(store);
+        let values = Self::values(&store);
         let watch = Watch::start(&data_dir, values.clone());
 
         Self {
+            store,
             values,
             _watch: Arc::new(watch),
         }
@@ -98,8 +123,11 @@ impl StoreFiles {
     /// within 10 minutes alone.
     #[cfg(test)]
     pub(crate) fn unwatched(store: Store<Runtime>) -> Self {
+        let store = Arc::new(store);
+
         Self {
-            values: Self::values(store),
+            values: Self::values(&store),
+            store,
             _watch: Arc::new(Watch {
                 stop: mpsc::channel().0,
             }),
@@ -107,32 +135,32 @@ impl StoreFiles {
     }
 
     /// The four values of `store`'s files, none read yet.
-    fn values(store: Store<Runtime>) -> Values {
-        let store = Arc::new(store);
-        let config: Cache<Arc<Config>> = Cache::builder().source(&store).expire_after(FRESH).build(
+    fn values(store: &Arc<Store<Runtime>>) -> Values {
+        let config: Cache<Arc<Config>> = Cache::builder().source(store).expire_after(FRESH).build(
             |store: Arc<Store<Runtime>>, _| async move { store.config().await.map(Arc::new) },
         );
         let users: Cache<Arc<[User]>> = Cache::builder()
-            .source(&store)
+            .source(store)
             .expire_after(FRESH)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_users(&store).await });
         let env: Cache<Arc<BTreeMap<String, String>>> = Cache::builder()
-            .source(&store)
+            .source(store)
             .expire_after(FRESH)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_env(&store).await });
-        // An app the store shares is no app: the apps read `hangar.yml` from its value.
-        let apps: Cache<Arc<Vec<StoreApp>>> = Cache::builder()
-            .source(&(store, config.clone()))
+        // An app the store shares is no app: the apps read `hangar.yml` from its value, and keep it.
+        let apps: Cache<Arc<Apps>> = Cache::builder()
+            .source(&(Arc::clone(store), config.clone()))
             .expire_after(FRESH)
             .build(
                 |(store, config): (Arc<Store<Runtime>>, Cache<Arc<Config>>), _| async move {
-                    if !store.is_installed().await {
-                        return Ok(Arc::new(Vec::new()));
-                    }
-
                     let config = config.get().await?;
+                    let all = if store.is_installed().await {
+                        store.apps_with(&config).await?
+                    } else {
+                        Vec::new()
+                    };
 
-                    Ok::<_, LoadFailure>(Arc::new(store.apps_with(&config).await?))
+                    Ok::<_, LoadFailure>(Arc::new(Apps { config, all }))
                 },
             );
         Values {
@@ -180,6 +208,16 @@ impl StoreFiles {
         self.values.config.get().await
     }
 
+    /// `hangar.yml` as it is on the disk now, read again rather than kept: for a decision that acts on it, as a backup
+    /// or a compose batch, which a change not seen yet must not mislead, on a mount that sends no event.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read, or does not parse.
+    pub(crate) async fn config_on_disk(&self) -> Result<Config, StoreError> {
+        self.store.config().await
+    }
+
     /// The users `hangar.yml` lists, with no hash of the environment filled in.
     ///
     /// # Errors
@@ -201,12 +239,12 @@ impl StoreFiles {
         }
     }
 
-    /// The store's apps, none before it is cloned.
+    /// The store's apps, none before it is cloned, with the `hangar.yml` they were read from.
     ///
     /// # Errors
     ///
     /// When `hangar.yml`, `store/` or `app-installed/` cannot be read.
-    pub(crate) async fn apps(&self) -> Result<Arc<Vec<StoreApp>>, quoll_cache::Error> {
+    pub(crate) async fn apps(&self) -> Result<Arc<Apps>, quoll_cache::Error> {
         self.values.apps.get().await
     }
 
@@ -216,13 +254,7 @@ impl StoreFiles {
     ///
     /// As [`apps`](Self::apps).
     pub(crate) async fn installed_apps(&self) -> Result<Vec<StoreApp>, quoll_cache::Error> {
-        Ok(self
-            .apps()
-            .await?
-            .iter()
-            .filter(|app| app.installed)
-            .cloned()
-            .collect())
+        Ok(self.apps().await?.installed())
     }
 
     /// Says that a file of the store changed, `hangar.yml`, `.env.global` or an app's, or an app was linked or
@@ -304,6 +336,21 @@ impl Folders {
             None
         }
     }
+
+    /// Whether every path of `event` is inside a `.git` folder of `app-store/`: git's own files, thousands on a pull,
+    /// which no reader reads. What the pull writes outside it is seen, and so is the folder itself, created or
+    /// removed, which says whether the store is cloned. An event of no path, a rescan, is not passed over.
+    fn is_in_git(&self, event: &Event) -> bool {
+        !event.paths.is_empty()
+            && event.paths.iter().all(|path| {
+                path.strip_prefix(&self.store)
+                    .ok()
+                    .and_then(Path::parent)
+                    .is_some_and(|parent| {
+                        parent.components().any(|part| part.as_os_str() == ".git")
+                    })
+            })
+    }
 }
 
 impl Watch {
@@ -368,6 +415,12 @@ impl Watch {
         }
 
         while let Ok(Watched::Event(event)) = events.recv() {
+            if let Ok(event) = &event
+                && folders.is_in_git(event)
+            {
+                continue;
+            }
+
             values.changed();
 
             let Ok(event) = event else { continue };
@@ -492,6 +545,42 @@ pub(crate) mod tests {
             assert!(Arc::ptr_eq(&first.1, &files.env().await.expect("read")));
             assert!(Arc::ptr_eq(&first.2, &files.apps().await.expect("read")));
         }
+    }
+
+    #[tokio::test]
+    async fn drops_nothing_for_what_git_writes_in_its_own_folder() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let git = dir.path().join("app-store/.git");
+
+        std::fs::create_dir_all(git.join("objects")).expect("created");
+        write_config(&dir.path().join("app-store"), "Before");
+
+        let files = files(&dir);
+        // The watcher's first event, if any, is in before the first read.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let first = files.config().await.expect("read");
+        let mut changes = files.changes();
+
+        changes.borrow_and_update();
+
+        // As a pull writes git's objects, its index and its refs.
+        for n in 0..50 {
+            std::fs::write(git.join(format!("objects/{n}")), "object").expect("written");
+        }
+        std::fs::write(git.join("index"), "index").expect("written");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        assert!(Arc::ptr_eq(&first, &files.config().await.expect("read")));
+        assert!(!changes.has_changed().expect("a sender"), "no cron woken");
+
+        // What the pull writes outside `.git` is seen.
+        write_config(&dir.path().join("app-store"), "After");
+
+        seen("hangar.yml written by the pull", || async {
+            categories(&files).await == ["After"]
+        })
+        .await;
     }
 
     /// The categories of the `hangar.yml` of `files`, by name; none while it cannot be read.

@@ -92,11 +92,12 @@ impl ComposeState {
         self.require_installed(apps).await?;
 
         let claim = self.locks.claim_batch(apps.iter().map(String::as_str))?;
+        // Read from the disk, as the apps it checks: the batch runs in the order of `hangar.yml` as it is.
         let config = self
             .files
-            .config()
+            .config_on_disk()
             .await
-            .map_err(|error| StoreFiles::failure(ErrorCode::ConfigUnreadable, &error))?;
+            .map_err(|error| Failure::store(ErrorCode::ConfigUnreadable, &error))?;
         let secrets = self.secrets().await;
         let batch = self
             .compose
@@ -338,6 +339,11 @@ mod tests {
     /// A data directory where `alpha` and `gamma` are installed, `hangar.yml` listing `gamma` first, and the state of
     /// its compose commands, run by a `docker` that fails on `alpha`.
     async fn state(dir: &tempfile::TempDir) -> Arc<ComposeState> {
+        state_of(dir, true).await
+    }
+
+    /// [`state`], its store's files not watched when `watched` is false, as on a mount that sends no event.
+    async fn state_of(dir: &tempfile::TempDir, watched: bool) -> Arc<ComposeState> {
         let data = dir.path().join("data");
         let bin = dir.path().join("bin");
 
@@ -377,7 +383,16 @@ mod tests {
         let runtime = Runtime::new().envs([("PATH", format!("{}:{path}", bin.display()))]);
         // A daemon that refuses every connection: the settle after each app fails at once, and the batch goes on.
         let docker = Docker::with_host("tcp://127.0.0.1:9").expect("a client");
-        let files = StoreFiles::of(&settings, runtime.clone());
+        let store = hangar_core::Store::new(
+            settings.store_url.clone(),
+            settings.data_dir.clone(),
+            runtime.clone(),
+        );
+        let files = if watched {
+            StoreFiles::new(store)
+        } else {
+            StoreFiles::unwatched(store)
+        };
         let docker = DockerState::new(files.clone(), docker, DockerChanges::new());
 
         let notifier = Notifier::load(&settings.data_dir).await;
@@ -432,6 +447,53 @@ mod tests {
                     succeeded,
                     Some("/apps/gamma".to_owned())
                 ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn runs_a_batch_in_the_order_of_hangar_yml_on_the_disk_not_as_it_was_kept() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let state = state_of(&dir, false).await;
+        let action = ComposeAction::Restart;
+
+        // Kept, `gamma` first.
+        state.files.config().await.expect("read");
+
+        // Reordered by hand, on a mount that sends no event: `alpha` first.
+        std::fs::write(
+            dir.path().join("data/app-store/config/hangar.yml"),
+            "categories:\n  - { name: Apps, color: blue, stacks: [alpha, gamma] }\n",
+        )
+        .expect("written");
+
+        let kept = state
+            .start(action, &["alpha".to_owned(), "gamma".to_owned()])
+            .await
+            .expect("started");
+
+        kept.ended().await;
+
+        let filed: Vec<_> = state
+            .notifier
+            .recent()
+            .notifications
+            .into_iter()
+            .map(|filed| filed.message)
+            .collect();
+
+        // The newest first: `gamma`, last.
+        assert_eq!(
+            filed,
+            [
+                NotificationMessage::ComposeSucceeded {
+                    project: "gamma".to_owned(),
+                    action,
+                },
+                NotificationMessage::ComposeFailed {
+                    project: "alpha".to_owned(),
+                    action,
+                },
             ]
         );
     }

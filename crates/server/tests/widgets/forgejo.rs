@@ -54,8 +54,10 @@ fn repository(
 /// Actions, one archived, one without Actions and one empty; `ben` is none it has, a 404; `dan` owns one whose runs
 /// fail, a 500; `eve`'s repositories fail, a 500; `fay` owns one that runs nothing now; `gil` is withheld from the key,
 /// a 403, and `hal`, a 451; `ivy` owns two whose runs are withheld, a 403 and a 451; `jo` and `kim` own a full first
-/// page, whose second answers 404 and 403; `lu` owns 45, which a Forgejo capped at 30 a page gives in two pages. A
-/// page past the last is empty. The search finds a fifth, of `cleo`, whose runs Forgejo does not have, a 404. Its URL.
+/// page, whose second answers 404 and 403; `lu` owns 45, which a Forgejo capped at 30 a page gives in two pages; `mo`
+/// owns one, its first page answered for every page asked, as by a proxy that drops `page`; `ned` owns one Forgejo
+/// names with no owner, `solo`. A page past the last is empty. The search finds a fifth, of `cleo`, whose runs
+/// Forgejo does not have, a 404. Its URL.
 async fn forgejo(asked: Asked) -> String {
     forgejo_down(asked, Down::default()).await
 }
@@ -155,6 +157,17 @@ async fn owned(
         return Json(found).into_response();
     }
 
+    if owner == "mo" {
+        return Json(vec![repository(
+            "mo/again",
+            "2026-10-01T10:00:00Z",
+            false,
+            false,
+            false,
+        )])
+        .into_response();
+    }
+
     if matches!(owner.as_str(), "jo" | "kim") {
         return match query["page"].as_str() {
             "1" => Json(
@@ -181,7 +194,7 @@ async fn owned(
     }
 
     // Past the last page, an owner Forgejo lists has no more.
-    if query["page"] != "1" && matches!(owner.as_str(), "ana" | "dan" | "fay" | "ivy") {
+    if query["page"] != "1" && matches!(owner.as_str(), "ana" | "dan" | "fay" | "ivy" | "ned") {
         return Json(Vec::<Value>::new()).into_response();
     }
 
@@ -199,6 +212,14 @@ async fn owned(
         "fay" => Json(vec![repository(
             "fay/app",
             "2026-11-22T10:00:00Z",
+            false,
+            true,
+            false,
+        )])
+        .into_response(),
+        "ned" => Json(vec![repository(
+            "solo",
+            "2026-11-23T10:00:00Z",
             false,
             true,
             false,
@@ -465,6 +486,32 @@ async fn reads_every_page_of_an_owner_from_a_forgejo_that_caps_its_pages() -> qu
         45,
         "a page of 30 is not the last: an empty one is"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn fails_a_card_whose_list_of_repositories_never_ends_rather_than_read_on() {
+    let url = forgejo(Asked::default()).await;
+    let read = ForgejoRead {
+        repositories: true,
+        runs: false,
+    };
+    let error = tokio::time::timeout(Duration::from_secs(10), ci(&url, Some("[mo]"), read))
+        .await
+        .expect("the load ends")
+        .expect_err("past its pages, the list is cut");
+
+    assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY));
+}
+
+#[tokio::test]
+async fn leaves_out_the_runs_of_a_repository_forgejo_names_with_no_owner() -> quoll::Result<()> {
+    let asked = Asked::default();
+    let url = forgejo(asked.clone()).await;
+    let data = ci(&url, Some("[ana, ned]"), BOTH).await?;
+
+    assert_eq!(data.runs, Some(active_runs()));
+    assert_eq!(asked.sorted(), ["ana/hangar"], "no runs asked of solo");
     Ok(())
 }
 

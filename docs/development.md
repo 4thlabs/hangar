@@ -417,31 +417,34 @@ cache, and its load the store's apps and `.env.global`, to resolve the service.
 
 What the server reads of the store it keeps, in `StoreFiles` (`crates/server/src/store_files.rs`): one value each of
 quoll-cache, `hangar.yml` parsed, its users, the variables of `.env.global`, and the store's apps, loaded at their first
-read and kept until they change. `App::with_runtime` builds one, which every state that reads them
-shares: the users of `auth` at each sign-in and request, the store's routes, the Environment tab, the widgets, the
-services' cards, the backups, compose's batches and the masking of their output, the image check, Docker's routes and
-the swarm. A change drops the four values together, then tells their followers, the crons of the backups, through
-`StoreFiles::changes`: one hook, `StoreFiles::changed`, seen two ways. The server says so of each write it makes, so
-that it reads its own writes at once: `StoreState::installed_changed`, which an install, an uninstall, a save of
-`hangar.yml` and a sync call, the sync before its end is published, `StoreState::files_changed`, which a save of
-`.env.global` and the editor's writes call, whatever they answered, and a deploy of a stack, which seeds
-`.env.global`. And a watcher sees the writers outside it, the CLI's `hangar store
-install`, git, an editor over SSH: one `notify` `RecommendedWatcher`, owned by a thread of its own, watches the data
-directory and `app-installed/`, not recursive, and `app-store/` recursive, never `app-data/` nor `app-backups/`. It
-takes the core kinds of events alone, `EventKindMask::CORE`: notify's default counts each read as an event. Any
-event, an error or a rescan drops the values, with no debounce, as a load that runs at a drop keeps nothing; a
-folder of the store that appears, `app-store/` or `app-installed/`, created, as by a new clone after a `rm -rf`, or
-renamed into place, as by `mv app-store.bak app-store`, is watched, then the values dropped again, so that what was
-written in it before its watch is read. A folder not there is watched once it appears; a watch that fails otherwise,
-as past inotify's `max_user_watches`, logs a `WARN`. A data directory not there at the start is made, and its watch,
-once in place, drops the values too, for a `.env.global` written meanwhile. The thread stops
-once the last `StoreFiles` is dropped. As a net for an event lost or a watcher that does not start, which logs one
-`WARN`, each value is fresh for 10 minutes, then loaded again at its next read. A read that fails is not kept, nor a
-`.env.global` not there yet: the next one reads the file again. A decision that acts reads the disk, not what is
-kept, as Docker's uninstall reads the daemon: the Configuration tab, which shows `hangar.yml` as it is written, and its
-save; compose's batch, which checks the apps asked against the links of `app-installed/`, what compose runs; and an
-install or an uninstall, which reads the app's link as it is now, before it acts and to check what it did. The core
-reads the disk for the writes it makes.
+read and kept until they change. `App::with_runtime` builds one, which every state that reads them shares: the users of
+`auth` at each sign-in and request, the store's routes, the Environment tab, the widgets, the services' cards, the
+backups, compose's batches and the masking of their output, the image check, Docker's routes and the swarm. A change
+drops the four values together, then tells their followers, the crons of the backups, through `StoreFiles::changes`: one
+hook, `StoreFiles::changed`, seen two ways. The server says so of each write it makes, so that it reads its own writes
+at once: `StoreState::installed_changed`, which an install, an uninstall, a save of `hangar.yml` and a sync call, the
+sync before its end is published, `StoreState::files_changed`, which a save of `.env.global` and the editor's writes
+call, whatever they answered, and a deploy of a stack, which seeds `.env.global`. And a watcher sees the writers outside
+it, the CLI's `hangar store install`, git, an editor over SSH: one `notify` `RecommendedWatcher`, owned by a thread of
+its own, watches the data directory and `app-installed/`, not recursive, and `app-store/` recursive, never `app-data/`
+nor `app-backups/`. It takes the core kinds of events alone, `EventKindMask::CORE`: notify's default counts each read as
+an event. An event whose every path is inside `app-store/.git`, git's own files, thousands on a pull, is passed over;
+the `.git` folder itself, created or removed, is not. Any other event, an error or a rescan drops the values, with no
+debounce, as a load that runs at a drop keeps nothing; a folder of the store that appears, `app-store/` or
+`app-installed/`, created, as by a new clone after a `rm -rf`, or renamed into place, as by `mv app-store.bak
+app-store`, is watched, then the values dropped again, so that what was written in it before its watch is read. A folder
+not there is watched once it appears; a watch that fails otherwise, as past inotify's `max_user_watches`, logs a `WARN`.
+A data directory not there at the start is made, and its watch, once in place, drops the values too, for a `.env.global`
+written meanwhile. The thread stops once the last `StoreFiles` is dropped. As a net for an event lost or a watcher that
+does not start, which logs one `WARN`, each value is fresh for 10 minutes, then loaded again at its next read. A read
+that fails is not kept, nor a `.env.global` not there yet: the next one reads the file again. A decision that acts reads
+the disk, not what is kept, as Docker's uninstall reads the daemon: the Configuration tab, which shows `hangar.yml` as
+it is written, and its save; compose's batch, which checks the apps asked against the links of `app-installed/`, what
+compose runs, and orders them by `hangar.yml` as it is; a backup, which runs and stops what `hangar.yml` declares now;
+and an install or an uninstall, which reads the app's link as it is now, before it acts and to check what it did. The
+core reads the disk for the writes it makes. A reader of both `hangar.yml` and the apps, as the projects' page or the
+check of the updates, takes them from the one value of the apps, which keeps the `hangar.yml` it was read with: an event
+between two reads never gives it one newer than the other.
 
 Behind a card there is nothing else kept but its service's client: no call. Two cards that name one service, one
 repository or one symbol each call it in their own load, and a card asking another limit is another card. A service

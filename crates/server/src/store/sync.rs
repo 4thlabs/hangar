@@ -399,7 +399,7 @@ pub(super) mod tests {
             .await;
 
         // Kept before the store is cloned: none.
-        assert!(state.files.apps().await.expect("the apps").is_empty());
+        assert!(state.files.apps().await.expect("the apps").all.is_empty());
 
         let mut ended = state.sync.subscribe();
         let page = tokio::spawn({

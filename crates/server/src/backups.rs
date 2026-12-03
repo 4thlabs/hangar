@@ -155,14 +155,17 @@ impl Backups {
         Err(code)
     }
 
-    /// The backup of `app` that `hangar.yml` declares.
+    /// The backup of `app` that `hangar.yml` declares, read from the disk rather than kept: a run backs up and stops
+    /// what the file says now.
     ///
     /// # Errors
     ///
     /// The code of a `hangar.yml` that cannot be read, and `backups.not_declared` when it declares none.
     pub(crate) async fn declared(&self, app: &str) -> Result<Backup, ErrorCode> {
-        self.config()
-            .await?
+        self.files
+            .config_on_disk()
+            .await
+            .map_err(|error| Failure::store_code(ErrorCode::ConfigUnreadable, &error))?
             .backup(app)
             .cloned()
             .ok_or_else(|| ErrorCode::BackupNotDeclared {
@@ -283,6 +286,7 @@ mod tests {
     use crate::Settings;
     use crate::app_locks::AppLocks;
     use crate::notifications::Notifier;
+    use crate::store_files::StoreFiles;
 
     /// The fake `docker`: it logs its arguments, one call per line, after the app's compose file or its project;
     /// answers `ps` with `web` running; takes `HANGAR_TEST_STOP` seconds to stop it; and starts it again with the exit
@@ -349,6 +353,18 @@ esac
         /// The backups, their fake `docker` taking `stop` seconds to stop and starting with the exit code `start`,
         /// and running for `timeout` at most; and their notifications.
         async fn backups(&self, stop: u64, start: i32, timeout: Duration) -> (Backups, Notifier) {
+            self.backups_of(stop, start, timeout, true).await
+        }
+
+        /// [`backups`](Self::backups), the store's files not watched when `watched` is false, as on a mount that
+        /// sends no event.
+        async fn backups_of(
+            &self,
+            stop: u64,
+            start: i32,
+            timeout: Duration,
+            watched: bool,
+        ) -> (Backups, Notifier) {
             let path = std::env::var("PATH").unwrap_or_default();
             let runtime = Runtime::new().envs([
                 (
@@ -360,9 +376,19 @@ esac
                 ("HANGAR_TEST_START", start.to_string()),
             ]);
             let notifier = Notifier::load(&self.settings.data_dir).await;
+            let store = hangar_core::Store::new(
+                self.settings.store_url.clone(),
+                self.settings.data_dir.clone(),
+                runtime.clone(),
+            );
+            let files = if watched {
+                StoreFiles::new(store)
+            } else {
+                StoreFiles::unwatched(store)
+            };
             let mut backups = Backups::new(
                 &self.settings,
-                crate::store_files::StoreFiles::of(&self.settings, runtime.clone()),
+                files,
                 runtime,
                 Arc::clone(&self.locks),
                 notifier.clone(),
@@ -568,6 +594,33 @@ esac
                 },
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn backs_up_as_hangar_yml_declares_it_on_the_disk_not_as_it_was_kept() {
+        let fixture = Fixture::new();
+        let (backups, _) = fixture.backups_of(0, 0, Backups::TIMEOUT, false).await;
+
+        // Kept: the crons read it.
+        assert!(
+            backups
+                .config()
+                .await
+                .expect("read")
+                .backup("alpha")
+                .is_some()
+        );
+
+        // Taken out by hand, on a mount that sends no event.
+        fs::write(fixture.settings.data_dir.config_file(), "categories: []\n").expect("written");
+
+        assert_eq!(
+            backups.back_up("alpha", &CancellationToken::new()).await,
+            Err(ErrorCode::BackupNotDeclared {
+                app: "alpha".to_owned(),
+            })
+        );
+        assert!(fixture.calls().is_empty(), "nothing was stopped");
     }
 
     #[tokio::test]

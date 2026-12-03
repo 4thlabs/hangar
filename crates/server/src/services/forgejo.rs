@@ -88,6 +88,10 @@ struct Run {
 /// Forgejo's default largest page: so the most runs a repository is asked for.
 const PAGE_SIZE: u32 = 50;
 
+/// The most pages a list of repositories is read in, 5,000 repositories at Forgejo's default limit: past them, the
+/// card fails rather than read on, as a Forgejo or a proxy that ignores `page` answers the same page for ever.
+const MAX_PAGES: u32 = 100;
+
 /// The statuses of a run that has not finished: running, or waiting for a runner or an approval.
 const ACTIVE_STATUSES: [&str; 3] = ["running", "waiting", "blocked"];
 
@@ -213,7 +217,7 @@ impl Calls<'_> {
     async fn every_repository(&self) -> Result<Vec<Repository>, LoadError> {
         let mut repositories = Vec::new();
 
-        for page in 1.. {
+        for page in 1..=MAX_PAGES {
             let found = self
                 .client
                 .repos()
@@ -224,13 +228,20 @@ impl Calls<'_> {
             // An empty page is the last: a short one may not be, as Forgejo caps the limit at its `MAX_RESPONSE_ITEMS`;
             // `X-Total-Count` says it too, but a proxy may take it out.
             if found.is_empty() {
-                break;
+                return Ok(repositories);
             }
 
             repositories.extend(found);
         }
 
-        Ok(repositories)
+        Err(Self::cut("the repositories Forgejo's search finds"))
+    }
+
+    /// The error of a list of `what` still going past [`MAX_PAGES`]: the card fails rather than show it cut.
+    fn cut(what: &str) -> LoadError {
+        LoadError::refused(format!(
+            "Forgejo gave {MAX_PAGES} pages of {what} with no end: the list was cut, so the card shows none of it"
+        ))
     }
 
     /// Every repository of the user or organization `owner` that the key sees, or why the owner is missing, which is
@@ -239,7 +250,7 @@ impl Calls<'_> {
     async fn owned(&self, owner: &str) -> Result<Result<Vec<Repository>, Missing>, LoadError> {
         let mut repositories = Vec::new();
 
-        for page in 1.. {
+        for page in 1..=MAX_PAGES {
             let answer = self.client.repos().owned(owner, PAGE_SIZE, page).await;
             let found = if page == 1 {
                 let found = answer.item().map_err(LoadError::call(format!(
@@ -264,26 +275,28 @@ impl Calls<'_> {
             };
             // An empty page is the last, as for the search.
             if found.is_empty() {
-                break;
+                return Ok(Ok(repositories));
             }
 
             repositories.extend(found);
         }
 
-        Ok(Ok(repositories))
+        Err(Self::cut(&format!("the repositories of {owner}")))
     }
 
     /// The runs of `repository` that have not finished, or why they are missing, which is logged: Forgejo has none of
-    /// it, or does not show the key.
+    /// it, or does not show the key, or names it with no owner, a name that is not `owner/repo`.
     async fn active_runs(
         &self,
         repository: &Repository,
     ) -> Result<Result<Vec<ForgejoRun>, Missing>, LoadError> {
         let Some((owner, name)) = repository.full_name.split_once('/') else {
-            return Err(LoadError::refused(format!(
-                "Forgejo names a repository {}, with no owner",
-                repository.full_name
-            )));
+            tracing::warn!(
+                repository = repository.full_name,
+                "leaving the runs of a name that is not a repository, owner/repo, out of the card"
+            );
+
+            return Ok(Err(Missing::Absent));
         };
         let runs = self
             .client
