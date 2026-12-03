@@ -18,26 +18,25 @@ use super::views::{Installed, Views};
 use crate::App;
 use crate::auth::SignedIn;
 use crate::failure::Failure;
+use crate::store_files::StoreFiles;
 
 impl DockerState {
-    /// What the store knows of the installed apps, from one read of `hangar.yml`.
+    /// What the store knows of the installed apps, from the `hangar.yml` the server keeps.
     async fn installed(&self) -> Result<Installed> {
         let config = self
-            .store
+            .files
             .config()
             .await
-            .map_err(|error| Failure::store(ErrorCode::ConfigUnreadable, &error))?;
-        let mut apps = self
-            .store
-            .apps_with(&config)
+            .map_err(|error| StoreFiles::failure(ErrorCode::ConfigUnreadable, &error))?;
+        let apps = self
+            .files
+            .installed_apps()
             .await
-            .map_err(|error| Failure::store(ErrorCode::AppsUnreadable, &error))?;
-
-        apps.retain(|app| app.installed);
+            .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
 
         Ok(Installed {
             apps,
-            categories: config.categories,
+            categories: config.categories.clone(),
         })
     }
 

@@ -184,7 +184,9 @@ what changed since it read the file, so a variable added, changed or removed by 
 and only the ones removed on the page are lost. A save that changes nothing writes nothing, and makes no copy. A new
 variable needs a name compose takes; one the file holds already, as `OLD-KEY` written by hand, may be changed or
 removed. Its values are hidden until shown, as most are secrets, and its answer is never cached (`Cache-Control:
-no-store`). Both tabs read their file anew each time they open, as a sync or an install may have changed it.
+no-store`). Both tabs read anew each time they open, as a sync or an install may have changed their file: the
+Configuration tab the file as it is written, and the Environment tab the variables the server keeps, read again each
+time Hangar writes the file.
 
 ### Notifications
 
@@ -409,16 +411,20 @@ reader: a card is not warm, nor loaded at the start. The readers of a card share
 page that leaves does not cancel it. A read of a card takes `hangar.yml` from what the server keeps of it, before its
 cache, and its load the store's apps and `.env.global`, to resolve the service.
 
-What the server reads of the store at each request it keeps, in `StoreFiles` (`crates/server/src/store_files.rs`): one
-value each of quoll-cache, `hangar.yml` parsed, the variables of `.env.global`, and the store's apps, loaded at their
-first read and kept until the server writes the file. `App::with_runtime` builds one, which the store's routes, the
-widgets, the services' cards and the backups share. `StoreState::config_changed`, which a save of `hangar.yml` and the
-end of a sync call, drops `hangar.yml` and the apps; a save of `.env.global` drops it, whatever the write answered; and
-`StoreState::installed_changed`, which an install, an uninstall and a sync call, and the editor's writes drop the apps,
-whose `compose.yml` names their container. A read that fails is not kept: the next one reads the file again. A file
-edited by hand on the disk is read again after the next save, sync or restart. The cards, the placements, the crons of
-the backups and their routes read these values. The others read the disk as before: the users of `auth`, the store's
-own routes and its editor, compose, the image check, and Docker's routes and the swarm.
+What the server reads of the store it keeps, in `StoreFiles` (`crates/server/src/store_files.rs`): one value each of
+quoll-cache, `hangar.yml` parsed, its users, the variables of `.env.global`, and the store's apps, loaded at their first
+read and kept until the server writes the file. `App::with_runtime` builds one, which every state that reads them
+shares: the users of `auth` at each sign-in and request, the store's routes, the Environment tab, the widgets, the
+services' cards, the backups, compose's batches and the masking of their output, the image check, Docker's routes and
+the swarm. `StoreState::config_changed`, which a save of `hangar.yml` and the end of a sync call, drops `hangar.yml`,
+its users and the apps; a save of `.env.global` drops it, whatever the write answered, and so does a deploy of a stack,
+which seeds it; `StoreState::installed_changed`, which an install, an uninstall, a save of `hangar.yml` and a sync call,
+drops the apps and `.env.global`, which an install seeds; and the editor's writes drop the apps, whose `compose.yml`
+names their container. A read that fails is not kept, nor a `.env.global` not there yet: the next one reads the file
+again. A file edited by hand on the disk is read again after the next save, sync or restart. Two readers stay on the
+disk: the Configuration tab, which shows `hangar.yml` as it is written, and its save; and compose's batch, which checks
+the apps asked against the links of `app-installed/`, what compose runs. The core reads the disk for the writes it
+makes.
 
 Behind a card there is nothing else kept: no call, no client. Two cards that name one service, one repository or one
 symbol each call it in their own load, and a card asking another limit is another card. A service that does not answer a part asked, or not as the server reads it, fails the card's load, which keeps

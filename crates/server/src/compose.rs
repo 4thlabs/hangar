@@ -14,8 +14,8 @@ use std::time::Duration;
 use futures::StreamExt;
 use hangar_api::{ComposeAction, ErrorCode, NotificationLevel, NotificationMessage};
 use hangar_core::{
-    AppOutcome, BatchEvent, Compose, ComposeCommand, ComposeError, DataDir, GlobalEnv, OnFailure,
-    Runtime, Secrets, Store,
+    AppOutcome, BatchEvent, Compose, ComposeCommand, ComposeError, DataDir, OnFailure, Runtime,
+    Secrets,
 };
 
 use crate::Settings;
@@ -23,15 +23,17 @@ use crate::app_locks::{AppClaim, AppLocks};
 use crate::docker::DockerState;
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
+use crate::store_files::StoreFiles;
 pub(crate) use kept::KeptBatch;
 use views::ComposeViews;
 
-/// What the routes of compose run on: the core's compose, the store, whose `hangar.yml` orders a batch, the Docker
-/// state, read again after each app, and the batches kept. Shared: `App` holds it in an `Arc`.
+/// What the routes of compose run on: the core's compose, the store's files, whose `hangar.yml` orders a batch, the
+/// Docker state, read again after each app, and the batches kept. Shared: `App` holds it in an `Arc`.
 #[derive(Debug)]
 pub(crate) struct ComposeState {
     compose: Compose<Runtime>,
-    store: Store<Runtime>,
+    /// The store's files, as the server keeps them.
+    files: StoreFiles,
     data_dir: DataDir,
     docker: Arc<DockerState>,
     notifier: Notifier,
@@ -54,6 +56,7 @@ impl ComposeState {
     /// `docker` holds what it changed, and a batch holds its apps in `locks`.
     pub(crate) fn new(
         settings: &Settings,
+        files: StoreFiles,
         runtime: Runtime,
         docker: Arc<DockerState>,
         notifier: Notifier,
@@ -61,11 +64,7 @@ impl ComposeState {
     ) -> Arc<Self> {
         Arc::new(Self {
             compose: Compose::new(settings.data_dir.clone(), runtime.clone()),
-            store: Store::new(
-                settings.store_url.clone(),
-                settings.data_dir.clone(),
-                runtime,
-            ),
+            files,
             data_dir: settings.data_dir.clone(),
             docker,
             notifier,
@@ -94,10 +93,10 @@ impl ComposeState {
 
         let claim = self.locks.claim_batch(apps.iter().map(String::as_str))?;
         let config = self
-            .store
+            .files
             .config()
             .await
-            .map_err(|error| Failure::store(ErrorCode::ConfigUnreadable, &error))?;
+            .map_err(|error| StoreFiles::failure(ErrorCode::ConfigUnreadable, &error))?;
         let secrets = self.secrets().await;
         let batch = self
             .compose
@@ -164,13 +163,13 @@ impl ComposeState {
     /// The values a batch's output may echo, which the page must not see: those of `.env.global`, as it is when the
     /// batch starts, and of the server's environment.
     async fn secrets(&self) -> Secrets {
-        let variables = GlobalEnv::new(&self.data_dir).read().await.unwrap_or_else(|error| {
+        let variables = self.files.env().await.unwrap_or_else(|error| {
             tracing::warn!(
                 error = %Failure::chain(&error),
                 "could not read .env.global: the output of a batch is masked of the server's environment alone"
             );
 
-            BTreeMap::new()
+            Arc::default()
         });
 
         Secrets::with_environment(&variables)
@@ -334,6 +333,7 @@ mod tests {
     use crate::Settings;
     use crate::docker::{DockerChanges, DockerState};
     use crate::notifications::Notifier;
+    use crate::store_files::StoreFiles;
 
     /// A data directory where `alpha` and `gamma` are installed, `hangar.yml` listing `gamma` first, and the state of
     /// its compose commands, run by a `docker` that fails on `alpha`.
@@ -377,11 +377,12 @@ mod tests {
         let runtime = Runtime::new().envs([("PATH", format!("{}:{path}", bin.display()))]);
         // A daemon that refuses every connection: the settle after each app fails at once, and the batch goes on.
         let docker = Docker::with_host("tcp://127.0.0.1:9").expect("a client");
-        let docker = DockerState::new(&settings, runtime.clone(), docker, DockerChanges::new());
+        let files = StoreFiles::of(&settings, runtime.clone());
+        let docker = DockerState::new(files.clone(), docker, DockerChanges::new());
 
         let notifier = Notifier::load(&settings.data_dir).await;
 
-        ComposeState::new(&settings, runtime, docker, notifier, Arc::default())
+        ComposeState::new(&settings, files, runtime, docker, notifier, Arc::default())
     }
 
     #[tokio::test]

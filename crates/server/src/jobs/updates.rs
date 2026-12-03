@@ -8,7 +8,7 @@ use std::sync::Arc;
 use hangar_api::{ErrorCode, JobResult, NotificationLevel, NotificationMessage};
 use hangar_core::{
     CancellationToken, Compose, ComposeCommand, ComposeError, Config, Docker, Output, Runtime,
-    Store, UpOptions,
+    UpOptions,
 };
 use tokio::sync::mpsc;
 
@@ -17,15 +17,17 @@ use crate::app_locks::AppLocks;
 use crate::docker::DockerState;
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
+use crate::store_files::StoreFiles;
 
-/// What the jobs of the updates run on: the client of the daemon, which they read afresh, the Docker state, which
-/// keeps the registries' answers and is read again after each app, the store, compose, the apps the commands hold,
+/// What the jobs of the updates run on: the client of the daemon, which they read afresh, the Docker state, which keeps
+/// the registries' answers and is read again after each app, the store's files, compose, the apps the commands hold,
 /// and the notifications.
 #[derive(Debug)]
 pub(crate) struct Updates {
     docker: Docker,
     docker_state: Arc<DockerState>,
-    store: Store<Runtime>,
+    /// The store's files, as the server keeps them.
+    files: StoreFiles,
     compose: Compose<Runtime>,
     locks: Arc<AppLocks>,
     notifier: Notifier,
@@ -34,7 +36,7 @@ pub(crate) struct Updates {
 /// The apps an image check found the registry has moved past, and the `hangar.yml` it read, which orders them.
 struct Checked {
     outdated: BTreeSet<String>,
-    config: Config,
+    config: Arc<Config>,
 }
 
 impl Updates {
@@ -57,6 +59,7 @@ impl Updates {
     /// The jobs of the updates of the server's settings, their commands run by `runtime` on the daemon of `docker`.
     pub(crate) fn new(
         settings: &Settings,
+        files: StoreFiles,
         runtime: Runtime,
         docker: Docker,
         docker_state: Arc<DockerState>,
@@ -66,11 +69,7 @@ impl Updates {
         Self {
             docker,
             docker_state,
-            store: Store::new(
-                settings.store_url.clone(),
-                settings.data_dir.clone(),
-                runtime.clone(),
-            ),
+            files,
             compose: Compose::new(settings.data_dir.clone(), runtime),
             locks,
             notifier,
@@ -210,15 +209,15 @@ impl Updates {
     /// canceled.
     async fn check(&self, cancel: &CancellationToken) -> Result<Option<Checked>, ErrorCode> {
         let config = self
-            .store
+            .files
             .config()
             .await
-            .map_err(|error| Failure::store_code(ErrorCode::ConfigUnreadable, &error))?;
+            .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))?;
         let apps = self
-            .store
-            .apps_with(&config)
+            .files
+            .apps()
             .await
-            .map_err(|error| Failure::store_code(ErrorCode::AppsUnreadable, &error))?;
+            .map_err(|error| StoreFiles::code(ErrorCode::AppsUnreadable, &error))?;
         // Read afresh, not from the cache: the update of the apps recreates what they say.
         let (containers, digests) =
             tokio::try_join!(self.docker.containers(), self.docker.image_digests())
@@ -309,6 +308,7 @@ mod tests {
     use crate::Settings;
     use crate::docker::{DockerChanges, DockerState};
     use crate::notifications::Notifier;
+    use crate::store_files::StoreFiles;
 
     /// The fake `docker`: it logs its arguments, and fails on the app `HANGAR_TEST_FAIL` names.
     const FAKE_DOCKER: &str = r#"#!/bin/sh
@@ -489,15 +489,13 @@ done
                 ("HANGAR_TEST_FAIL", fail.unwrap_or("none").to_owned()),
             ]);
             let docker = daemon().await;
-            let docker_state = DockerState::new(
-                &settings,
-                runtime.clone(),
-                docker.clone(),
-                DockerChanges::new(),
-            );
+            let files = StoreFiles::of(&settings, runtime.clone());
+            let docker_state =
+                DockerState::new(files.clone(), docker.clone(), DockerChanges::new());
             let notifier = Notifier::load(&settings.data_dir).await;
             let updates = Updates::new(
                 &settings,
+                files,
                 runtime,
                 docker,
                 docker_state,
@@ -565,7 +563,7 @@ done
             .expect("the containers");
         let apps = fixture
             .updates
-            .store
+            .files
             .installed_apps()
             .await
             .expect("the apps");

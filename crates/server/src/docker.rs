@@ -16,22 +16,23 @@ use std::time::Duration;
 use futures::StreamExt;
 use hangar_core::{
     ComposeContainers, Docker, DockerOverview, ImageDigests, RegistryDigests, RunningImage,
-    Runtime, Store, StoreApp, SwarmView,
+    StoreApp, SwarmView,
 };
 use quoll_cache::{Cache, Changes, Error, Policy, Refresh};
 use tokio::sync::broadcast;
 
-use crate::Settings;
 use crate::failure::Failure;
+use crate::store_files::StoreFiles;
 
-/// What the Docker routes run on: the client of the daemon, the store, which says what is installed, what is kept of
-/// the daemon, and what the registries served at the last image check. Shared: `App` holds it in an `Arc`. The caches
-/// stay private: the routes read them and settle them, and nothing else may invalidate or reload them. Each keeps its
-/// value in an `Arc`, which a read clones.
+/// What the Docker routes run on: the client of the daemon, the store's files, which say what is installed, what is
+/// kept of the daemon, and what the registries served at the last image check. Shared: `App` holds it in an `Arc`. The
+/// caches stay private: the routes read them and settle them, and nothing else may invalidate or reload them. Each
+/// keeps its value in an `Arc`, which a read clones.
 #[derive(Debug)]
 pub(crate) struct DockerState {
     docker: Docker,
-    store: Store<Runtime>,
+    /// The store's files, as the server keeps them.
+    files: StoreFiles,
     containers: Cache<Arc<ComposeContainers>>,
     /// The registry digests of the images on the host, which the containers' are read in.
     images: Cache<Arc<ImageDigests>>,
@@ -90,14 +91,9 @@ impl DockerState {
     /// and volume, and its window takes a whole `compose up`.
     const OVERVIEW_BURST: Duration = Duration::from_secs(2);
 
-    /// The state of `docker`, the store of the server's settings telling what is installed, and what changes sent to
-    /// what follows them in the server. Nothing is read before a read, or [`follow`](Self::follow).
-    pub(crate) fn new(
-        settings: &Settings,
-        runtime: Runtime,
-        docker: Docker,
-        changes: DockerChanges,
-    ) -> Arc<Self> {
+    /// The state of `docker`, the store's `files` telling what is installed, and what changes sent to what follows them
+    /// in the server. Nothing is read before a read, or [`follow`](Self::follow).
+    pub(crate) fn new(files: StoreFiles, docker: Docker, changes: DockerChanges) -> Arc<Self> {
         let values = Cache::builder().source(&docker);
 
         Arc::new(Self {
@@ -122,11 +118,7 @@ impl DockerState {
                     LoadFailed::named("swarm", docker.swarm().await)
                 }),
             docker,
-            store: Store::new(
-                settings.store_url.clone(),
-                settings.data_dir.clone(),
-                runtime,
-            ),
+            files,
             registry: Mutex::new(Arc::default()),
             changes,
             followed: Once::new(),
@@ -456,6 +448,7 @@ mod tests {
 
     use super::{DockerChange, DockerChanges, DockerState};
     use crate::Settings;
+    use crate::store_files::StoreFiles;
 
     /// The compose containers a fake daemon lists, which the test changes: `alpha`'s, in its state, `null` for a
     /// daemon that fails, or `"hang"` for one that never answers.
@@ -520,7 +513,11 @@ mod tests {
         })
         .expect("the settings are valid");
 
-        DockerState::new(&settings, Runtime::new(), docker, DockerChanges::new())
+        DockerState::new(
+            StoreFiles::of(&settings, Runtime::new()),
+            docker,
+            DockerChanges::new(),
+        )
     }
 
     /// The state of `alpha`'s container, as kept.

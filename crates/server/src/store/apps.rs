@@ -14,6 +14,7 @@ use crate::App;
 use crate::auth::SignedIn;
 use crate::failure::Failure;
 use crate::services::Service;
+use crate::store_files::StoreFiles;
 
 impl StoreState {
     /// What a new app starts from: what Hangar needs to list it, a name, an icon, a service with its container.
@@ -30,12 +31,12 @@ services:
     /// Every app of the store.
     async fn apps(&self) -> Result<Vec<StoreApp>> {
         let apps = self
-            .store
+            .files
             .apps()
             .await
-            .map_err(|error| Failure::store(ErrorCode::AppsUnreadable, &error))?;
+            .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
 
-        Ok(apps.into_iter().map(|app| self.view(app)).collect())
+        Ok(apps.iter().cloned().map(|app| self.view(app)).collect())
     }
 
     /// The app `id` of the store, if the store carries it.
@@ -67,10 +68,13 @@ services:
             app: app.name.clone(),
         };
 
-        self.store
-            .install_app(&app.id)
-            .await
-            .map_err(|error| Failure::store(failed(), &error))?;
+        let installed = self.store.install_app(&app.id).await;
+
+        // Linked, or not, and its variables seeded: the check below reads the apps again, and the others
+        // `.env.global` too. The route tells the rest of the server.
+        self.files.apps_changed();
+        self.files.env_changed();
+        installed.map_err(|error| Failure::store(failed(), &error))?;
 
         match self.find(&app.id).await? {
             Some(installed) if installed.installed => Ok(installed),
@@ -87,48 +91,22 @@ services:
     async fn uninstall(&self, id: &str) -> Result<StoreApp> {
         let _claim = self.locks.claim_change(id)?;
         let _change = self.change().await?;
-        let app = match self.store.apps().await {
+        let app = match self.files.apps().await {
             Ok(apps) => apps
-                .into_iter()
+                .iter()
                 .find(|app| app.id == id)
+                .cloned()
                 .map(|app| self.view(app)),
-            Err(error @ StoreError::Config { .. }) => {
+            Err(error)
+                if matches!(
+                    StoreFiles::store_error(&error),
+                    Some(StoreError::Config { .. })
+                ) =>
+            {
                 tracing::warn!(app = ?id, error = %Failure::chain(&error), "uninstalling by the link alone");
                 None
             }
-            Err(
-                error @ (StoreError::DataDirNotSet
-                | StoreError::NotUtf8 { .. }
-                | StoreError::Io { .. }
-                | StoreError::Git { .. }
-                | StoreError::NotInstalled
-                | StoreError::InvalidName { .. }
-                | StoreError::InvalidAppId { .. }
-                | StoreError::InTheWay { .. }
-                | StoreError::InvalidVariable { .. }
-                | StoreError::UnwritableValue { .. }
-                | StoreError::UnknownApp { .. }
-                | StoreError::SharedFile { .. }
-                | StoreError::AppExists { .. }
-                | StoreError::InvalidPath { .. }
-                | StoreError::ThroughFile { .. }
-                | StoreError::OutsideApp { .. }
-                | StoreError::HiddenFile { .. }
-                | StoreError::BrokenSymlink { .. }
-                | StoreError::NoSuchFile { .. }
-                | StoreError::NotAFile { .. }
-                | StoreError::TooLarge { .. }
-                | StoreError::Binary { .. }
-                | StoreError::NotUtf8Text { .. }
-                | StoreError::FileExists { .. }
-                | StoreError::FileAppeared { .. }
-                | StoreError::Interrupted { .. }
-                | StoreError::InvalidFile { .. }
-                | StoreError::Rejected { .. }
-                | StoreError::Unchecked { .. }),
-            ) => {
-                return Err(Failure::logged(ErrorCode::AppsUnreadable, &error));
-            }
+            Err(error) => return Err(StoreFiles::failure(ErrorCode::AppsUnreadable, &error)),
         };
 
         match app {
@@ -164,10 +142,11 @@ services:
                 | ComposeError::Unchecked { .. } => Failure::logged(failed(), &error),
             })?;
         self.swarm.remove_on_uninstall(&app.id).await;
-        self.store
-            .uninstall_app(&app.id)
-            .await
-            .map_err(|error| Failure::logged(failed(), &error))?;
+        let uninstalled = self.store.uninstall_app(&app.id).await;
+
+        // The check below reads the apps again; the route tells the rest of the server.
+        self.files.apps_changed();
+        uninstalled.map_err(|error| Failure::logged(failed(), &error))?;
 
         match self.find(&app.id).await? {
             Some(uninstalled) if !uninstalled.installed => Ok(uninstalled),

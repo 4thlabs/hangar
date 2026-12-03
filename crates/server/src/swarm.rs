@@ -7,7 +7,7 @@ mod deploy;
 mod routes;
 mod views;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
 use futures::{StreamExt, stream};
@@ -16,8 +16,8 @@ use hangar_api::{
     SwarmInit, SwarmJoin,
 };
 use hangar_core::{
-    DataDir, Docker, DockerError, GlobalEnv, JoinRequest, LabelChanges, NodeRefusal, Runtime,
-    Secrets, StackCommand, StackError, StackPresence, Stacks, Store, SwarmError,
+    Docker, DockerError, JoinRequest, LabelChanges, NodeRefusal, Runtime, Secrets, StackCommand,
+    StackError, StackPresence, Stacks, SwarmError,
 };
 use quoll::{Error, Events, Result};
 use regex::Regex;
@@ -28,6 +28,7 @@ use crate::docker::{DockerState, LoadFailed};
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
 use crate::store::CommandLog;
+use crate::store_files::StoreFiles;
 use views::SwarmViews;
 
 /// An address a node is reached at: a host, `host:port`, `[ipv6]:port` or an interface's name, as `eth0`. ASCII, as the
@@ -40,14 +41,14 @@ static JOIN_TOKEN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^SWMTKN-1-[A-Za-z0-9_-]{1,255}$").expect("the pattern is valid"));
 
 /// What the routes of the swarm run on: the Docker state, whose cache keeps the swarm and whose client changes it,
-/// the stacks of the installed apps, the store, which says which can run in the swarm, the notifications of a
+/// the stacks of the installed apps, the store's files, which say which can run in the swarm, the notifications of a
 /// deploy's end, and the apps each command holds. Shared: `App` holds it in an `Arc`.
 #[derive(Debug)]
 pub(crate) struct SwarmState {
     docker: Arc<DockerState>,
     stacks: Stacks<Runtime>,
-    store: Store<Runtime>,
-    data_dir: DataDir,
+    /// The store's files, as the server keeps them.
+    files: StoreFiles,
     notifier: Notifier,
     locks: Arc<AppLocks>,
 }
@@ -60,6 +61,7 @@ impl SwarmState {
     /// `notifier`, and a deploy or a removal holding its app in `locks`.
     pub(crate) fn new(
         settings: &Settings,
+        files: StoreFiles,
         runtime: Runtime,
         docker: Arc<DockerState>,
         notifier: Notifier,
@@ -68,12 +70,7 @@ impl SwarmState {
         Arc::new(Self {
             docker,
             stacks: Stacks::new(settings.data_dir.clone(), runtime.clone()),
-            store: Store::new(
-                settings.store_url.clone(),
-                settings.data_dir.clone(),
-                runtime,
-            ),
-            data_dir: settings.data_dir.clone(),
+            files,
             notifier,
             locks,
         })
@@ -99,10 +96,10 @@ impl SwarmState {
     /// The installed apps that can run in the swarm, by id.
     async fn manageable(&self) -> Result<BTreeSet<String>> {
         let apps = self
-            .store
+            .files
             .installed_apps()
             .await
-            .map_err(|error| Failure::store(ErrorCode::AppsUnreadable, &error))?;
+            .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
 
         Ok(apps
             .into_iter()
@@ -371,13 +368,13 @@ impl SwarmState {
     /// The values a deploy's output may echo, which the page must not see: those of `.env.global` and of the server's
     /// environment.
     async fn secrets(&self) -> Secrets {
-        let variables = GlobalEnv::new(&self.data_dir).read().await.unwrap_or_else(|error| {
+        let variables = self.files.env().await.unwrap_or_else(|error| {
             tracing::warn!(
                 error = %Failure::chain(&error),
                 "could not read .env.global: the output of a deploy is masked of the server's environment alone"
             );
 
-            BTreeMap::new()
+            Arc::default()
         });
 
         Secrets::with_environment(&variables)
