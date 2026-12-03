@@ -24,7 +24,7 @@ use regex::Regex;
 
 use crate::Settings;
 use crate::app_locks::AppLocks;
-use crate::docker::DockerState;
+use crate::docker::{DockerState, LoadFailed};
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
 use crate::store::CommandLog;
@@ -261,9 +261,12 @@ impl SwarmState {
     }
 
     /// Removes the stack of `app`, which an uninstall holds, when this node is a manager and the swarm runs one of it,
-    /// as far as the cache tells. A failure leaves the stack, and is logged and notified, as the app must still be able
-    /// to leave Hangar: only a manager can remove a stack.
+    /// as the daemon tells it now: the swarm is read again first, as a stack may have been deployed or removed outside
+    /// Hangar since the view kept, a settle's wait at most. A failure leaves the stack, and is logged and notified, as
+    /// the app must still be able to leave Hangar: only a manager can remove a stack.
     pub(crate) async fn remove_on_uninstall(&self, app: &str) {
+        self.docker.settle_swarm().await;
+
         let has_stack = match self.docker.swarm().await {
             Ok(view) => match &*view {
                 hangar_core::SwarmView::Manager(cluster) => {
@@ -421,8 +424,8 @@ impl SwarmState {
 
     /// The answer of a read of the swarm from the cache that failed.
     fn load_failed(error: &quoll_cache::Error) -> Error {
-        match error.downcast_ref::<SwarmError>() {
-            Some(error) => Self::refused(error, &Secrets::default()),
+        match error.downcast_ref::<LoadFailed<SwarmError>>() {
+            Some(failed) => Self::refused(failed.error(), &Secrets::default()),
             None => DockerState::unavailable("swarm", error),
         }
     }

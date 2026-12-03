@@ -9,7 +9,8 @@ mod stats;
 mod views;
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::error::Error as StdError;
+use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -40,18 +41,20 @@ pub(crate) struct DockerState {
     /// The swarm as this node sees it.
     swarm: Cache<Arc<SwarmView>>,
     changes: DockerChanges,
+    /// Run once, by the first [`follow`](DockerState::follow).
+    followed: Once,
 }
 
 impl DockerState {
     /// How long the containers and the images are kept, warm: the events reload them, and this is the net for a change
     /// they missed. Reloaded 54 s after each load ends; after a failure, 2 s later, doubled up to 60 s.
-    const CONTAINERS: Policy = Policy::fresh(Duration::from_secs(60))
+    const CONTAINERS: Policy = Policy::fresh(Self::CONTAINERS_FRESH)
         .stale(Duration::from_secs(120))
         .warm();
 
     /// How long the overview is kept, warm: it lists every image, container and volume of the host. Reloaded 270 s after
     /// each load ends; after a failure, 2 s later, doubled up to 300 s.
-    const OVERVIEW: Policy = Policy::fresh(Duration::from_secs(300))
+    const OVERVIEW: Policy = Policy::fresh(Self::OVERVIEW_FRESH)
         .stale(Duration::from_secs(3600))
         .warm();
 
@@ -59,7 +62,20 @@ impl DockerState {
     /// counts, then stale for ever, so that a page that comes back after a quiet spell is served the last view at once.
     /// It is not warm: the page reads it again at this pace, and a read past `fresh` reloads it behind its reader. After
     /// a failure, a stale read starts no reload for 2 s, doubled up to 10 s.
-    const SWARM: Policy = Policy::fresh(Duration::from_secs(10)).stale(Duration::MAX);
+    const SWARM: Policy = Policy::fresh(Self::SWARM_FRESH).stale(Duration::MAX);
+
+    /// How long the containers and the images are fresh, and the longest wait between two first loads that fail.
+    const CONTAINERS_FRESH: Duration = Duration::from_secs(60);
+
+    /// How long the overview is fresh, and the longest wait between two first loads that fail.
+    const OVERVIEW_FRESH: Duration = Duration::from_secs(300);
+
+    /// How long the swarm is fresh, and the longest wait between two first loads that fail.
+    const SWARM_FRESH: Duration = Duration::from_secs(10);
+
+    /// The wait after a first load that failed, doubled at each failure in a row up to the value's fresh: the backoff
+    /// quoll-cache gives a value it keeps.
+    const FIRST_RETRY: Duration = Duration::from_secs(2);
 
     /// How long a settle waits for its load: a daemon that hangs holds a command's next step that long at most, well
     /// under the client's deadline of 30 s, and the page reads what is kept until the load ends.
@@ -84,20 +100,26 @@ impl DockerState {
         let values = Cache::builder().source(&docker);
 
         Arc::new(Self {
-            containers: values
-                .expire_after(Self::CONTAINERS)
-                .build(|docker: Docker, _| async move { docker.containers().await.map(Arc::new) }),
+            containers: values.expire_after(Self::CONTAINERS).build(
+                |docker: Docker, _| async move {
+                    LoadFailed::named("containers", docker.containers().await)
+                },
+            ),
             images: values
                 .expire_after(Self::CONTAINERS)
-                .build(
-                    |docker: Docker, _| async move { docker.image_digests().await.map(Arc::new) },
-                ),
+                .build(|docker: Docker, _| async move {
+                    LoadFailed::named("images", docker.image_digests().await)
+                }),
             overview: values
                 .expire_after(Self::OVERVIEW)
-                .build(|docker: Docker, _| async move { docker.overview().await.map(Arc::new) }),
+                .build(|docker: Docker, _| async move {
+                    LoadFailed::named("overview", docker.overview().await)
+                }),
             swarm: values
                 .expire_after(Self::SWARM)
-                .build(|docker: Docker, _| async move { docker.swarm().await.map(Arc::new) }),
+                .build(|docker: Docker, _| async move {
+                    LoadFailed::named("swarm", docker.swarm().await)
+                }),
             docker,
             store: Store::new(
                 settings.store_url.clone(),
@@ -106,6 +128,7 @@ impl DockerState {
             ),
             registry: Mutex::new(Arc::default()),
             changes,
+            followed: Once::new(),
         })
     }
 
@@ -137,8 +160,8 @@ impl DockerState {
         Self::settled("containers", self.containers.refresh()).await;
     }
 
-    /// Reads the swarm again after a change this server made, and resolves once the cache holds it: a page that reads
-    /// it then is served the change. It resolves after [`SETTLE`](Self::SETTLE) at most, as [`settle`](Self::settle).
+    /// Reads the swarm again after a change this server made, or before a decision on it, and resolves once the cache
+    /// holds it: a page or a caller that reads it then is served the swarm as it is. It resolves after [`SETTLE`](Self::SETTLE) at most, as [`settle`](Self::settle).
     pub(crate) async fn settle_swarm(&self) {
         Self::settled("swarm", self.swarm.refresh()).await;
     }
@@ -153,7 +176,8 @@ impl DockerState {
                 error = %Failure::chain(&error),
                 "a value of the Docker daemon could not be read again after a change: its page reads what is kept"
             ),
-            Err(_) => tracing::warn!(
+            // At debug: a healthy daemon may take that long on a large host, and its events follow.
+            Err(_) => tracing::debug!(
                 value,
                 wait = ?Self::SETTLE,
                 "a value of the Docker daemon was not read again in time after a change: its page reads what is \
@@ -224,17 +248,57 @@ impl DockerState {
     }
 
     /// Loads every value now, which keeps the warm ones warm from then on, tells what follows the containers when a
-    /// reload changes them, and follows the daemon's events, which reload what they make stale, until the server stops.
-    /// Called once, by `App::start`. When the daemon refuses its events for good, as with a 403, the values are still
-    /// kept warm.
+    /// reload changes them, and follows the daemon's events, which reload what they make stale, until the server stops;
+    /// once, however many times it is called. A value whose first load fails is tried again until one succeeds: when
+    /// the daemon refuses its events for good, as with a 403, the values are still loaded, then kept warm.
     pub(crate) fn follow(self: &Arc<Self>) {
-        // Each load runs whether its refresh is awaited or not.
-        drop(self.containers.refresh());
-        drop(self.images.refresh());
-        drop(self.overview.refresh());
-        drop(self.swarm.refresh());
-        tokio::spawn(Self::tell(self.containers.changes(), self.changes.clone()));
-        tokio::spawn(Arc::clone(self).events());
+        self.followed.call_once(|| {
+            tokio::spawn(Self::first_load(
+                "containers",
+                self.containers.clone(),
+                Self::CONTAINERS_FRESH,
+            ));
+            tokio::spawn(Self::first_load(
+                "images",
+                self.images.clone(),
+                Self::CONTAINERS_FRESH,
+            ));
+            tokio::spawn(Self::first_load(
+                "overview",
+                self.overview.clone(),
+                Self::OVERVIEW_FRESH,
+            ));
+            tokio::spawn(Self::first_load(
+                "swarm",
+                self.swarm.clone(),
+                Self::SWARM_FRESH,
+            ));
+            tokio::spawn(Self::tell(self.containers.changes(), self.changes.clone()));
+            tokio::spawn(Arc::clone(self).events());
+        });
+    }
+
+    /// Loads `value` of `cache` until a load succeeds, waiting [`FIRST_RETRY`](Self::FIRST_RETRY) after a failure,
+    /// doubled at each one up to `longest`. quoll-cache tries again on its own only a value it keeps: a value that was
+    /// never loaded is loaded by its next read alone.
+    async fn first_load<V: Clone + Send + Sync + 'static>(
+        value: &'static str,
+        cache: Cache<V>,
+        longest: Duration,
+    ) {
+        let mut wait = Self::FIRST_RETRY;
+
+        while let Err(error) = cache.refresh().await {
+            // The cache logs no failure that a caller awaits.
+            tracing::warn!(
+                value,
+                error = %Failure::chain(&error),
+                retry_in = ?wait,
+                "a value of the Docker daemon could not be loaded at the start: it is tried again"
+            );
+            tokio::time::sleep(wait).await;
+            wait = wait.saturating_mul(2).min(longest);
+        }
     }
 
     /// Tells `changes` of the containers first kept, then each time a load keeps containers that differ from the ones
@@ -274,6 +338,30 @@ impl DockerState {
     /// The changes from now on.
     pub(crate) fn subscribe(&self) -> broadcast::Receiver<DockerChange> {
         self.changes.subscribe()
+    }
+}
+
+/// A failed load of one of the values kept, named: the cache's own log of a failure no reader waits for, and the
+/// error of one a reader waits for, say which value failed, even when its error says nothing of it.
+#[derive(Debug, thiserror::Error)]
+#[error("the {value} could not be loaded from the Docker daemon")]
+pub(crate) struct LoadFailed<E> {
+    /// What was loaded.
+    value: &'static str,
+    /// Why it failed.
+    #[source]
+    error: E,
+}
+
+impl<E: StdError + Send + Sync + 'static> LoadFailed<E> {
+    /// The value `loaded` gives, in an `Arc`, or its error named `value`.
+    fn named<T>(value: &'static str, loaded: Result<T, E>) -> Result<Arc<T>, Self> {
+        loaded.map(Arc::new).map_err(|error| Self { value, error })
+    }
+
+    /// Why the load failed.
+    pub(crate) fn error(&self) -> &E {
+        &self.error
     }
 }
 
@@ -416,6 +504,21 @@ mod tests {
         state.settle().await;
 
         assert_eq!(alpha_state(&state).await, ContainerState::Exited);
+    }
+
+    #[tokio::test]
+    async fn names_the_value_whose_load_failed_before_the_daemon_s_error() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let containers = Arc::new(Mutex::new(Value::Null));
+        let state = state(&dir, &containers).await;
+        let error = state.containers().await.expect_err("the daemon fails");
+        let chain = crate::failure::Failure::chain(&error);
+
+        assert!(
+            chain.starts_with("the containers could not be loaded from the Docker daemon: "),
+            "{chain}"
+        );
+        assert!(chain.len() > "the containers could not be loaded from the Docker daemon: ".len());
     }
 
     #[tokio::test(start_paused = true)]

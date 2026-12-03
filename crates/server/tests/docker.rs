@@ -70,6 +70,8 @@ struct FakeDaemon {
     gate: tokio::sync::Mutex<()>,
     /// Set, the lists and the info answer a 500, as a daemon that went down.
     is_down: AtomicBool,
+    /// Set, the events answer a 403, as a socket proxy that forbids them.
+    refuses_events: AtomicBool,
 }
 
 impl FakeDaemon {
@@ -284,6 +286,14 @@ impl FakeDaemon {
 
     /// The events the test sends, on the first connection; the others wait forever.
     async fn events(State(daemon): State<Arc<Self>>) -> Response {
+        if daemon.refuses_events.load(Ordering::SeqCst) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "message": "the events are forbidden" })),
+            )
+                .into_response();
+        }
+
         let receiver = daemon
             .events
             .lock()
@@ -1146,7 +1156,8 @@ async fn loads_at_once_for_a_read_with_no_value_whatever_the_wait_after_a_failur
 
     daemon.set_down(true);
     app.start().await;
-    // The start's load and the events' connection's, both failed: the next waits 4 s.
+    // The start's load and the events' connection's, both failed: the start's is tried again 2 s after its failure,
+    // and nothing else loads before.
     daemon.answered(|daemon| daemon.asked().len() >= 2).await;
 
     let read = Instant::now();
@@ -1243,4 +1254,66 @@ async fn streams_the_usage_of_a_container_that_starts_while_it_is_followed() -> 
     })
     .await;
     Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn loads_each_value_at_the_start_until_the_daemon_answers_with_its_events_refused() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (_server, app) = fixture.serve(docker(&docker_host)).await;
+    let clock = advancing_clock(FINE);
+
+    daemon.refuses_events.store(true, Ordering::SeqCst);
+    daemon.set_down(true);
+
+    let started = Instant::now();
+
+    app.start().await;
+    // Failed at 0, then 2 s, 4 s and 8 s after each failure: the next is due at 30 s.
+    tokio::time::sleep_until(started + Duration::from_secs(20)).await;
+
+    let asked = daemon.asked();
+    let due = [2, 4, 8].map(Duration::from_secs);
+
+    assert_eq!(asked.len(), 4, "{:?}", gaps(&asked));
+    assert!(
+        gaps(&asked)
+            .into_iter()
+            .zip(due)
+            .all(|(gap, due)| is_about(gap, due)),
+        "{:?}",
+        gaps(&asked)
+    );
+
+    daemon.set_down(false);
+    daemon.listed(1).await;
+
+    assert!(
+        is_about(started.elapsed(), Duration::from_secs(30)),
+        "{:?}",
+        started.elapsed()
+    );
+
+    // Loaded: kept warm from then on, its next load 54 s after this one.
+    tokio::time::sleep_until(started + Duration::from_secs(80)).await;
+
+    assert_eq!(daemon.asked().len(), 5, "{:?}", gaps(&daemon.asked()));
+    clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn follows_the_daemon_once_however_many_times_the_server_starts() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (_server, app) = fixture.serve(docker(&docker_host)).await;
+    let clock = advancing_clock(FINE);
+    let started = Instant::now();
+
+    app.start().await;
+    app.start().await;
+    tokio::time::sleep_until(started + Duration::from_secs(3)).await;
+
+    // Once at the start, once as the events connect: a second start would load each once more.
+    assert_eq!(daemon.loads(), Loads::each(2));
+    clock.abort();
 }

@@ -752,6 +752,58 @@ async fn removes_a_stack_and_an_uninstalled_app_s_stack_after_its_compose_projec
 }
 
 #[tokio::test]
+async fn removes_on_an_uninstall_a_stack_deployed_outside_hangar_since_the_swarm_was_read() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+    let api = fixture.serve(&docker_host, "none").await;
+
+    // Kept, and fresh for 10 s: alpha runs in no stack.
+    api.swarm().view().await.expect("the swarm");
+    daemon.on(
+        "GET /services",
+        &json!([{
+            "ID": "s2",
+            "Spec": { "Name": "alpha_web", "Labels": { "com.docker.stack.namespace": "alpha" } },
+            "ServiceStatus": { "RunningTasks": 1, "DesiredTasks": 1 },
+        }]),
+    );
+    api.store().uninstall("alpha").await.expect("uninstalled");
+
+    let calls = fixture.docker_calls();
+
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(calls[0].ends_with(" down"), "{calls:?}");
+    assert_eq!(calls[1], "stack rm alpha");
+}
+
+#[tokio::test]
+async fn removes_no_stack_on_an_uninstall_once_it_was_removed_outside_hangar() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+
+    daemon.on(
+        "GET /services",
+        &json!([{
+            "ID": "s2",
+            "Spec": { "Name": "alpha_web", "Labels": { "com.docker.stack.namespace": "alpha" } },
+            "ServiceStatus": { "RunningTasks": 1, "DesiredTasks": 1 },
+        }]),
+    );
+
+    let api = fixture.serve(&docker_host, "none").await;
+
+    // Kept, and fresh for 10 s: alpha runs in a stack.
+    api.swarm().view().await.expect("the swarm");
+    daemon.on("GET /services", &json!([]));
+    api.store().uninstall("alpha").await.expect("uninstalled");
+
+    let calls = fixture.docker_calls();
+
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].ends_with(" down"), "{calls:?}");
+}
+
+#[tokio::test]
 async fn lists_a_stack_s_tasks_and_refuses_the_logs_of_a_service_it_does_not_have() {
     let fixture = Fixture::new();
     let (_daemon, docker_host) = FakeDaemon::serve().await;
