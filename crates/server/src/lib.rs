@@ -19,6 +19,7 @@ mod backups;
 mod compose;
 mod docker;
 mod failure;
+mod follow;
 mod health;
 mod jobs;
 mod notifications;

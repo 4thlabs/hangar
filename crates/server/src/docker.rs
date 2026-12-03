@@ -2,7 +2,8 @@
 //! containers of the compose projects, which the projects and each project's detail are made of, the registry digests
 //! of the images on the host, the usage of the whole host, and the swarm. What the registries served at the last image
 //! check tells which apps have an update. A page reads its route again every so often, and after the server's own
-//! commands. The logs and the stats are streams of the daemon's, never kept.
+//! commands, and a follow stream tells it of each change. The logs and the stats are streams of the daemon's, never
+//! kept.
 
 mod routes;
 mod stats;
@@ -184,9 +185,38 @@ impl DockerState {
         Arc::clone(&self.registry())
     }
 
-    /// Keeps what the registries served at an image check: the next read of the apps says which have an update.
+    /// Keeps what the registries served at an image check, and tells it as [`DockerChange::Images`]: the next read of
+    /// the apps says which have an update.
     pub(crate) fn keep_registry_digests(&self, digests: RegistryDigests) {
         *self.registry() = Arc::new(digests);
+        self.changes.send(DockerChange::Images);
+    }
+
+    /// Tells what follows the changes of what the server keeps of Docker that `change` happened, as a compose batch
+    /// that starts or ends.
+    pub(crate) fn changed(&self, change: DockerChange) {
+        self.changes.send(change);
+    }
+
+    /// Follows the containers: their state, then each change, and their failures.
+    pub(crate) fn containers_changes(&self) -> Changes<Arc<ComposeContainers>> {
+        self.containers.changes()
+    }
+
+    /// Follows the registry digests of the images on the host: their state, then each change, and their failures.
+    pub(crate) fn images_changes(&self) -> Changes<Arc<ImageDigests>> {
+        self.images.changes()
+    }
+
+    /// Follows the usage of the whole host: its state, then each change, and its failures.
+    pub(crate) fn overview_changes(&self) -> Changes<Arc<DockerOverview>> {
+        self.overview.changes()
+    }
+
+    /// Follows the swarm, which keeps it reloaded at 9/10 of its fresh while the [`Changes`] lives: its state, then
+    /// each change, and its failures.
+    pub(crate) fn swarm_changes(&self) -> Changes<Arc<SwarmView>> {
+        self.swarm.changes()
     }
 
     /// The installed `apps` that one of `containers` runs an image of that the registry has moved past, at the last
@@ -400,16 +430,21 @@ impl<E: StdError + Send + Sync + 'static> LoadFailed<E> {
     }
 }
 
-/// What changed of what the server keeps of Docker, for what follows it in the server, as the stats feed, which reads
-/// the installed containers again.
+/// What changed of what the server keeps of Docker, for what follows it in the server: the stats feed, which reads
+/// the installed containers again, and the follow streams of the pages, which take the images and the batches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DockerChange {
     /// The containers, or which apps are installed.
     Containers,
+    /// What the registries served at an image check.
+    Images,
+    /// The compose batches: one started or ended.
+    Batches,
 }
 
 /// What changed of what the server keeps of Docker, for what follows it in the server: sent when a load changes the
-/// containers, and by the store when what is installed changed. Its clones send to the same followers.
+/// containers, by the store when what is installed changed, at an image check's end, and as a compose batch starts or
+/// ends. Its clones send to the same followers.
 #[derive(Debug, Clone)]
 pub(crate) struct DockerChanges(broadcast::Sender<DockerChange>);
 

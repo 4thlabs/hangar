@@ -811,3 +811,25 @@ async fn keeps_a_card_whole_through_a_reload_whose_every_owner_is_refused() -> q
     .await;
     Ok(())
 }
+
+#[tokio::test]
+async fn follows_the_card_its_route_reads() {
+    let url = forgejo(Asked::default()).await;
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: forgejo-ci, column: 2, url: '{url}', owners: [ana] }}\n"
+    ));
+
+    fixture.env("FORGEJO_API_KEY=forgejo-token\n");
+
+    let server = fixture.serve().await;
+    let key = server.key("forgejo-ci").await;
+
+    server
+        .follows_the_card_its_route_reads(
+            "forgejo",
+            &key,
+            "repositories=true&runs=true",
+            json!({ "repositories": true, "runs": true }),
+        )
+        .await;
+}

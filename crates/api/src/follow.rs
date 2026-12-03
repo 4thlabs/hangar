@@ -1,0 +1,189 @@
+//! What a page follows of what it shows: one stream per page, which tells it when to read a value again, and whether
+//! the value's last reload failed. A notice carries no value: each value's route stays its one source.
+
+use quoll::Events;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    BackrestRead, BeszelRead, FinnhubRead, ForgejoRead, FrigateRead, GithubRead, GluetunRead,
+    JellyfinRead, MinifluxRead, TcgCollectorRead,
+};
+
+/// What a page follows of the values the server reloads only while a page follows them: the cards it shows, and the
+/// swarm. The containers, the images, the overview and the batches are told to every stream.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct FollowRequest {
+    /// The cards the page shows, each as its route reads it.
+    pub cards: Vec<ShownCard>,
+    /// Whether the page shows the swarm.
+    pub swarm: bool,
+}
+
+/// A card a page shows: its service, as its route names it, the key of its placement, and its read, the query of its
+/// route. A card is followed only when its read is the one the route was given, field for field.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "service", rename_all = "kebab-case")]
+pub enum ShownCard {
+    /// A card of `GET /services/backrest/{widget}`.
+    Backrest {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: BackrestRead,
+    },
+    /// A card of `GET /services/beszel/{widget}`.
+    Beszel {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: BeszelRead,
+    },
+    /// A card of `GET /services/finnhub/{widget}`.
+    Finnhub {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: FinnhubRead,
+    },
+    /// A card of `GET /services/forgejo/{widget}`.
+    Forgejo {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: ForgejoRead,
+    },
+    /// A card of `GET /services/frigate/{widget}`.
+    Frigate {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: FrigateRead,
+    },
+    /// A card of `GET /services/github/{widget}`.
+    Github {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: GithubRead,
+    },
+    /// A card of `GET /services/gluetun/{widget}`.
+    Gluetun {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: GluetunRead,
+    },
+    /// A card of `GET /services/jellyfin/{widget}`.
+    Jellyfin {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: JellyfinRead,
+    },
+    /// A card of `GET /services/miniflux/{widget}`.
+    Miniflux {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: MinifluxRead,
+    },
+    /// A card of `GET /services/tcg-collector/{widget}`.
+    TcgCollector {
+        /// The placement's key.
+        widget: String,
+        /// The read.
+        read: TcgCollectorRead,
+    },
+}
+
+impl ShownCard {
+    /// Its service, as its route and [`Shown::Card`] name it: `finnhub`, `tcg-collector`.
+    pub fn service(&self) -> &'static str {
+        match self {
+            Self::Backrest { .. } => "backrest",
+            Self::Beszel { .. } => "beszel",
+            Self::Finnhub { .. } => "finnhub",
+            Self::Forgejo { .. } => "forgejo",
+            Self::Frigate { .. } => "frigate",
+            Self::Github { .. } => "github",
+            Self::Gluetun { .. } => "gluetun",
+            Self::Jellyfin { .. } => "jellyfin",
+            Self::Miniflux { .. } => "miniflux",
+            Self::TcgCollector { .. } => "tcg-collector",
+        }
+    }
+
+    /// The key of its placement.
+    pub fn widget(&self) -> &str {
+        match self {
+            Self::Backrest { widget, .. }
+            | Self::Beszel { widget, .. }
+            | Self::Finnhub { widget, .. }
+            | Self::Forgejo { widget, .. }
+            | Self::Frigate { widget, .. }
+            | Self::Github { widget, .. }
+            | Self::Gluetun { widget, .. }
+            | Self::Jellyfin { widget, .. }
+            | Self::Miniflux { widget, .. }
+            | Self::TcgCollector { widget, .. } => widget,
+        }
+    }
+
+    /// What the stream names it.
+    pub fn shown(&self) -> Shown {
+        Shown::Card {
+            service: self.service().to_owned(),
+            widget: self.widget().to_owned(),
+        }
+    }
+}
+
+/// A value a page shows, as the stream names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum Shown {
+    /// The containers, or the store's apps: the projects and each project's detail.
+    Containers,
+    /// The images, or what the registries served at an image check: which apps have an update.
+    Images,
+    /// The usage of the whole host.
+    Overview,
+    /// The compose batches, as one starts or ends.
+    Batches,
+    /// The swarm, its nodes and its stacks.
+    Swarm,
+    /// A card: `service` as its route names it (`finnhub`, `tcg-collector`), `widget` its placement's key.
+    Card {
+        /// The service.
+        service: String,
+        /// The placement's key.
+        widget: String,
+    },
+}
+
+/// What the stream tells of a value: read it again, unless its last reload failed, which the page marks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Change {
+    /// The value.
+    #[serde(flatten)]
+    pub shown: Shown,
+    /// Its last reload failed: the page keeps the value it has, with a "disconnected" mark, until one succeeds. The
+    /// error is the server's log's, never sent.
+    pub failing: bool,
+}
+
+quoll::group! {
+    /// What a page follows of what it shows.
+    #[auth(crate::Session)]
+    pub group Follow {
+        /// The changes of what a page shows, until it closes the stream: first the state of each value, then each
+        /// change. The containers, the images, the overview and the batches are told to every stream; the swarm when
+        /// `swarm` is true; each card of `cards` whose key `hangar.yml` places, as a widget of its service, the others
+        /// left out. A card and the swarm are reloaded while a page follows them, a card at 9/10 of its `ttl`, and
+        /// never while none does.
+        POST "/follow" => follow(request: &FollowRequest) -> Events<Change>;
+    }
+}

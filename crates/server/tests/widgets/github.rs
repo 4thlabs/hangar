@@ -5,15 +5,16 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use hangar_api::Follow as _;
 use hangar_api::Services as _;
-use hangar_api::{GithubData, GithubRead, GithubRelease};
+use hangar_api::{Change, FollowRequest, GithubData, GithubRead, GithubRelease, Shown};
 use hangar_server::Settings;
 use http::StatusCode;
 use serde_json::json;
 
 use std::time::Duration;
 
-use super::{Calls, Down, Fixture, Server, keeps_through_a_failed_reload};
+use super::{Calls, Down, Fixture, Server, card_changes, keeps_through_a_failed_reload};
 
 /// A GitHub on port 0 with a release of `4thlabs/hangar` and one of `glanceapp/glance`, none of any other repository,
 /// and a 500 for `4thlabs/broken`; it counts its calls; its URL.
@@ -368,4 +369,70 @@ async fn fails_a_card_github_refuses_every_repository_of_rather_than_leave_them_
             "a 403 of no rate limit's headers, or a 451, on every repository: {repositories}"
         );
     }
+}
+
+#[tokio::test]
+async fn follows_the_card_its_route_reads() {
+    let (_fixture, server) = serve(
+        "  - { type: github-releases, column: 3, repositories: [4thlabs/hangar] }\n",
+        github(Calls::default()).await,
+    )
+    .await;
+    let key = server.key("github-releases").await;
+
+    server
+        .follows_the_card_its_route_reads(
+            "github",
+            &key,
+            "releases=true",
+            json!({ "releases": true }),
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn follows_no_card_hangar_yml_does_not_place_or_places_as_a_widget_of_another_service() {
+    let (_fixture, server) = serve(
+        "  - { type: github-releases, column: 3, repositories: [4thlabs/hangar] }\n  - { type: clock, column: 1 }\n",
+        github(Calls::default()).await,
+    )
+    .await;
+    let placements = server.placements().await;
+    let (github, clock) = (placements[0].key.clone(), placements[1].key.clone());
+
+    server
+        .api()
+        .services()
+        .github(&github, GithubRead { releases: true })
+        .await
+        .expect("read");
+
+    let request: FollowRequest = serde_json::from_value(json!({
+        "cards": [
+            { "service": "finnhub", "widget": github, "read": { "quotes": true } },
+            { "service": "github", "widget": clock, "read": { "releases": true } },
+            { "service": "github", "widget": "github-releases-1", "read": { "releases": true } },
+            { "service": "github", "widget": github, "read": { "releases": true } },
+        ],
+    }))
+    .expect("a body");
+    let mut changes = server
+        .api()
+        .follow()
+        .follow(&request)
+        .await
+        .expect("followed");
+    let told = card_changes(&mut changes, Duration::from_secs(1)).await;
+
+    assert_eq!(
+        told,
+        [Change {
+            shown: Shown::Card {
+                service: "github".to_owned(),
+                widget: github,
+            },
+            failing: false,
+        }],
+        "the card placed alone"
+    );
 }

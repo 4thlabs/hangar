@@ -20,11 +20,13 @@ use std::time::Duration;
 
 use axum::http::HeaderMap;
 use cookie::Cookie;
+use futures::StreamExt;
+use hangar_api::Follow as _;
 use hangar_api::WidgetType;
 use hangar_api::Widgets as _;
 use hangar_api::{
-    Api, ApiClient, Config as _, ConfigSource, Env as _, EnvChanges, ErrorCode, Session,
-    WidgetPlacement,
+    Api, ApiClient, Change, Config as _, ConfigSource, Env as _, EnvChanges, ErrorCode,
+    FollowRequest, Session, Shown, WidgetPlacement,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -241,6 +243,44 @@ impl Server {
         (status, headers, body)
     }
 
+    /// Reads the card of `service` placed as `key` through its route, with `query`, as the page writes its read, then
+    /// opens a follow stream of the card with `read`, its JSON as the page sends it, and checks the stream tells it at
+    /// its open: the body's read makes the key the route's query made. A follower of a key never loaded is told
+    /// nothing.
+    async fn follows_the_card_its_route_reads(
+        &self,
+        service: &str,
+        key: &str,
+        query: &str,
+        read: Value,
+    ) {
+        let (status, _, body) = self
+            .get(&format!("/api/services/{service}/{key}?{query}"))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+
+        let request: FollowRequest = serde_json::from_value(json!({
+            "cards": [{ "service": service, "widget": key, "read": read }],
+        }))
+        .expect("a body the page sends");
+        let mut changes = self
+            .api()
+            .follow()
+            .follow(&request)
+            .await
+            .expect("followed");
+        let card = Change {
+            shown: Shown::Card {
+                service: service.to_owned(),
+                widget: key.to_owned(),
+            },
+            failing: false,
+        };
+
+        assert_eq!(card_change(&mut changes).await, card);
+    }
+
     /// The code of the problem `GET path` answers, and its status.
     async fn problem(&self, path: &str) -> (StatusCode, Option<String>) {
         let (status, _, body) = self.get(path).await;
@@ -252,6 +292,42 @@ impl Server {
 
         (status, code)
     }
+}
+
+/// The next change of a card that `changes` tells, within 5 s: the stream tells the batches too, as every stream does.
+async fn card_change(changes: &mut quoll::Events<Change>) -> Change {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let change = changes
+                .next()
+                .await
+                .expect("the stream goes on")
+                .expect("a change");
+
+            if matches!(change.shown, Shown::Card { .. }) {
+                return change;
+            }
+        }
+    })
+    .await
+    .expect("a change of a card within 5 s")
+}
+
+/// The changes of cards that `changes` tells within `wait`, of the clock that runs.
+async fn card_changes(changes: &mut quoll::Events<Change>, wait: Duration) -> Vec<Change> {
+    let mut told = Vec::new();
+    let _ = tokio::time::timeout(wait, async {
+        while let Some(change) = changes.next().await {
+            let change = change.expect("a change");
+
+            if matches!(change.shown, Shown::Card { .. }) {
+                told.push(change);
+            }
+        }
+    })
+    .await;
+
+    told
 }
 
 /// How many times a fake service was called, which a test may wait on.
@@ -319,6 +395,11 @@ struct Down {
 impl Down {
     fn set(&self) {
         self.is_down.store(true, Ordering::SeqCst);
+    }
+
+    /// Answers again.
+    fn clear(&self) {
+        self.is_down.store(false, Ordering::SeqCst);
     }
 
     /// Whether a call fails, counted when it does.

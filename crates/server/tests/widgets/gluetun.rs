@@ -5,12 +5,15 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use std::time::Duration;
+
+use hangar_api::Follow as _;
 use hangar_api::Services as _;
-use hangar_api::{GluetunData, GluetunPublicIp, GluetunRead};
+use hangar_api::{FollowRequest, GluetunData, GluetunPublicIp, GluetunRead};
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::{Calls, Fixture, counted};
+use super::{Calls, Fixture, advance, card_change, card_changes, counted};
 
 /// A gluetun on port 0 whose control server answers `public_ip` to its key alone; its URL.
 async fn gluetun(public_ip: Value) -> String {
@@ -196,4 +199,104 @@ async fn reads_a_card_in_one_load_of_one_call_kept_for_its_ttl() -> quoll::Resul
 
     assert_eq!(calls.get(), 1, "the public address, once within the ttl");
     Ok(())
+}
+
+#[tokio::test]
+async fn follows_the_card_its_route_reads() {
+    let url = gluetun(json!({ "public_ip": "203.0.113.7" })).await;
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: gluetun-vpn-status, column: 1, url: '{url}' }}\n"
+    ));
+
+    fixture.env("GLUETUN_API_KEY=gluetun-key\n");
+
+    let server = fixture.serve().await;
+    let key = server.key("gluetun-vpn-status").await;
+
+    server
+        .follows_the_card_its_route_reads(
+            "gluetun",
+            &key,
+            "publicIp=true",
+            json!({ "publicIp": true }),
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn loads_a_card_followed_by_three_streams_once_per_9_10_of_its_ttl_and_never_once_they_end() {
+    let calls = Calls::default();
+    let url = gluetun_counted(json!({ "public_ip": "203.0.113.7" }), &calls).await;
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: gluetun-vpn-status, column: 1, ttl: 60, url: '{url}' }}\n"
+    ));
+
+    fixture.env("GLUETUN_API_KEY=gluetun-key\n");
+
+    let server = fixture.serve().await;
+    let key = server.key("gluetun-vpn-status").await;
+    let read = GluetunRead { public_ip: true };
+    let request: FollowRequest = serde_json::from_value(json!({
+        "cards": [{ "service": "gluetun", "widget": key, "read": { "publicIp": true } }],
+    }))
+    .expect("a body");
+
+    server
+        .api()
+        .services()
+        .gluetun(&key, read)
+        .await
+        .expect("read");
+
+    let mut streams = Vec::new();
+
+    for _ in 0..3 {
+        let mut changes = server
+            .api()
+            .follow()
+            .follow(&request)
+            .await
+            .expect("followed");
+
+        assert!(!card_change(&mut changes).await.failing, "the state first");
+        streams.push(changes);
+    }
+
+    // Reloaded 54 s after each load ends, once for the three: the same card, so no stream is told.
+    for loads in 2..=5 {
+        advance(Duration::from_secs(54)).await;
+        tokio::time::timeout(Duration::from_secs(5), calls.reached(loads))
+            .await
+            .unwrap_or_else(|_| panic!("reloaded while followed: {} calls", calls.get()));
+        // Counted as it is called: its load ends, which the next is counted from.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    advance(Duration::from_secs(30)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(calls.get(), 5, "one load per reload, whatever the streams");
+
+    for changes in &mut streams {
+        assert!(
+            card_changes(changes, Duration::from_millis(50))
+                .await
+                .is_empty(),
+            "the same card"
+        );
+    }
+
+    drop(streams);
+    // The server sees the streams closed.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    for _ in 0..24 {
+        advance(Duration::from_secs(3600)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    assert_eq!(
+        calls.get(),
+        5,
+        "nothing called over a day once nothing follows it"
+    );
 }

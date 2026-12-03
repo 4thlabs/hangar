@@ -14,8 +14,8 @@ use axum::routing::get;
 use cookie::Cookie;
 use futures::{Stream, StreamExt};
 use hangar_api::{
-    Api, ApiClient, Docker as _, ErrorCode, Job, JobQueue, Jobs as _, NotificationEvent,
-    NotificationMessage, Notifications as _, Session,
+    Api, ApiClient, Change, Docker as _, ErrorCode, Follow as _, FollowRequest, Job, JobQueue,
+    Jobs as _, NotificationEvent, NotificationMessage, Notifications as _, Session, Shown,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -317,4 +317,46 @@ async fn answers_a_404_for_a_run_it_does_not_keep() {
             Some(ErrorCode::UnknownJobRun { run: 7 })
         );
     }
+}
+
+#[tokio::test]
+async fn tells_a_follow_stream_the_images_at_the_end_of_an_image_check() -> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (server, app) = fixture.serve(&daemon().await).await;
+    let api = server.api();
+    let mut changes = api.follow().follow(&FollowRequest::default()).await?;
+    let images = async |changes: &mut quoll::Events<Change>| loop {
+        let change = next("a change", changes).await?;
+
+        if change.shown == Shown::Images {
+            return Ok::<_, quoll::Error>(change);
+        }
+    };
+
+    // Never loaded before the check: no state to tell.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), images(&mut changes))
+            .await
+            .is_err(),
+        "nothing before the check"
+    );
+
+    app.start_jobs().await;
+
+    assert_eq!(
+        images(&mut changes).await?,
+        Change {
+            shown: Shown::Images,
+            failing: false,
+        }
+    );
+    assert!(
+        api.docker()
+            .projects()
+            .await?
+            .iter()
+            .any(|project| project.update_available),
+        "kept by then"
+    );
+    Ok(())
 }

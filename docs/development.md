@@ -258,6 +258,24 @@ that does not answer is a 503, `docker.unavailable`. An app the last image check
 **Update**, and the filter **Update** keeps those apps or the others (see [Jobs](#jobs)). An app's page shows its
 backups (see [Backups](#backups)), and a container's console comes with the terminal.
 
+`POST /api/follow` is the stream of the changes of what a page shows, in `crates/server/src/follow.rs`; no page opens it
+yet (#281 will). Its body names the cards the page shows, each by its service, its placement's key and its read, and
+whether it shows the swarm. Each event names a value to read again, `kind` and, for a card, `service` and `widget`, and
+`failing` when its last reload failed: the page keeps what it has, with a mark, and the error stays in the server's log.
+Its first events are the state of each value, then come its changes. Each value is told by what keeps it, so the stream
+keeps no state of its own. The containers have two sources: quoll-cache's `Changes` of the containers, which gives their
+state, each reload that changes them, the first failure of a row and the first success after it, and the `Changes` of
+the store's apps (`StoreFiles`), which tells an install, an uninstall, an app linked by hand and a `hangar.yml` edited by
+hand, each with the containers' own `failing`, read from a new follower's first state. The images are told by their
+`Changes`, and by the end of an image check, and the overview and the swarm by their `Changes`. The batches are no
+value of quoll-cache: they are told once at the open, then as a batch starts and ends. The image check and the batches
+reach the stream through `DockerChanges`, the server's broadcast, whose `Containers`, the stats feed's, the stream leaves
+to the two sources above. The containers, the images, the overview and the batches are told to every stream, the swarm
+to one that asks. A card is followed when `hangar.yml` places its key as a widget of its service, read once as the
+stream opens from the apps' copy, and left out otherwise. A followed card or swarm is reloaded at 9/10 of its fresh, as
+a warm value is, and no longer once the last stream that follows it closes. A reload that keeps the value tells nothing.
+The body's read of a card must be the one its route reads, field for field, or the stream follows a key nobody reads.
+
 **Apps → Up**, **Restart** and **Down** run `docker compose up -d`, with `--pull always` and `--force-recreate` as Up's
 menu ticks them, `restart` or `down` on the apps selected, or on an app from its page, as a batch: `POST
 /api/docker/compose` checks every app first, a 400 for a name compose does not take, a 404 for an app not installed,
@@ -413,7 +431,8 @@ is fresh for the widget's `ttl`, 30 minutes unless `hangar.yml` says, then serve
 its reader, for ever, until the server restarts: a service that stopped answering keeps its last answer. After a failed
 reload, a read starts no other one for 2 seconds, then twice as long at each failure, up to the `ttl`. A failed first
 load is not kept. A route keeps 1,000 cards at most, and the least recently read go first. Nothing is called without a
-reader: a card is not warm, nor loaded at the start. The readers of a card share one load, which runs on its own, so a
+reader or a follow stream: a card is not warm, nor loaded at the start, but is reloaded at 9/10 of its `ttl` while a
+stream follows it. The readers of a card share one load, which runs on its own, so a
 page that leaves does not cancel it. A read of a card takes `hangar.yml` from what the server keeps of it, before its
 cache, and its load the store's apps and `.env.global`, to resolve the service.
 

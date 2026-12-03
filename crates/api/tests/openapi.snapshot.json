@@ -188,6 +188,17 @@
           }
         ]
       },
+      "BackrestRead": {
+        "description": "What a card reads of Backrest, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "repositories": {
+            "default": false,
+            "description": "Its repositories, from its summary dashboard.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "BackrestRepository": {
         "description": "A repository of Backrest's, and its last backup.",
         "properties": {
@@ -367,6 +378,17 @@
         ],
         "type": "object"
       },
+      "BeszelRead": {
+        "description": "What a card reads of Beszel, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "systems": {
+            "default": false,
+            "description": "The systems the hub monitors.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "BeszelSystem": {
         "description": "A system Beszel monitors. Its readings are those of the last report, 0 when it gave none.",
         "properties": {
@@ -437,6 +459,109 @@
           "disk",
           "temperature",
           "cpuModel"
+        ],
+        "type": "object"
+      },
+      "Change": {
+        "description": "What the stream tells of a value: read it again, unless its last reload failed, which the page marks.",
+        "oneOf": [
+          {
+            "description": "The containers, or the store's apps: the projects and each project's detail.",
+            "properties": {
+              "kind": {
+                "const": "containers",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The images, or what the registries served at an image check: which apps have an update.",
+            "properties": {
+              "kind": {
+                "const": "images",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The usage of the whole host.",
+            "properties": {
+              "kind": {
+                "const": "overview",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The compose batches, as one starts or ends.",
+            "properties": {
+              "kind": {
+                "const": "batches",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The swarm, its nodes and its stacks.",
+            "properties": {
+              "kind": {
+                "const": "swarm",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card: `service` as its route names it (`finnhub`, `tcg-collector`), `widget` its placement's key.",
+            "properties": {
+              "kind": {
+                "const": "card",
+                "type": "string"
+              },
+              "service": {
+                "description": "The service.",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "service",
+              "widget"
+            ],
+            "type": "object"
+          }
+        ],
+        "properties": {
+          "failing": {
+            "description": "Its last reload failed: the page keeps the value it has, with a \"disconnected\" mark, until one succeeds. The\nerror is the server's log's, never sent.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "failing"
         ],
         "type": "object"
       },
@@ -3534,6 +3659,46 @@
         ],
         "type": "object"
       },
+      "FinnhubRead": {
+        "description": "What a card reads of Finnhub, in one call: each part asked is in the answer, the others are `null`. Each costs a\ncall per symbol, of the 60 a minute Finnhub's free plan gives, kept for the widget's `ttl`.",
+        "properties": {
+          "closes": {
+            "default": false,
+            "description": "The daily closes of each symbol over the last month.",
+            "type": "boolean"
+          },
+          "profiles": {
+            "default": false,
+            "description": "The company and the currency of each symbol.",
+            "type": "boolean"
+          },
+          "quotes": {
+            "default": false,
+            "description": "The quote of each symbol.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "FollowRequest": {
+        "description": "What a page follows of the values the server reloads only while a page follows them: the cards it shows, and the\nswarm. The containers, the images, the overview and the batches are told to every stream.",
+        "properties": {
+          "cards": {
+            "default": [],
+            "description": "The cards the page shows, each as its route reads it.",
+            "items": {
+              "$ref": "#/components/schemas/ShownCard"
+            },
+            "type": "array"
+          },
+          "swarm": {
+            "default": false,
+            "description": "Whether the page shows the swarm.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "ForgejoData": {
         "description": "Forgejo's parts, those the read asked for.",
         "properties": {
@@ -3562,6 +3727,22 @@
           "repositories",
           "runs"
         ],
+        "type": "object"
+      },
+      "ForgejoRead": {
+        "description": "What a card reads of Forgejo, in one call: each part asked is in the answer, the others are `null`. Both cover the\nwidget's `owners`, or every repository its key sees.",
+        "properties": {
+          "repositories": {
+            "default": false,
+            "description": "The repositories.",
+            "type": "boolean"
+          },
+          "runs": {
+            "default": false,
+            "description": "The runs that have not finished, in every repository that runs Actions.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "ForgejoRepository": {
@@ -3736,6 +3917,28 @@
         ],
         "type": "object"
       },
+      "FrigateRead": {
+        "description": "What a card reads of Frigate, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "events": {
+            "default": null,
+            "description": "The latest events, newest first: at most this many.",
+            "format": "uint32",
+            "maximum": 50,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "stats": {
+            "default": false,
+            "description": "How its detection runs: its cameras, its detectors.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "FrigateStats": {
         "description": "How Frigate's detection runs.",
         "properties": {
@@ -3782,6 +3985,17 @@
         "required": [
           "releases"
         ],
+        "type": "object"
+      },
+      "GithubRead": {
+        "description": "What a card reads of GitHub, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "releases": {
+            "default": false,
+            "description": "The latest release of each repository of the widget.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "GithubRelease": {
@@ -3869,6 +4083,17 @@
           "city",
           "country"
         ],
+        "type": "object"
+      },
+      "GluetunRead": {
+        "description": "What a card reads of gluetun, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "publicIp": {
+            "default": false,
+            "description": "Where the tunnel exits, from the control server.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "ImageCounts": {
@@ -4023,6 +4248,28 @@
           "productionYear",
           "imageId"
         ],
+        "type": "object"
+      },
+      "JellyfinRead": {
+        "description": "What a card reads of Jellyfin, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "counts": {
+            "default": false,
+            "description": "What the server holds, in every library.",
+            "type": "boolean"
+          },
+          "latest": {
+            "default": null,
+            "description": "The movies, episodes and albums added last that the widget's `user` may see, newest first, grouped as Jellyfin\ngroups them: at most this many.",
+            "format": "uint32",
+            "maximum": 100,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "Job": {
@@ -4400,6 +4647,28 @@
           "publishedAt",
           "isUnread"
         ],
+        "type": "object"
+      },
+      "MinifluxRead": {
+        "description": "What a card reads of Miniflux, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "entries": {
+            "default": null,
+            "description": "The newest entries, read or not, newest first: at most this many.",
+            "format": "uint32",
+            "maximum": 100,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unread": {
+            "default": false,
+            "description": "How many entries are unread, in every feed.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "NewApp": {
@@ -5613,6 +5882,281 @@
         ],
         "type": "object"
       },
+      "ShownCard": {
+        "description": "A card a page shows: its service, as its route names it, the key of its placement, and its read, the query of its\nroute. A card is followed only when its read is the one the route was given, field for field.",
+        "oneOf": [
+          {
+            "description": "A card of `GET /services/backrest/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/BackrestRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "backrest",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/beszel/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/BeszelRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "beszel",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/finnhub/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/FinnhubRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "finnhub",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/forgejo/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ForgejoRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "forgejo",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/frigate/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/FrigateRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "frigate",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/github/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/GithubRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "github",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/gluetun/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/GluetunRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "gluetun",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/jellyfin/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/JellyfinRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "jellyfin",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/miniflux/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/MinifluxRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "miniflux",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/tcg-collector/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/TcgCollectorRead"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "tcg-collector",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "SignInOptions": {
         "description": "What the sign-in page offers.",
         "properties": {
@@ -6445,6 +6989,22 @@
           "cards",
           "prices"
         ],
+        "type": "object"
+      },
+      "TcgCollectorRead": {
+        "description": "What a card reads of tcg-collector, in one call: each part asked is in the answer, the others are `null`. Both\ncover the cards the widget follows, in the order `hangar.yml` lists them.",
+        "properties": {
+          "cards": {
+            "default": false,
+            "description": "Each card, as the catalog has it, with its latest prices.",
+            "type": "boolean"
+          },
+          "prices": {
+            "default": false,
+            "description": "The prices of each card over the widget's `days`.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "TcgDailyPrices": {
@@ -8045,6 +8605,60 @@
         "summary": "Merges the changes into the file as it is on disk now, so that a variable added by hand meanwhile is kept, after a copy of it aside, `.env.global.<time>.bak`; and answers the variables written. A name compose does not take, or a value with a line break, is a 400, and nothing is written.",
         "tags": [
           "Env"
+        ]
+      }
+    },
+    "/api/follow": {
+      "post": {
+        "operationId": "follow_follow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-item": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Server-sent events, the data of each the JSON of an item, whose schema is `x-item`. A failure ends the stream with an event `problem`, whose data is a `Problem`."
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "summary": "The changes of what a page shows, until it closes the stream: first the state of each value, then each change. The containers, the images, the overview and the batches are told to every stream; the swarm when `swarm` is true; each card of `cards` whose key `hangar.yml` places, as a widget of its service, the others left out. A card and the swarm are reloaded while a page follows them, a card at 9/10 of its `ttl`, and never while none does.",
+        "tags": [
+          "Follow"
         ]
       }
     },
@@ -9703,8 +10317,12 @@
       "name": "Widgets"
     },
     {
-      "description": "The services the widgets read, one route each. A route takes the key of a placement of `GET /widgets` and a\nread, the parts of the service its card shows: each part asked is in the answer, the others are `null`. A card\nis kept by the widget's declaration and its read: fresh for the widget's `ttl`, 30 minutes unless `hangar.yml`\nsays, then served at once while it is read again behind the reader, for ever, until the server restarts: a\nservice that stops answering keeps its last answer. The card is what is kept: its parts are read in one load,\nand no call is kept or shared apart from it, so two cards that name one service each call it. Nothing is\ncalled without a reader. A 404 for a key the dashboard does not place, or that of a widget of\nanother service; a 400 for a read the query cannot hold, as a limit past its part's; a 502 when the service did\nnot answer a part asked, and no card is kept.",
+      "description": "The services the widgets read, one route each. A route takes the key of a placement of `GET /widgets` and a\nread, the parts of the service its card shows: each part asked is in the answer, the others are `null`. A card\nis kept by the widget's declaration and its read: fresh for the widget's `ttl`, 30 minutes unless `hangar.yml`\nsays, then served at once while it is read again behind the reader, for ever, until the server restarts: a\nservice that stops answering keeps its last answer. The card is what is kept: its parts are read in one load,\nand no call is kept or shared apart from it, so two cards that name one service each call it. Nothing is\ncalled without a reader, or a page that follows the card (`POST /follow`), which reloads it at 9/10 of its\n`ttl`. A 404 for a key the dashboard does not place, or that of a widget of\nanother service; a 400 for a read the query cannot hold, as a limit past its part's; a 502 when the service did\nnot answer a part asked, and no card is kept.",
       "name": "Services"
+    },
+    {
+      "description": "What a page follows of what it shows.",
+      "name": "Follow"
     },
     {
       "description": "Hangar's update of itself.",

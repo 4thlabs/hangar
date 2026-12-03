@@ -10,15 +10,20 @@ use axum::http::HeaderMap;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use hangar_api::Follow as _;
 use hangar_api::Services as _;
-use hangar_api::{FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead};
+use hangar_api::{
+    FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead, FollowRequest,
+};
 use hangar_server::Settings;
 use http::StatusCode;
 use serde_json::{Value, json};
 
 use std::time::Duration;
 
-use super::{Calls, Down, Fixture, Server, keeps_through_a_failed_reload};
+use super::{
+    Calls, Down, Fixture, Server, advance, card_change, card_changes, keeps_through_a_failed_reload,
+};
 
 /// A Finnhub on port 0 that answers its key alone. It quotes `AAPL`, with its profile and its closes, and `AIR.PA`,
 /// with no profile and its closes refused, as on the free plan; it knows no `NOPE`, and its plan quotes no `SAN.MC`, a
@@ -532,5 +537,84 @@ async fn shows_the_quotes_with_no_name_when_finnhub_refuses_every_profile() -> q
         StatusCode::OK,
         "every closes refused is the free plan: no curve"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn follows_the_card_its_route_reads() {
+    let fixture = Fixture::new("  - { type: stock-prices, column: 3, tickers: [AAPL] }\n");
+    let server = serve(
+        &fixture,
+        finnhub().await,
+        &[("FINNHUB_API_KEY", "finnhub-key")],
+    )
+    .await;
+    let key = server.key("stock-prices").await;
+
+    // The parts not asked left out of both, as the page leaves them out.
+    server
+        .follows_the_card_its_route_reads(
+            "finnhub",
+            &key,
+            "quotes=true&closes=true",
+            json!({ "quotes": true, "closes": true }),
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn tells_a_failing_card_once_over_its_failed_reloads_then_once_as_it_loads_again()
+-> quoll::Result<()> {
+    let down = Down::default();
+    let url = counting_down(Calls::default(), down.clone()).await;
+    let fixture = Fixture::new("  - { type: stock-prices, column: 3, ttl: 60, tickers: [AAPL] }\n");
+    let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
+    let key = server.key("stock-prices").await;
+    let read = FinnhubRead {
+        quotes: true,
+        profiles: true,
+        closes: false,
+    };
+    let request: FollowRequest = serde_json::from_value(json!({
+        "cards": [{ "service": "finnhub", "widget": key, "read": { "quotes": true, "profiles": true } }],
+    }))
+    .expect("a body");
+
+    server.api().services().finnhub(&key, read).await?;
+
+    let mut changes = server.api().follow().follow(&request).await?;
+
+    assert!(!card_change(&mut changes).await.failing, "the state first");
+
+    down.set();
+
+    // The reload 54 s after the load, then one 2, 4, 8, 16, 32 s after each failure: six failures.
+    advance(Duration::from_secs(54)).await;
+    tokio::time::timeout(Duration::from_secs(5), down.failed(1))
+        .await
+        .expect("the reload fails");
+    // Counted as it is called: its load ends, which the next wait is counted from.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    for (failures, wait) in (2..=6).zip([2, 4, 8, 16, 32]) {
+        advance(Duration::from_secs(wait)).await;
+        tokio::time::timeout(Duration::from_secs(5), down.failed(failures))
+            .await
+            .expect("tried again");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let told = card_changes(&mut changes, Duration::from_millis(200)).await;
+
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].failing, "the first failure of the row alone");
+
+    down.clear();
+    advance(Duration::from_secs(60)).await;
+
+    let told = card_changes(&mut changes, Duration::from_secs(1)).await;
+
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(!told[0].failing, "the same card, told as it loads again");
     Ok(())
 }

@@ -20,10 +20,11 @@ use axum::routing::get;
 use cookie::Cookie;
 use futures::{Stream, StreamExt, stream};
 use hangar_api::Docker as _;
+use hangar_api::Follow as _;
 use hangar_api::Swarm as _;
 use hangar_api::{
-    Api, ApiClient, Config as _, ConfigSource, ContainerHealth, ErrorCode, LogEvent, ProjectStatus,
-    ProjectSummary, Session, SwarmView,
+    Api, ApiClient, Change, Config as _, ConfigSource, ContainerHealth, ErrorCode, FollowRequest,
+    LogEvent, ProjectStatus, ProjectSummary, Session, Shown, SwarmView,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -1435,4 +1436,283 @@ async fn follows_the_daemon_once_however_many_times_the_server_starts() {
     // Once at the start, once as the events connect: a second start would load each once more.
     assert_eq!(daemon.loads(), Loads::each(2));
     clock.abort();
+}
+
+/// A follow stream of a page that shows no card, and the swarm when `swarm` says.
+async fn follow(api: &ApiClient, swarm: bool) -> quoll::Events<Change> {
+    api.follow()
+        .follow(&FollowRequest {
+            cards: Vec::new(),
+            swarm,
+        })
+        .await
+        .expect("followed")
+}
+
+/// What `changes` tells within `wait`.
+async fn told(changes: &mut quoll::Events<Change>, wait: Duration) -> Vec<Change> {
+    let mut told = Vec::new();
+    let _ = tokio::time::timeout(wait, async {
+        while let Some(change) = changes.next().await {
+            told.push(change.expect("a change"));
+        }
+    })
+    .await;
+
+    told
+}
+
+/// A change of `shown`, `failing` or not.
+fn change(shown: Shown, failing: bool) -> Change {
+    Change { shown, failing }
+}
+
+/// The changes of `shown` among `told`.
+fn of(told: &[Change], shown: &Shown) -> Vec<Change> {
+    told.iter()
+        .filter(|change| change.shown == *shown)
+        .cloned()
+        .collect()
+}
+
+/// The event of a container of `alpha` that died.
+fn alpha_died() -> Value {
+    json!({
+        "Type": "container",
+        "Action": "die",
+        "Actor": { "ID": alpha_id(), "Attributes": { "com.docker.compose.project": "alpha" } },
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn tells_a_stream_the_state_of_each_value_at_its_open_and_the_swarm_only_when_asked() {
+    let fixture = Fixture::new();
+    let (_daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock(FINE);
+
+    app.start().await;
+    // The start's loads, and the events' connection's.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    let mut page = follow(&api, false).await;
+    let mut told_page = told(&mut page, Duration::from_secs(1)).await;
+    let mut cluster = follow(&api, true).await;
+    let mut told_cluster = told(&mut cluster, Duration::from_secs(1)).await;
+    let key = |change: &Change| format!("{:?}", change.shown);
+
+    told_page.sort_by_key(key);
+    told_cluster.sort_by_key(key);
+
+    let mut values = vec![
+        change(Shown::Batches, false),
+        change(Shown::Containers, false),
+        change(Shown::Images, false),
+        change(Shown::Overview, false),
+    ];
+
+    assert_eq!(told_page, values, "each once, and no swarm");
+
+    values.push(change(Shown::Swarm, false));
+    assert_eq!(told_cluster, values, "with the swarm asked");
+    clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn tells_the_containers_once_per_burst_of_events_and_nothing_for_a_reload_that_keeps_them() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock(FINE);
+
+    app.start().await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    let mut changes = follow(&api, false).await;
+    let _state = told(&mut changes, Duration::from_secs(1)).await;
+    let containers = Shown::Containers;
+
+    daemon.set_state(&alpha_id(), "exited");
+
+    for _ in 0..5 {
+        events.send(alpha_died()).expect("the daemon follows");
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+
+    let burst = told(&mut changes, Duration::from_secs(2)).await;
+
+    assert_eq!(
+        of(&burst, &containers),
+        [change(Shown::Containers, false)],
+        "once for the burst, the stats feed's own notice not told again"
+    );
+
+    for _ in 0..5 {
+        events.send(alpha_died()).expect("the daemon follows");
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+
+    let kept = told(&mut changes, Duration::from_secs(2)).await;
+
+    assert!(
+        of(&kept, &containers).is_empty(),
+        "the same containers: {kept:?}"
+    );
+    clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn reloads_a_followed_swarm_every_9_s_and_no_more_once_its_stream_ends() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock(FINE);
+
+    app.start().await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    let before = daemon.loads().swarm;
+
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert_eq!(daemon.loads().swarm, before, "not followed, not reloaded");
+
+    let changes = follow(&api, true).await;
+
+    // Its last load is past 9 s: reloaded at once, then 9 s after each load ends.
+    tokio::time::sleep(Duration::from_millis(9500 * 3)).await;
+
+    let followed = daemon.loads().swarm;
+
+    assert!(
+        (before + 3..=before + 4).contains(&followed),
+        "{before} then {followed}"
+    );
+
+    drop(changes);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let ended = daemon.loads().swarm;
+
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(daemon.loads().swarm, ended, "no longer followed");
+    clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn tells_a_daemon_that_fails_once_over_its_failed_reloads_then_once_as_it_answers_again() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock(FINE);
+
+    app.start().await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    let mut changes = follow(&api, false).await;
+    let _state = told(&mut changes, Duration::from_secs(1)).await;
+    let failed = daemon.asked().len();
+
+    daemon.set_down(true);
+
+    // The containers' reload 54 s after their load, then a wait of 2 s doubled up to 60 s: several failures.
+    let down = told(&mut changes, Duration::from_secs(240)).await;
+
+    assert!(daemon.asked().len() >= failed + 5, "{:?}", daemon.asked());
+    assert_eq!(
+        of(&down, &Shown::Containers),
+        [change(Shown::Containers, true)],
+        "the first failure of the row alone"
+    );
+
+    // An app installed while the daemon fails: told, still failing, so that the page keeps its mark.
+    let installed = reqwest::Client::new()
+        .post(format!("{}/api/store/apps/beta/install", server.url))
+        .header(COOKIE, &server.cookie)
+        .header(ORIGIN, URL)
+        .send()
+        .await
+        .expect("the server answers");
+
+    assert_eq!(installed.status(), StatusCode::OK);
+    assert_eq!(
+        of(
+            &told(&mut changes, Duration::from_secs(1)).await,
+            &Shown::Containers
+        ),
+        [change(Shown::Containers, true)]
+    );
+
+    daemon.set_down(false);
+
+    let back = told(&mut changes, Duration::from_secs(90)).await;
+
+    assert_eq!(
+        of(&back, &Shown::Containers),
+        [change(Shown::Containers, false)],
+        "the same containers, told as they load again"
+    );
+    clock.abort();
+}
+
+#[tokio::test]
+async fn tells_the_containers_as_an_app_is_installed_or_hangar_yml_changes_by_hand()
+-> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (_daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, _) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+
+    api.docker().projects().await?;
+
+    let mut changes = follow(&api, false).await;
+
+    assert_eq!(
+        of(
+            &told(&mut changes, Duration::from_millis(500)).await,
+            &Shown::Containers
+        ),
+        [change(Shown::Containers, false)],
+        "the state, once"
+    );
+
+    let file = fixture.data.join("app-store/config/hangar.yml");
+    let source = fs::read_to_string(&file).expect("read");
+
+    fs::write(&file, source.replace("Media", "By hand")).expect("written");
+
+    let edited = within("a change of hangar.yml", async {
+        loop {
+            let change = changes.next().await.expect("the stream goes on")?;
+
+            if change.shown == Shown::Containers {
+                return Ok::<_, quoll::Error>(change);
+            }
+        }
+    })
+    .await?;
+
+    assert_eq!(edited, change(Shown::Containers, false));
+
+    let installed = reqwest::Client::new()
+        .post(format!("{}/api/store/apps/beta/install", server.url))
+        .header(COOKIE, &server.cookie)
+        .header(ORIGIN, URL)
+        .send()
+        .await
+        .expect("the server answers");
+
+    assert_eq!(installed.status(), StatusCode::OK);
+    assert_eq!(
+        of(
+            &told(&mut changes, Duration::from_millis(500)).await,
+            &Shown::Containers
+        ),
+        [change(Shown::Containers, false)],
+        "told once installed"
+    );
+    Ok(())
 }

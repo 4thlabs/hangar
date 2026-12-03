@@ -18,9 +18,10 @@ use cookie::Cookie;
 use futures::{Stream, StreamExt};
 use hangar_api::Compose as _;
 use hangar_api::Docker as _;
+use hangar_api::Follow as _;
 use hangar_api::{
-    Api, ApiClient, ComposeAction, ComposeBatch, ComposeEvent, ComposeOutcome, ComposeRequest,
-    ComposeStatus, ErrorCode, ErrorDetail,
+    Api, ApiClient, Change, ComposeAction, ComposeBatch, ComposeEvent, ComposeOutcome,
+    ComposeRequest, ComposeStatus, ErrorCode, ErrorDetail, FollowRequest, Shown,
 };
 use hangar_core::{Docker, Dotenv, PasswordHash, Runtime};
 use hangar_server::{App, Settings};
@@ -1030,4 +1031,76 @@ async fn refuses_a_batch_while_a_sync_of_the_store_runs() {
     .await;
 
     assert!(fixture.docker_calls().is_empty(), "the batch never ran");
+}
+
+/// The next change of the batches that `changes` tells, or `None` when none comes within `wait`.
+async fn batches_change(changes: &mut quoll::Events<Change>, wait: Duration) -> Option<Change> {
+    tokio::time::timeout(wait, async {
+        loop {
+            let change = changes
+                .next()
+                .await
+                .expect("the stream goes on")
+                .expect("a change");
+
+            if change.shown == Shown::Batches {
+                return change;
+            }
+        }
+    })
+    .await
+    .ok()
+}
+
+#[tokio::test]
+async fn tells_a_follow_stream_the_batches_at_its_open_and_as_a_batch_starts_and_ends()
+-> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (_, docker_host) = FakeDaemon::serve().await;
+    let behaviour = Behaviour {
+        hold: Some("alpha"),
+        ..Behaviour::default()
+    };
+    let server = fixture.serve(&docker_host, behaviour).await;
+    let api = server.api();
+    let batches = Change {
+        shown: Shown::Batches,
+        failing: false,
+    };
+    let mut changes = api.follow().follow(&FollowRequest::default()).await?;
+
+    assert_eq!(
+        batches_change(&mut changes, PATIENCE).await.as_ref(),
+        Some(&batches),
+        "at its open"
+    );
+    assert_eq!(
+        batches_change(&mut changes, Duration::from_millis(200)).await,
+        None,
+        "once"
+    );
+
+    let mut output = api.compose().run(&request(update(), &["alpha"])).await?;
+
+    assert!(matches!(next(&mut output).await, ComposeEvent::Batch(_)));
+    assert_eq!(
+        batches_change(&mut changes, PATIENCE).await.as_ref(),
+        Some(&batches),
+        "as it starts"
+    );
+    assert_eq!(
+        batches_change(&mut changes, Duration::from_millis(200)).await,
+        None,
+        "nothing while it runs"
+    );
+
+    fixture.release();
+    all(output).await;
+
+    assert_eq!(
+        batches_change(&mut changes, PATIENCE).await.as_ref(),
+        Some(&batches),
+        "as it ends"
+    );
+    Ok(())
 }
