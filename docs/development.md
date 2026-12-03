@@ -215,12 +215,15 @@ them warm: each is loaded again at 9/10 of its fresh after its last load ended, 
 images, 270 for the overview, so that none gets older than its fresh. After a failure, the next reload waits 2 seconds,
 doubled at each failure in a row up to a minute, five for the overview; a read with nothing to serve loads at once. A
 failure that no reader waits for is logged at warn, with `retry_in`, the time until the next reload. The swarm, fresh
-for 10 seconds and stale for 10 more, is not warm: it is loaded by the reads of `/cluster`, which reload it behind
-their reader once it is past its fresh, and by the daemon's events, never with no page and no event. A page never waits
-on the daemon, at the start or after a quiet spell. The server follows the daemon's events from its start too, and
-loads again what they make stale, whatever the wait after a failure: the events of a quarter of a second gathered in
-one load, two seconds for the overview; when the events are followed again after the daemon went away, everything is
-loaded again, and when the daemon refuses them for good, the values are still kept warm.
+for 10 seconds and then stale for ever, is not warm: it is loaded by the reads of `/cluster`, which get the last view at
+once, even after a quiet spell, and reload it behind them once it is past its fresh, and by the daemon's events, never
+with no page and no event. A page never waits on the daemon, at the start or after a quiet spell. Hangar's own
+commands, a compose batch after each app, an update, a change of the swarm, read again what they changed before they go
+on, 5 seconds at most: a daemon that hangs holds them no longer, and the page reads what is kept until the load ends.
+The server follows the daemon's events from its start too, and loads again what they make stale, whatever the wait
+after a failure: the events of a quarter of a second gathered in one load, two seconds for the overview; when the
+events are followed again after the daemon went away, everything is loaded again, and when the daemon refuses them for
+good, the values are still kept warm.
 
 The Docker pages read their routes again every 10 seconds while the tab is visible, and nothing while it is hidden: a
 change made outside Hangar shows within 10 seconds while the server follows the daemon's events, within about a minute

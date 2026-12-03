@@ -375,7 +375,7 @@ mod tests {
         .expect("the settings are valid");
         let path = std::env::var("PATH").unwrap_or_default();
         let runtime = Runtime::new().envs([("PATH", format!("{}:{path}", bin.display()))]);
-        // A daemon nobody reads: the settle after each app has nothing to read again.
+        // A daemon that refuses every connection: the settle after each app fails at once, and the batch goes on.
         let docker = Docker::with_host("tcp://127.0.0.1:9").expect("a client");
         let docker = DockerState::new(&settings, runtime.clone(), docker, DockerChanges::new());
 

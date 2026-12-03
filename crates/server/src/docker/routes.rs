@@ -56,7 +56,7 @@ impl DockerState {
     /// The ids of the containers of the installed apps, as the cache keeps them.
     pub(super) async fn installed_containers(&self) -> Result<HashSet<String>> {
         let (containers, installed) = tokio::join!(self.containers(), self.installed());
-        let containers = containers.map_err(|error| Self::unavailable(&error))?;
+        let containers = containers.map_err(|error| Self::unavailable("containers", &error))?;
         let installed = installed?;
         let projects: HashSet<&str> = installed.ids().collect();
 
@@ -68,15 +68,20 @@ impl DockerState {
             .collect())
     }
 
-    /// The answer of a failed read of the daemon, once logged whole.
-    pub(super) fn unavailable(error: &dyn StdError) -> Error {
-        Failure::logged(ErrorCode::DockerUnavailable, error)
+    /// The answer of a failed read of `value` from the daemon, once logged whole with what was read: the error of a
+    /// load that panicked, or was dropped, says nothing of its own of what it loaded.
+    pub(crate) fn unavailable(value: &'static str, error: &dyn StdError) -> Error {
+        let code = ErrorCode::DockerUnavailable;
+
+        tracing::error!(code = code.code(), value, error = %Failure::chain(error), "{}", code.message());
+
+        code.into()
     }
 
     /// Every installed app, by name.
     async fn projects(&self) -> Result<Vec<ProjectSummary>> {
         let (containers, installed) = tokio::join!(self.containers(), self.installed());
-        let containers = containers.map_err(|error| Self::unavailable(&error))?;
+        let containers = containers.map_err(|error| Self::unavailable("containers", &error))?;
         let installed = installed?;
         let outdated = self.outdated(&containers, &installed.apps).await;
 
@@ -90,7 +95,7 @@ impl DockerState {
     /// The installed app `project`, with its services.
     async fn project(&self, project: &str) -> Result<ProjectDetail> {
         let (containers, installed) = tokio::join!(self.containers(), self.installed());
-        let containers = containers.map_err(|error| Self::unavailable(&error))?;
+        let containers = containers.map_err(|error| Self::unavailable("containers", &error))?;
         let installed = installed?;
         let detail = containers
             .detail(project, installed.ids())
@@ -101,7 +106,7 @@ impl DockerState {
                 .into(),
                 other @ (DockerError::UnsupportedHost { .. }
                 | DockerError::UnsupportedTls
-                | DockerError::Daemon { .. }) => Self::unavailable(&other),
+                | DockerError::Daemon { .. }) => Self::unavailable("containers", &other),
             })?;
         let outdated = self.outdated(&containers, &installed.apps).await;
 
@@ -126,12 +131,12 @@ impl DockerState {
                 .into(),
                 other @ (DockerError::UnsupportedHost { .. }
                 | DockerError::UnsupportedTls
-                | DockerError::Daemon { .. }) => Self::unavailable(&other),
+                | DockerError::Daemon { .. }) => Self::unavailable("logs", &other),
             })?;
         let events = lines
             .map(|line| {
                 line.map(|line| LogEvent::Line { line })
-                    .map_err(|error| Self::unavailable(&error))
+                    .map_err(|error| Self::unavailable("logs", &error))
             })
             .chain(stream::once(async { Ok(LogEvent::End) }));
 
@@ -146,7 +151,7 @@ impl DockerState {
             .docker
             .stats()
             .await
-            .map_err(|error| Self::unavailable(&error))?;
+            .map_err(|error| Self::unavailable("stats", &error))?;
 
         Ok(Events::try_new(InstalledStats::follow(self, frames).await?))
     }
@@ -179,7 +184,7 @@ impl DockerServer for App {
             .docker
             .overview()
             .await
-            .map_err(|error| DockerState::unavailable(&error))?;
+            .map_err(|error| DockerState::unavailable("overview", &error))?;
 
         Ok(Response::new(Views::overview(&overview)))
     }

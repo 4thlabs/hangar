@@ -20,8 +20,10 @@ use axum::routing::get;
 use cookie::Cookie;
 use futures::{Stream, StreamExt, stream};
 use hangar_api::Docker as _;
+use hangar_api::Swarm as _;
 use hangar_api::{
     Api, ApiClient, ContainerHealth, ErrorCode, LogEvent, ProjectStatus, ProjectSummary, Session,
+    SwarmView,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -64,7 +66,7 @@ struct FakeDaemon {
     /// The reads of the info: one per load of the images, of the overview and of the swarm.
     infos: AtomicUsize,
     listed: Notify,
-    /// Held by a test, the lists wait until it lets go.
+    /// Held by a test, the lists and the info wait until it lets go.
     gate: tokio::sync::Mutex<()>,
     /// Set, the lists and the info answer a 500, as a daemon that went down.
     is_down: AtomicBool,
@@ -305,6 +307,7 @@ impl FakeDaemon {
     }
 
     async fn info(State(daemon): State<Arc<Self>>) -> Response {
+        drop(daemon.gate.lock().await);
         daemon.infos.fetch_add(1, Ordering::SeqCst);
         daemon.listed.notify_waiters();
 
@@ -941,6 +944,36 @@ async fn serves_the_apps_at_once_after_two_hours_with_no_event_nor_read() -> quo
 
     assert_eq!(apps[0].name, "alpha");
     drop(gate);
+    clock.abort();
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn serves_the_swarm_at_once_after_two_hours_with_no_read_and_reads_it_again_behind()
+-> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock(Duration::from_secs(1));
+
+    app.start().await;
+    daemon.answered(|daemon| daemon.loads().swarm >= 2).await;
+    tokio::time::sleep(Duration::from_secs(2 * 3600)).await;
+
+    let loaded = daemon.loads().swarm;
+    // The daemon now holds every read of its info, which a load of the swarm makes: a read that waited on it would
+    // wait for good.
+    let gate = daemon.gate.lock().await;
+    let view = tokio::time::timeout(Duration::from_secs(30), api.swarm().view())
+        .await
+        .expect("served at once")?;
+
+    assert_eq!(view, SwarmView::Inactive);
+    drop(gate);
+    daemon
+        .answered(|daemon| daemon.loads().swarm > loaded)
+        .await;
     clock.abort();
     Ok(())
 }
