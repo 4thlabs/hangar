@@ -3,7 +3,7 @@
 The dashboard is declared in the `widgets:` section of the store's [`hangar.yml`](store.md#widgets).
 Widgets render in three columns, top to bottom in the order they are declared. A type can be
 placed more than once, for instance two `github-releases` blocks watching different repositories.
-Cards that read the same service share its calls: two cards on one Jellyfin ask it once.
+Each card reads its service on its own: two cards on one Jellyfin each ask it.
 
 ```yaml
 widgets:

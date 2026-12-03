@@ -1,15 +1,12 @@
 //! Jellyfin: what the server holds, and what was added to it last, each a part of its own, and the posters, relayed.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use futures::future::OptionFuture;
 use hangar_api::{JellyfinCounts, JellyfinData, JellyfinItem, JellyfinRead, Limit};
 use quoll::Bytes;
 use serde::Deserialize;
 
-use super::cache::Part;
-use super::clients::Clients;
 use super::error::{Found, LoadError};
 use super::{Image, Locator, Service};
 
@@ -85,41 +82,26 @@ impl From<Item> for JellyfinItem {
     }
 }
 
-/// Jellyfin, as the widgets read it: its clients, and its parts, each kept by its call.
-#[derive(Debug)]
-pub(super) struct Jellyfin {
-    clients: Arc<Clients<JellyfinApiClient>>,
-    counts: Part<(), JellyfinCounts>,
-    /// The latest items, by user and how many.
-    latest: Part<(String, Limit<100>), Vec<JellyfinItem>>,
-}
+/// Jellyfin, as the widgets read it.
+pub(super) struct Jellyfin;
 
 impl Jellyfin {
     /// What "latest" mixes, as Glance's widget does.
     const TYPES: &str = "Movie,Episode,MusicAlbum";
 
-    /// No client and no part kept yet.
-    pub(super) fn new() -> Self {
-        Self {
-            clients: Clients::new(Self::client),
-            counts: Part::new("Jellyfin counts"),
-            latest: Part::new("Jellyfin latest items"),
-        }
-    }
-
-    /// The parts `read` asks of the Jellyfin `locator` finds, the latest items those `user` may see. A part asked fails
-    /// the read when it fails with no value kept.
+    /// The parts `read` asks of the Jellyfin `locator` finds, the latest items those `user` may see. A part that fails
+    /// fails the card.
     pub(super) async fn read(
-        &self,
         locator: &Locator,
         user: &str,
         read: JellyfinRead,
-    ) -> Result<JellyfinData, Arc<LoadError>> {
+    ) -> Result<JellyfinData, LoadError> {
         // Destructured whole, built whole: a part added to the read is a compile error here.
         let JellyfinRead { counts, latest } = read;
+        let client = &Self::client(&locator.service().await?)?;
         let (counts, latest) = tokio::join!(
-            OptionFuture::from(counts.then(|| self.counts(locator))),
-            OptionFuture::from(latest.map(|limit| self.latest(locator, user, limit))),
+            OptionFuture::from(counts.then(|| Self::counts(client))),
+            OptionFuture::from(latest.map(|limit| Self::latest(client, user, limit))),
         );
 
         Ok(JellyfinData {
@@ -128,15 +110,10 @@ impl Jellyfin {
         })
     }
 
-    /// The poster of the item `id`, `None` when Jellyfin has none.
-    pub(super) async fn poster(
-        &self,
-        locator: &Locator,
-        id: &str,
-    ) -> Result<Option<Bytes>, LoadError> {
-        self.clients
-            .of(locator)
-            .await?
+    /// The poster of the item `id`, `None` when Jellyfin has none, from a client built for it: an image is not kept,
+    /// the browser keeps it a day.
+    pub(super) async fn poster(locator: &Locator, id: &str) -> Result<Option<Bytes>, LoadError> {
+        Self::client(&locator.service().await?)?
             .items()
             .poster(id)
             .await
@@ -160,58 +137,44 @@ impl Jellyfin {
         service.client::<JellyfinApi>("Jellyfin", Some(credential))
     }
 
-    /// What the Jellyfin `locator` finds holds.
-    async fn counts(&self, locator: &Locator) -> Result<JellyfinCounts, Arc<LoadError>> {
-        self.counts
-            .get(locator, &self.clients, (), |client| async move {
-                let counts = client
-                    .items()
-                    .counts()
-                    .await
-                    .map_err(LoadError::call("count Jellyfin's items"))?;
-
-                Ok(JellyfinCounts {
-                    movies: counts.movie_count,
-                    series: counts.series_count,
-                    episodes: counts.episode_count,
-                    songs: counts.song_count,
-                })
-            })
+    /// What the Jellyfin holds.
+    async fn counts(client: &JellyfinApiClient) -> Result<JellyfinCounts, LoadError> {
+        let counts = client
+            .items()
+            .counts()
             .await
+            .map_err(LoadError::call("count Jellyfin's items"))?;
+
+        Ok(JellyfinCounts {
+            movies: counts.movie_count,
+            series: counts.series_count,
+            episodes: counts.episode_count,
+            songs: counts.song_count,
+        })
     }
 
     /// The `limit` items added last that `user` may see, grouped as Jellyfin groups them: Jellyfin has no latest of the
     /// whole server.
     async fn latest(
-        &self,
-        locator: &Locator,
+        client: &JellyfinApiClient,
         user: &str,
         limit: Limit<100>,
-    ) -> Result<Vec<JellyfinItem>, Arc<LoadError>> {
-        let call = (user.to_owned(), limit);
-        let user = user.to_owned();
-
-        self.latest
-            .get(locator, &self.clients, call, move |client| async move {
-                let items = client.items();
-                let users = items
-                    .users()
-                    .await
-                    .map_err(LoadError::call("list Jellyfin's users"))?;
-                // Naming the operator's typo beats a card that only says it could not load.
-                let account = users
-                    .into_iter()
-                    .find(|candidate| candidate.name == user)
-                    .ok_or_else(|| {
-                        LoadError::refused(format!("Jellyfin has no user named {user}"))
-                    })?;
-                let latest = items
-                    .latest(&account.id, limit.get(), Self::TYPES, true, "Primary")
-                    .await
-                    .map_err(LoadError::call("list Jellyfin's latest items"))?;
-
-                Ok(latest.into_iter().map(JellyfinItem::from).collect())
-            })
+    ) -> Result<Vec<JellyfinItem>, LoadError> {
+        let items = client.items();
+        let users = items
+            .users()
             .await
+            .map_err(LoadError::call("list Jellyfin's users"))?;
+        // Naming the operator's typo beats a card that only says it could not load.
+        let account = users
+            .into_iter()
+            .find(|candidate| candidate.name == user)
+            .ok_or_else(|| LoadError::refused(format!("Jellyfin has no user named {user}")))?;
+        let latest = items
+            .latest(&account.id, limit.get(), Self::TYPES, true, "Primary")
+            .await
+            .map_err(LoadError::call("list Jellyfin's latest items"))?;
+
+        Ok(latest.into_iter().map(JellyfinItem::from).collect())
     }
 }
