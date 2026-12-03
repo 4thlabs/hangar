@@ -1,12 +1,15 @@
 //! GitHub's public API: the latest release of each repository of a widget, each kept on its own, so that every
 //! placement shares them. GitHub gives 60 calls an hour without a token: each repository's release is asked again once
-//! a `ttl` passes, 30 minutes by default, and a longer one asks less often.
+//! a `ttl` passes, 30 minutes by default, and a longer one asks less often. A repository GitHub has no release of, or
+//! withholds from the key, is left out; GitHub's rate limit, and any other failure, fails the card.
 
 use std::fmt;
 use std::sync::Arc;
 
 use futures::future::{self, OptionFuture};
 use hangar_api::{GithubData, GithubRead, GithubRelease};
+use http::StatusCode;
+use http::header::RETRY_AFTER;
 use quoll::client;
 use serde::Deserialize;
 
@@ -108,6 +111,24 @@ impl Github {
         Ok(releases.into_iter().flatten().collect())
     }
 
+    /// Whether `error` is GitHub's rate limit: a 429, or a 403 that says so in its headers, no call left
+    /// (`x-ratelimit-remaining: 0`) or a wait (`retry-after`). It fails the card, where a 403 of one repository alone
+    /// is a repository GitHub does not show the key, left out.
+    fn is_rate_limited<E>(error: &quoll::Error<E>) -> bool {
+        let headers = error.headers();
+
+        match error.status() {
+            Some(StatusCode::TOO_MANY_REQUESTS) => true,
+            Some(StatusCode::FORBIDDEN) => {
+                headers.contains_key(RETRY_AFTER)
+                    || headers
+                        .get("x-ratelimit-remaining")
+                        .is_some_and(|remaining| remaining == "0")
+            }
+            _ => false,
+        }
+    }
+
     /// The latest release of `repository`, `owner/repo`; `None` when GitHub shows none, as for a repository with no
     /// release, renamed or private, which is kept as a release is: asked again once the `ttl` passes, not at each read.
     async fn latest(
@@ -131,18 +152,17 @@ impl Github {
 
                         return Ok(None);
                     };
-                    let release = client
-                        .releases()
-                        .latest(owner, repo)
-                        .await
-                        .found()
-                        .map_err(LoadError::call(format!(
-                            "read the latest release of {owned} on GitHub"
-                        )))?;
+                    let release = match client.releases().latest(owner, repo).await {
+                        Err(error) if Self::is_rate_limited(&error) => Err(error),
+                        answer => answer.item(),
+                    }
+                    .map_err(LoadError::call(format!(
+                        "read the latest release of {owned} on GitHub"
+                    )))?;
                     let Some(release) = release else {
                         tracing::warn!(
                             repository = owned,
-                            "GitHub shows no release of a repository"
+                            "GitHub has no release of a repository, or does not show the key one"
                         );
 
                         return Ok(None);

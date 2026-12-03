@@ -16,11 +16,12 @@ use serde_json::{Value, json};
 
 use std::time::Duration;
 
-use super::{Calls, Down, Fixture, Server, advance, settle};
+use super::{Calls, Down, Fixture, Server, keeps_through_a_failed_reload};
 
 /// A Finnhub on port 0 that answers its key alone. It quotes `AAPL`, with its profile and its closes, and `AIR.PA`,
 /// with no profile and its closes refused, as on the free plan; it knows no `NOPE`, and its plan quotes no `SAN.MC`, a
-/// 403. It quotes `BRKN`, whose profile fails, and `CNDL`, whose closes fail, a 500. Its URL.
+/// 403, nor `BLKD`, a 451. It quotes `PRIV`, whose profile and closes it refuses, a 403, and `LGL`, whose profile and
+/// closes it withholds, a 451. It quotes `BRKN`, whose profile fails, and `CNDL`, whose closes fail, a 500. Its URL.
 async fn finnhub() -> String {
     counting(Calls::default()).await
 }
@@ -30,7 +31,8 @@ async fn counting(calls: Calls) -> String {
     counting_down(calls, Down::default()).await
 }
 
-/// The Finnhub of [`counting`], which answers 500 to every call but the quotes once `down` is set, so that a card
+/// The Finnhub of [`counting`], which answers 500 to the profile of `AAPL` once `down` is set, so that a card whose
+/// quotes still come fails on that part alone; its URL.
 /// whose quotes still come fails on its other parts alone; its URL.
 async fn counting_down(calls: Calls, down: Down) -> String {
     let router = axum::Router::new()
@@ -44,7 +46,10 @@ async fn counting_down(calls: Calls, down: Down) -> String {
                 async move {
                     calls.count();
 
-                    if down.is() && request.uri().path() != "/api/v1/quote" {
+                    let profile_of_aapl = request.uri().path() == "/api/v1/stock/profile2"
+                        && request.uri().query() == Some("symbol=AAPL");
+
+                    if profile_of_aapl && down.fails() {
                         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
                     }
 
@@ -71,16 +76,11 @@ async fn quote(headers: HeaderMap, Query(query): Query<HashMap<String, String>>)
         "AAPL" => {
             json!({ "c": 190.5, "d": 2.0, "dp": 1.06, "h": 191.0, "l": 187.0, "o": 188.0, "pc": 188.5 })
         }
-        "AIR.PA" | "BRKN" | "CNDL" => {
+        "AIR.PA" | "BRKN" | "CNDL" | "PRIV" | "LGL" => {
             json!({ "c": 140.0, "dp": -0.5, "h": 141.0, "l": 139.0, "o": 140.5 })
         }
-        "SAN.MC" => {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({ "error": "You don't have access to this resource." })),
-            )
-                .into_response();
-        }
+        "SAN.MC" => return withheld(StatusCode::FORBIDDEN),
+        "BLKD" => return withheld(StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS),
         _ => json!({ "c": 0, "d": null, "dp": null, "h": 0, "l": 0, "o": 0, "pc": 0 }),
     };
 
@@ -95,6 +95,8 @@ async fn profile(headers: HeaderMap, Query(query): Query<HashMap<String, String>
     let profile: Value = match query["symbol"].as_str() {
         "AAPL" => json!({ "name": "Apple Inc", "currency": "USD", "ticker": "AAPL" }),
         "BRKN" => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        "PRIV" => return withheld(StatusCode::FORBIDDEN),
+        "LGL" => return withheld(StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS),
         // Finnhub writes an unknown currency as empty, which no number format takes.
         _ => json!({ "name": "", "currency": "" }),
     };
@@ -120,12 +122,18 @@ async fn candles(headers: HeaderMap, Query(query): Query<HashMap<String, String>
             Json(json!({ "s": "ok", "c": [180.0, 185.0, 190.5], "t": [1, 2, 3] })).into_response()
         }
         "CNDL" => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-        _ => (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "You don't have access to this resource." })),
-        )
-            .into_response(),
+        "LGL" => withheld(StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS),
+        _ => withheld(StatusCode::FORBIDDEN),
     }
+}
+
+/// Finnhub's refusal of a part of a symbol, of `status`.
+fn withheld(status: StatusCode) -> Response {
+    (
+        status,
+        Json(json!({ "error": "You don't have access to this resource." })),
+    )
+        .into_response()
 }
 
 /// The server of a store that places `tickers`, its Finnhub at `url`, with `variables` in its environment.
@@ -331,19 +339,60 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
     };
     let card = server.api().services().finnhub(&key, read).await?;
 
-    down.set();
-    advance(Duration::from_secs(61)).await;
+    keeps_through_a_failed_reload(&down, Duration::from_secs(60), &card, || async {
+        server.api().services().finnhub(&key, read).await
+    })
+    .await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn leaves_out_each_part_of_a_symbol_its_plan_refuses_or_finnhub_withholds()
+-> quoll::Result<()> {
+    let url = finnhub().await;
+    let fixture = Fixture::new(
+        "  - { type: stock-prices, column: 3, tickers: [SAN.MC, BLKD, PRIV, LGL, AAPL] }\n",
+    );
+    let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
+    let key = server.key("stock-prices").await;
+    let read = FinnhubRead {
+        quotes: true,
+        profiles: true,
+        closes: true,
+    };
+    let card = server.api().services().finnhub(&key, read).await?;
+    let quoted: Vec<_> = card
+        .quotes
+        .expect("asked")
+        .into_iter()
+        .map(|quote| quote.symbol)
+        .collect();
+    let named: Vec<_> = card
+        .profiles
+        .expect("asked")
+        .into_iter()
+        .map(|profile| (profile.symbol, profile.name))
+        .collect();
+    let curves: Vec<_> = card
+        .closes
+        .expect("asked")
+        .into_iter()
+        .map(|closes| (closes.symbol, closes.closes.len()))
+        .collect();
 
     assert_eq!(
-        server.api().services().finnhub(&key, read).await?,
-        card,
-        "past its ttl, at once"
+        quoted,
+        ["PRIV", "LGL", "AAPL"],
+        "the quotes of a 403 and a 451 left out"
     );
-    settle().await;
-    assert_eq!(
-        server.api().services().finnhub(&key, read).await?,
-        card,
-        "kept whole through the failed reload"
+    assert!(
+        named.contains(&("PRIV".to_owned(), None)) && named.contains(&("LGL".to_owned(), None)),
+        "the profiles of a 403 and a 451 empty: {named:?}"
     );
+    assert!(
+        curves.contains(&("PRIV".to_owned(), 0)) && curves.contains(&("LGL".to_owned(), 0)),
+        "the closes of a 403 and a 451 empty: {curves:?}"
+    );
+    assert!(curves.contains(&("AAPL".to_owned(), 3)));
     Ok(())
 }

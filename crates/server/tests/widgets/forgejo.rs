@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use std::time::Duration;
 
-use super::{Down, Fixture, advance, settle};
+use super::{Down, Fixture, keeps_through_a_failed_reload};
 
 /// The repositories the fake was asked the runs of, in no order.
 #[derive(Debug, Clone, Default)]
@@ -52,7 +52,8 @@ fn repository(
 
 /// A Forgejo on port 0, which answers its token alone, as a bearer. `ana` owns four repositories: one that runs
 /// Actions, one archived, one without Actions and one empty; `ben` is none it has, a 404; `dan` owns one whose runs
-/// fail, a 500; `eve`'s repositories fail, a 500; `fay` owns one that runs nothing now. The search finds a fifth, of
+/// fail, a 500; `eve`'s repositories fail, a 500; `fay` owns one that runs nothing now; `gil` is withheld from the key,
+/// a 403, and `hal`, a 451; `ivy` owns two whose runs are withheld, a 403 and a 451. The search finds a fifth, of
 /// `cleo`, whose runs Forgejo does not have, a 404. Its URL.
 async fn forgejo(asked: Asked) -> String {
     forgejo_down(asked, Down::default()).await
@@ -124,7 +125,7 @@ async fn owned(
     }
 
     match owner.as_str() {
-        "ana" if down.is() => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        "ana" if down.fails() => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         "ana" => Json(ana()).into_response(),
         "dan" => Json(vec![repository(
             "dan/broken",
@@ -143,6 +144,13 @@ async fn owned(
         )])
         .into_response(),
         "eve" => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        "gil" => StatusCode::FORBIDDEN.into_response(),
+        "hal" => StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS.into_response(),
+        "ivy" => Json(vec![
+            repository("ivy/private", "2026-10-01T10:00:00Z", false, true, false),
+            repository("ivy/blocked", "2026-10-02T10:00:00Z", false, true, false),
+        ])
+        .into_response(),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -171,6 +179,8 @@ async fn runs(
     match (owner.as_str(), name.as_str()) {
         ("ana", "hangar") => {}
         ("dan", "broken") => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        ("ivy", "private") => return StatusCode::FORBIDDEN.into_response(),
+        ("ivy", "blocked") => return StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS.into_response(),
         ("fay", "app") => {
             return Json(json!({ "total_count": 0, "workflow_runs": [] })).into_response();
         }
@@ -390,20 +400,10 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
     let key = server.key("forgejo-ci").await;
     let card = server.api().services().forgejo(&key, BOTH).await?;
 
-    down.set();
-    advance(Duration::from_secs(61)).await;
-
-    assert_eq!(
-        server.api().services().forgejo(&key, BOTH).await?,
-        card,
-        "past its ttl, at once"
-    );
-    settle().await;
-    assert_eq!(
-        server.api().services().forgejo(&key, BOTH).await?,
-        card,
-        "kept whole through the failed reload, ana's repositories with it"
-    );
+    keeps_through_a_failed_reload(&down, Duration::from_secs(60), &card, || async {
+        server.api().services().forgejo(&key, BOTH).await
+    })
+    .await;
     Ok(())
 }
 
@@ -435,6 +435,37 @@ async fn keeps_the_runs_by_the_repositories_they_are_asked_of() -> quoll::Result
         asked.sorted(),
         ["ana/hangar"],
         "one call of the same repositories' runs"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn leaves_out_an_owner_or_runs_forgejo_withholds_from_the_key() -> quoll::Result<()> {
+    let asked = Asked::default();
+    let url = forgejo(asked.clone()).await;
+    let data = ci(&url, Some("[ana, gil, hal, ivy]"), BOTH).await?;
+    let names: Vec<_> = data
+        .repositories
+        .expect("asked")
+        .into_iter()
+        .map(|repository| repository.full_name)
+        .collect();
+
+    assert_eq!(
+        data.runs,
+        Some(active_runs()),
+        "ivy's runs, a 403 and a 451, left out"
+    );
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.starts_with("gil/") || name.starts_with("hal/")),
+        "{names:?}"
+    );
+    assert_eq!(
+        asked.sorted(),
+        ["ana/hangar", "ivy/blocked", "ivy/private"],
+        "the runs of every repository of the owners it shows"
     );
     Ok(())
 }
