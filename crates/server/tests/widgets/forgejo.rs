@@ -53,8 +53,9 @@ fn repository(
 /// A Forgejo on port 0, which answers its token alone, as a bearer. `ana` owns four repositories: one that runs
 /// Actions, one archived, one without Actions and one empty; `ben` is none it has, a 404; `dan` owns one whose runs
 /// fail, a 500; `eve`'s repositories fail, a 500; `fay` owns one that runs nothing now; `gil` is withheld from the key,
-/// a 403, and `hal`, a 451; `ivy` owns two whose runs are withheld, a 403 and a 451. The search finds a fifth, of
-/// `cleo`, whose runs Forgejo does not have, a 404. Its URL.
+/// a 403, and `hal`, a 451; `ivy` owns two whose runs are withheld, a 403 and a 451; `jo` and `kim` own a full first
+/// page, whose second answers 404 and 403. The search finds a fifth, of `cleo`, whose runs Forgejo does not have, a
+/// 404. Its URL.
 async fn forgejo(asked: Asked) -> String {
     forgejo_down(asked, Down::default()).await
 }
@@ -124,10 +125,32 @@ async fn search(headers: HeaderMap, Query(query): Query<HashMap<String, String>>
 async fn owned(
     State((_, down, withheld)): State<(Asked, Down, Down)>,
     Path(owner): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
     if refused(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+
+    if matches!(owner.as_str(), "jo" | "kim") {
+        return match query["page"].as_str() {
+            "1" => Json(
+                (0..50)
+                    .map(|n| {
+                        repository(
+                            &format!("{owner}/r{n}"),
+                            "2026-10-01T10:00:00Z",
+                            false,
+                            false,
+                            false,
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .into_response(),
+            _ if owner == "jo" => StatusCode::NOT_FOUND.into_response(),
+            _ => StatusCode::FORBIDDEN.into_response(),
+        };
     }
 
     if matches!(owner.as_str(), "ana" | "fay") && withheld.fails() {
@@ -391,6 +414,19 @@ async fn fails_a_card_whose_owner_or_runs_fail_rather_than_leave_them_out() {
         let error = ci(&url, Some(owners), BOTH)
             .await
             .expect_err("a call that fails is no owner or run Forgejo does not have");
+
+        assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY), "{owners}");
+    }
+}
+
+#[tokio::test]
+async fn fails_a_card_whose_owner_goes_missing_past_its_first_page_rather_than_cut_its_list() {
+    let url = forgejo(Asked::default()).await;
+
+    for owners in ["[ana, jo]", "[ana, kim]"] {
+        let error = ci(&url, Some(owners), BOTH).await.expect_err(
+            "only the first page says the owner is missing: past it, the list would be cut",
+        );
 
         assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY), "{owners}");
     }

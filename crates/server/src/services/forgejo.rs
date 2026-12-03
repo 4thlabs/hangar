@@ -240,34 +240,33 @@ impl Calls<'_> {
     }
 
     /// Every repository of the user or organization `owner` that the key sees, or why the owner is missing, which is
-    /// logged: one Forgejo does not have, or does not show the key.
+    /// logged: one Forgejo does not have, or does not show the key. Only the first page says so: a page past it that
+    /// Forgejo refuses fails the card, rather than cut the owner's list.
     async fn owned(&self, owner: &str) -> Result<Result<Vec<Repository>, Missing>, LoadError> {
         let mut repositories = Vec::new();
 
         for page in 1.. {
-            let found = self
-                .client
-                .repos()
-                .owned(owner, PAGE_SIZE, page)
-                .await
-                .item()
-                .map_err(LoadError::call(format!(
+            let answer = self.client.repos().owned(owner, PAGE_SIZE, page).await;
+            let found = if page == 1 {
+                let found = answer.item().map_err(LoadError::call(format!(
                     "list the repositories of {owner} on Forgejo"
                 )))?;
-            let found = match found {
-                Ok(found) => found,
-                Err(missing) => {
-                    tracing::warn!(
-                        owner,
-                        "leaving an owner Forgejo does not have, or does not show the key, out of the card"
-                    );
 
-                    if repositories.is_empty() {
+                match found {
+                    Ok(found) => found,
+                    Err(missing) => {
+                        tracing::warn!(
+                            owner,
+                            "leaving an owner Forgejo does not have, or does not show the key, out of the card"
+                        );
+
                         return Ok(Err(missing));
                     }
-
-                    break;
                 }
+            } else {
+                answer.map_err(LoadError::call(format!(
+                    "list page {page} of the repositories of {owner} on Forgejo"
+                )))?
             };
             let is_last = found.len() < PAGE_SIZE as usize;
 
