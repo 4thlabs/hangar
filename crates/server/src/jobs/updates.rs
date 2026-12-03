@@ -17,7 +17,7 @@ use crate::app_locks::AppLocks;
 use crate::docker::DockerState;
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
-use crate::store_files::StoreFiles;
+use crate::store_files::{Apps, StoreFiles};
 
 /// What the jobs of the updates run on: the client of the daemon, which they read afresh, the Docker state, which keeps
 /// the registries' answers and is read again after each app, the store's files, compose, the apps the commands hold,
@@ -83,7 +83,12 @@ impl Updates {
     ///
     /// The code of a `hangar.yml`, of the store's apps or of the daemon that cannot be read.
     pub(crate) async fn check_images(&self, cancel: &CancellationToken) -> Result<(), ErrorCode> {
-        let Some(checked) = self.check(cancel).await? else {
+        let store = self
+            .files
+            .apps()
+            .await
+            .map_err(|error| StoreFiles::code(ErrorCode::AppsUnreadable, &error))?;
+        let Some(checked) = self.check(&store, cancel).await? else {
             return Ok(());
         };
 
@@ -117,7 +122,10 @@ impl Updates {
         &self,
         cancel: &CancellationToken,
     ) -> Result<Option<JobResult>, ErrorCode> {
-        let Some(checked) = self.check(cancel).await? else {
+        // Read from the disk, not from what is kept: it updates the apps it lists, in the order of `hangar.yml` as
+        // it is.
+        let store = self.files.apps_on_disk().await?;
+        let Some(checked) = self.check(&store, cancel).await? else {
             return Ok(None);
         };
 
@@ -203,17 +211,15 @@ impl Updates {
         }))
     }
 
-    /// Asks the registries what they serve for the images the installed apps run, as `hangar.yml` spaces the calls,
-    /// those no check answered first, then those answered the longest ago; keeps their answers in the Docker state,
-    /// the last one for a reference this check did not answer; and gives the apps they moved past. `None` once
-    /// canceled.
-    async fn check(&self, cancel: &CancellationToken) -> Result<Option<Checked>, ErrorCode> {
-        // The apps and the `hangar.yml` they were read with, from one value.
-        let store = self
-            .files
-            .apps()
-            .await
-            .map_err(|error| StoreFiles::code(ErrorCode::AppsUnreadable, &error))?;
+    /// Asks the registries what they serve for the images the installed apps of `store` run, as its `hangar.yml`
+    /// spaces the calls, those no check answered first, then those answered the longest ago; keeps their answers in the
+    /// Docker state, the last one for a reference this check did not answer; and gives the apps they moved past. `None`
+    /// once canceled.
+    async fn check(
+        &self,
+        store: &Apps,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Checked>, ErrorCode> {
         let (config, apps) = (&store.config, &store.all);
         // Read afresh, not from the cache: the update of the apps recreates what they say.
         let (containers, digests) =
@@ -430,7 +436,7 @@ done
     /// A data directory where [`APPS`] are installed, `hangar.yml` listing `gamma` first and `epsilon` last, a fake `docker` that fails
     /// on `fail`, and the log of its calls.
     struct Fixture {
-        _dir: tempfile::TempDir,
+        dir: tempfile::TempDir,
         log: PathBuf,
         updates: Updates,
         notifier: Notifier,
@@ -438,6 +444,12 @@ done
 
     impl Fixture {
         async fn new(fail: Option<&str>) -> Self {
+            Self::new_of(fail, true).await
+        }
+
+        /// [`new`](Self::new), the store's files not watched when `watched` is false, as on a mount that sends no
+        /// event.
+        async fn new_of(fail: Option<&str>, watched: bool) -> Self {
             let dir = tempfile::tempdir().expect("a temporary directory");
             let data = dir.path().join("data");
             let store = data.join("app-store");
@@ -489,7 +501,16 @@ done
                 ("HANGAR_TEST_FAIL", fail.unwrap_or("none").to_owned()),
             ]);
             let docker = daemon().await;
-            let files = StoreFiles::of(&settings, runtime.clone());
+            let store = hangar_core::Store::new(
+                settings.store_url.clone(),
+                settings.data_dir.clone(),
+                runtime.clone(),
+            );
+            let files = if watched {
+                StoreFiles::new(store)
+            } else {
+                StoreFiles::unwatched(store)
+            };
             let docker_state =
                 DockerState::new(files.clone(), docker.clone(), DockerChanges::new());
             let notifier = Notifier::load(&settings.data_dir).await;
@@ -504,7 +525,7 @@ done
             );
 
             Self {
-                _dir: dir,
+                dir,
                 log,
                 updates,
                 notifier,
@@ -622,6 +643,30 @@ done
                 Some("auto-update".to_owned()),
             )]
         );
+    }
+
+    #[tokio::test]
+    async fn updates_the_apps_in_the_order_of_hangar_yml_on_the_disk_not_as_it_was_kept() {
+        let fixture = Fixture::new_of(None, false).await;
+
+        // Kept: `gamma` first.
+        fixture.updates.files.apps().await.expect("the apps");
+
+        // Reordered by hand, on a mount that sends no event.
+        fs::write(
+            fixture.dir.path().join("data/app-store/config/hangar.yml"),
+            "categories:\n  - { name: Apps, color: blue, stacks: [epsilon, alpha, gamma, beta, delta] }\nregistryThrottling: 0\n",
+        )
+        .expect("written");
+
+        fixture
+            .updates
+            .update_apps(&CancellationToken::new())
+            .await
+            .expect("updated")
+            .expect("it tried the apps");
+
+        assert_eq!(fixture.updated(), ["epsilon", "alpha", "gamma"]);
     }
 
     #[tokio::test]

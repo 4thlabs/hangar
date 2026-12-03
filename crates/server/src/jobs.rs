@@ -10,6 +10,7 @@ mod updates;
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use hangar_api::{ErrorCode, Job, JobResult};
 use hangar_core::{CancellationToken, Config, CronSchedule};
@@ -20,6 +21,7 @@ use scheduler::{JobRunner, Scheduler};
 pub(crate) use updates::Updates;
 
 use crate::backups::Backups;
+use crate::store_files::FRESH_FOR;
 
 /// The jobs of the server, on their crons: the scheduler, running the jobs of the updates and the backups.
 pub(crate) type Jobs = Scheduler<HangarJobs>;
@@ -45,12 +47,12 @@ impl HangarJobs {
     }
 
     /// Starts the crons of `jobs`, and an image check at once, without waiting for the first cron: the registries'
-    /// answers are kept in memory alone. The crons of the backups are those of the `hangar.yml` that `backups` reads,
-    /// read again each time `config_changes` tells it changed.
+    /// answers are kept in memory alone. The crons of the backups are those of `hangar.yml`, as
+    /// [`follow_backups`](Self::follow_backups) reads it.
     pub(crate) fn start(
         jobs: &Arc<Jobs>,
         backups: Arc<Backups>,
-        mut config_changes: watch::Receiver<()>,
+        config_changes: watch::Receiver<()>,
     ) {
         for (job, cron) in [
             (Job::ImageCheck, Self::IMAGE_CHECK),
@@ -64,26 +66,45 @@ impl HangarJobs {
 
         jobs.enqueue(Job::ImageCheck);
 
-        let jobs = Arc::clone(jobs);
+        tokio::spawn(Self::follow_backups(
+            Arc::clone(jobs),
+            backups,
+            config_changes,
+            FRESH_FOR,
+        ));
+    }
 
-        tokio::spawn(async move {
-            loop {
-                config_changes.mark_unchanged();
+    /// Gives `jobs` the crons of the backups of `hangar.yml`, read from the disk by `backups` at once, then each time
+    /// `config_changes` tells it changed, and at the latest `every`: on a mount that sends no event, a schedule edited
+    /// by hand starts within as long as a value is kept. A read that gives the same crons leaves them as they are. Ends
+    /// once `config_changes` has no sender.
+    async fn follow_backups<R: JobRunner>(
+        jobs: Arc<Scheduler<R>>,
+        backups: Arc<Backups>,
+        mut config_changes: watch::Receiver<()>,
+        every: Duration,
+    ) {
+        loop {
+            config_changes.mark_unchanged();
 
-                match backups.config().await {
-                    Ok(config) => Self::schedule_backups(&jobs, &config),
-                    // Logged with its cause: the crons stay as they were.
-                    Err(code) => tracing::warn!(
-                        code = code.code(),
-                        "the crons of the backups are not read again"
-                    ),
-                }
-
-                if config_changes.changed().await.is_err() {
-                    return;
-                }
+            match backups.config_on_disk().await {
+                Ok(config) => Self::schedule_backups(&jobs, &config),
+                // Logged with its cause: the crons stay as they were.
+                Err(code) => tracing::warn!(
+                    code = code.code(),
+                    "the crons of the backups are not read again"
+                ),
             }
-        });
+
+            tokio::select! {
+                changed = config_changes.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+                () = tokio::time::sleep(every) => {}
+            }
+        }
     }
 
     /// Gives `jobs` a cron for the backup of each app `config` gives a schedule, in place of the one before, and stops
@@ -142,10 +163,18 @@ impl JobRunner for HangarJobs {
 mod tests {
     use std::collections::HashSet;
 
+    use std::sync::Arc;
+    use std::time::Duration;
+
     use hangar_api::{ErrorCode, Job, JobResult};
-    use hangar_core::{CancellationToken, Config, CronSchedule};
+    use hangar_core::{CancellationToken, Config, CronSchedule, Runtime, Store};
 
     use super::{Clock, HangarJobs, JobRunner, Scheduler};
+    use crate::Settings;
+    use crate::backups::Backups;
+    use crate::notifications::Notifier;
+    use crate::store_files::StoreFiles;
+    use crate::store_files::tests::seen;
 
     /// A runner whose jobs end at once.
     struct Idle;
@@ -202,5 +231,81 @@ mod tests {
             scheduled(&jobs),
             HashSet::from([Job::ImageCheck, backup("beta")])
         );
+    }
+
+    #[tokio::test]
+    async fn schedules_a_backup_edited_by_hand_unseen_at_the_latest_after_a_while() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let data = dir.path().join("data");
+        let file = data.join("app-store/config/hangar.yml");
+
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("created");
+        std::fs::write(
+            &file,
+            "categories: []\nbackups:\n  - { app: beta, schedule: '0 4 * * *' }\n",
+        )
+        .expect("written");
+
+        let data = data.to_str().expect("UTF-8").to_owned();
+        let settings = Settings::read(|name| match name {
+            "HANGAR_DATA_DIR" => Some(data.clone()),
+            "HANGAR_STORE_URL" => Some("https://example.com/store.git".to_owned()),
+            "DOMAIN" => Some("example.com".to_owned()),
+            "HANGAR_URL" => Some("https://hangar.example.com".to_owned()),
+            "HANGAR_SECRET" => Some("0123456789abcdef0123456789abcdef".to_owned()),
+            _ => None,
+        })
+        .expect("the settings are valid");
+        let runtime = Runtime::new();
+        // Not watched, as on a mount that sends no event: no change is told.
+        let files = StoreFiles::unwatched(Store::new(
+            settings.store_url.clone(),
+            settings.data_dir.clone(),
+            runtime.clone(),
+        ));
+        let changes = files.changes();
+        let notifier = Notifier::load(&settings.data_dir).await;
+        let backups = Arc::new(Backups::new(
+            &settings,
+            files,
+            runtime,
+            Arc::default(),
+            notifier,
+        ));
+        let origin = "2026-11-26T09:30:00Z"
+            .parse::<jiff::Timestamp>()
+            .expect("a time")
+            .to_zoned(jiff::tz::TimeZone::UTC);
+        let jobs = Scheduler::new(Idle, Clock::starting_at(origin));
+
+        tokio::spawn(HangarJobs::follow_backups(
+            Arc::clone(&jobs),
+            backups,
+            changes,
+            Duration::from_millis(100),
+        ));
+
+        let scheduled = |app: &str| {
+            jobs.scheduled().contains(&Job::Backup {
+                app: app.to_owned(),
+            })
+        };
+
+        // Its first read.
+        seen("the cron of the backup of beta", || async {
+            scheduled("beta")
+        })
+        .await;
+
+        std::fs::write(
+            &file,
+            "categories: []\nbackups:\n  - { app: alpha, schedule: '0 3 * * *' }\n",
+        )
+        .expect("written");
+
+        seen("the cron of a backup edited by hand", || async {
+            scheduled("alpha") && !scheduled("beta")
+        })
+        .await;
     }
 }
