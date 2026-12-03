@@ -10,6 +10,7 @@ use strum::{EnumIter, IntoEnumIterator};
 
 use super::frigate::Frigate;
 use super::jellyfin::Jellyfin;
+use super::tcg_collector::TcgCollector;
 use super::{Declared, ServicesState};
 
 /// An image a service holds, as the server names it in a part: `<kind>.<the service's id>`. `parse` walks every variant,
@@ -154,7 +155,7 @@ impl ServicesState {
         let fetched = match &image {
             Image::JellyfinPoster(item) => Jellyfin::poster(&locator, item).await,
             Image::FrigateThumbnail(event) => Frigate::thumbnail(&locator, event).await,
-            Image::TcgCard(card) => reads.tcg_collector.image(&locator, card).await,
+            Image::TcgCard(card) => TcgCollector::image(&locator, card).await,
         };
         let fetched = fetched.map_err(|error| Self::unavailable(&placement, &error))?;
 
