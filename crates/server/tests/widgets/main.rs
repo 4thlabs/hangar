@@ -31,6 +31,9 @@ use tokio::sync::Notify;
 
 const URL: &str = "https://hangar.example.com";
 
+/// An address nothing answers: the discard port, which no test serves on.
+const NOTHING: &str = "http://127.0.0.1:9";
+
 /// A data directory whose store's `hangar.yml` places the widgets a test writes, its apps and its `.env.global`.
 struct Fixture {
     _dir: tempfile::TempDir,
