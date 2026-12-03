@@ -10,15 +10,20 @@ use hangar_api::{GluetunData, GluetunPublicIp, GluetunRead};
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::{Calls, Fixture};
+use super::{Calls, Fixture, counted};
 
 /// A gluetun on port 0 whose control server answers `public_ip` to its key alone; its URL.
 async fn gluetun(public_ip: Value) -> String {
+    gluetun_counted(public_ip, &Calls::default()).await
+}
+
+/// The gluetun of [`gluetun`], which counts every call it answers in `calls`; its URL.
+async fn gluetun_counted(public_ip: Value, calls: &Calls) -> String {
     let router = axum::Router::new()
         .route("/v1/publicip/ip", get(answer))
         .with_state(public_ip);
 
-    quoll::test::spawn(router).await
+    quoll::test::spawn(counted(router, calls)).await
 }
 
 async fn answer(State(public_ip): State<Value>, headers: HeaderMap) -> Response {
@@ -166,4 +171,29 @@ async fn fails_after_a_second_503() {
 
     assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY));
     assert_eq!(calls.get(), 2, "tried again once, no more");
+}
+
+#[tokio::test]
+async fn reads_a_card_in_one_load_of_one_call_kept_for_its_ttl() -> quoll::Result<()> {
+    let calls = Calls::default();
+    let url = gluetun_counted(json!({ "public_ip": "203.0.113.7" }), &calls).await;
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: gluetun-vpn-status, column: 1, url: '{url}' }}\n"
+    ));
+
+    fixture.env("GLUETUN_API_KEY=gluetun-key\n");
+
+    let server = fixture.serve().await;
+    let key = server.key("gluetun-vpn-status").await;
+
+    for _ in 0..2 {
+        server
+            .api()
+            .services()
+            .gluetun(&key, GluetunRead { public_ip: true })
+            .await?;
+    }
+
+    assert_eq!(calls.get(), 1, "the public address, once within the ttl");
+    Ok(())
 }
