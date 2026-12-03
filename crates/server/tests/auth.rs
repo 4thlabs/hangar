@@ -2,7 +2,8 @@
 //! what refuses it.
 
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::Command;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -779,4 +780,91 @@ async fn over_plain_http_the_session_is_neither_secure_nor_prefixed() {
 /// A client of no daemon: these tests call no Docker route.
 fn docker() -> hangar_core::Docker {
     hangar_core::Docker::with_host("tcp://127.0.0.1:9").expect("a client")
+}
+
+/// A git repository at `dir`, its one commit a store whose `hangar.yml` lists `users`, the lines of its `users:`.
+fn store_repository(dir: &Path, users: &str) {
+    std::fs::create_dir_all(dir.join("config")).expect("created");
+    std::fs::write(
+        dir.join("config/hangar.yml"),
+        format!("categories: []\nusers:\n{users}"),
+    )
+    .expect("written");
+
+    for args in [
+        &["init", "--quiet", "--initial-branch=main"][..],
+        &["add", "."],
+        &["commit", "--quiet", "--message", "the store"],
+    ] {
+        git(dir, args);
+    }
+}
+
+/// Runs git in `dir`, as a user of its own, as the CLI or an operator would, outside the server.
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .expect("git runs");
+
+    assert!(status.success(), "git {args:?}");
+}
+
+/// Signs in with `email` and `password` until it succeeds: every 500 ms for 5 s at most, within the ten attempts an
+/// email has.
+async fn signs_in_within_5_s(url: &str, email: &str, password: &str) {
+    for _ in 0..10 {
+        if login(url, email, password).await.status() == StatusCode::OK {
+            return;
+        }
+
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+
+    panic!("{email} cannot sign in within 5 s");
+}
+
+#[tokio::test]
+async fn signs_in_the_users_of_a_store_cloned_outside_the_server_then_cloned_again() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let data = dir.path().join("data");
+    let user = |name: &str, password: &str| {
+        let hash = PasswordHash::new(password).expect("hashed");
+
+        format!("  - {{ name: {name}, email: {name}@example.com, passwordHash: '{hash}' }}\n")
+    };
+
+    std::fs::create_dir_all(&data).expect("created");
+    store_repository(&dir.path().join("first"), &user("ana", "correct horse"));
+    store_repository(&dir.path().join("second"), &user("bo", "another horse"));
+
+    let url = serve(&data).await;
+
+    assert_eq!(
+        login(&url, "ana@example.com", "correct horse")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED,
+        "no store yet"
+    );
+
+    // Cloned as the CLI's `hangar store install` does at the first setup, the server telling nothing.
+    git(dir.path(), &["clone", "--quiet", "first", "data/app-store"]);
+    signs_in_within_5_s(&url, "ana@example.com", "correct horse").await;
+
+    // Removed and cloned again: the new `app-store/` is watched in its turn.
+    std::fs::remove_dir_all(data.join("app-store")).expect("removed");
+    git(
+        dir.path(),
+        &["clone", "--quiet", "second", "data/app-store"],
+    );
+    signs_in_within_5_s(&url, "bo@example.com", "another horse").await;
+
+    let file = data.join("app-store/config/hangar.yml");
+    let source = std::fs::read_to_string(&file).expect("read");
+
+    std::fs::write(&file, format!("{source}{}", user("cy", "third horse"))).expect("written");
+    signs_in_within_5_s(&url, "cy@example.com", "third horse").await;
 }

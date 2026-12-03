@@ -51,7 +51,7 @@ impl App {
     /// it sets, as a `PATH` that finds another `docker`, or the cancellation that stops them. The notifications are read
     /// from their file of the data directory.
     pub async fn with_runtime(settings: &Settings, runtime: Runtime, docker: Docker) -> Self {
-        // The store's files, kept until the server writes them: one value each for every state that reads them.
+        // The store's files, kept until they change, and watched: one value each for every state that reads them.
         let files = StoreFiles::of(settings, runtime.clone());
         let docker_changes = DockerChanges::new();
         let notifier = Notifier::load(&settings.data_dir).await;

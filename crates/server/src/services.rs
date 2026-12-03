@@ -551,7 +551,7 @@ impl Service {
     }
 
     /// The service of `app` that `options` point at, with its key, from the store's apps and `.env.global` as `files`
-    /// keep them: read once, then again once Hangar writes them, not at each load.
+    /// keep them: read once, then again once they change, not at each load.
     pub(crate) async fn resolve(
         files: &StoreFiles,
         domain: &str,
@@ -858,7 +858,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolves_a_store_app_s_key_from_env_global_kept_until_hangar_writes_it() {
+    async fn resolves_a_store_app_s_key_from_env_global_as_it_changes() {
         let dir = tempfile::tempdir().expect("a directory");
         let files = files(&dir);
         let env = dir.path().join(".env.global");
@@ -868,14 +868,19 @@ mod tests {
 
         assert_eq!(key().await.as_deref(), Some("first"));
 
-        // Written by hand: what the server kept stands until Hangar writes the file.
+        // Written by hand: the watcher sees it.
         std::fs::write(&env, "JELLYFIN_API_KEY=second\n").expect("written");
 
-        assert_eq!(key().await.as_deref(), Some("first"));
+        crate::store_files::tests::seen("the key written by hand", || async {
+            key().await.as_deref() == Some("second")
+        })
+        .await;
 
-        files.env_changed();
+        std::fs::write(&env, "JELLYFIN_API_KEY=third\n").expect("written");
+        // Hangar's own write is read at once.
+        files.changed();
 
-        assert_eq!(key().await.as_deref(), Some("second"));
+        assert_eq!(key().await.as_deref(), Some("third"));
         assert_eq!(
             app("", &files).resolve().await.expect("resolved").api,
             "https://jellyfin.example.com"

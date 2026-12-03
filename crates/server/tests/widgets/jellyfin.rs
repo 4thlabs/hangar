@@ -260,7 +260,7 @@ async fn makes_one_load_for_two_reads_of_a_card_and_another_for_another_limit() 
 }
 
 #[tokio::test]
-async fn serves_a_fresh_card_as_it_is_and_resolves_a_new_one_from_the_env_global_kept()
+async fn serves_a_fresh_card_as_it_is_and_resolves_a_new_one_from_env_global_as_it_changes()
 -> quoll::Result<()> {
     let calls = Calls::default();
     let url = jellyfin(calls.clone()).await;
@@ -270,33 +270,31 @@ async fn serves_a_fresh_card_as_it_is_and_resolves_a_new_one_from_the_env_global
         counts: true,
         latest: None,
     };
+    let latest = JellyfinRead {
+        counts: false,
+        latest: limit(10),
+    };
     let first = server.api().services().jellyfin(&key, counted).await?;
-    let env = fixture.data.join(".env.global");
 
-    // `.env.global` can no longer be read from the disk: the server resolves the service from what it kept of it.
-    std::fs::remove_file(&env).expect("removed");
-    std::fs::create_dir(&env).expect("created");
+    // A key Jellyfin refuses, edited by hand: the watcher sees it.
+    fixture.env("JELLYFIN_API_KEY=edited-key\n");
 
-    assert_eq!(
-        server.api().services().jellyfin(&key, counted).await?,
-        first
-    );
-    assert_eq!(calls.all(), ["counts"]);
-    assert!(
+    super::seen("the key edited by hand", || async {
         server
             .api()
             .services()
-            .jellyfin(
-                &key,
-                JellyfinRead {
-                    counts: false,
-                    latest: limit(10),
-                },
-            )
+            .jellyfin(&key, latest)
             .await
-            .is_ok(),
-        "a card not kept resolves the service from the .env.global the server kept"
+            .is_err()
+    })
+    .await;
+
+    assert_eq!(
+        server.api().services().jellyfin(&key, counted).await?,
+        first,
+        "a fresh card is served as it is, whatever the key now"
     );
+    assert_eq!(calls.all(), ["counts"]);
     Ok(())
 }
 

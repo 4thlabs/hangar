@@ -186,7 +186,7 @@ variable needs a name compose takes; one the file holds already, as `OLD-KEY` wr
 removed. Its values are hidden until shown, as most are secrets, and its answer is never cached (`Cache-Control:
 no-store`). Both tabs read anew each time they open, as a sync or an install may have changed their file: the
 Configuration tab the file as it is written, and the Environment tab the variables the server keeps, read again each
-time Hangar writes the file.
+time the file changes.
 
 ### Notifications
 
@@ -413,15 +413,22 @@ cache, and its load the store's apps and `.env.global`, to resolve the service.
 
 What the server reads of the store it keeps, in `StoreFiles` (`crates/server/src/store_files.rs`): one value each of
 quoll-cache, `hangar.yml` parsed, its users, the variables of `.env.global`, and the store's apps, loaded at their first
-read and kept until the server writes the file. `App::with_runtime` builds one, which every state that reads them
+read and kept until they change. `App::with_runtime` builds one, which every state that reads them
 shares: the users of `auth` at each sign-in and request, the store's routes, the Environment tab, the widgets, the
 services' cards, the backups, compose's batches and the masking of their output, the image check, Docker's routes and
-the swarm. `StoreState::config_changed`, which a save of `hangar.yml` and the end of a sync call, drops `hangar.yml`,
-its users and the apps; a save of `.env.global` drops it, whatever the write answered, and so does a deploy of a stack,
-which seeds it; `StoreState::installed_changed`, which an install, an uninstall, a save of `hangar.yml` and a sync call,
-drops the apps and `.env.global`, which an install seeds; and the editor's writes drop the apps, whose `compose.yml`
-names their container. A read that fails is not kept, nor a `.env.global` not there yet: the next one reads the file
-again. A file edited by hand on the disk is read again after the next save, sync or restart. Two readers stay on the
+the swarm. A change drops the four values together, `StoreFiles::changed`, seen two ways. The server says so of each
+write it makes, so that it reads its own writes at once: `StoreState::config_changed`, which a save of `hangar.yml`
+and a sync call before the end is published, `StoreState::installed_changed`, which an install, an uninstall, a save
+of `hangar.yml` and a sync call, a save of `.env.global` and the editor's writes, whatever they answered, and a
+deploy of a stack, which seeds `.env.global`. And a watcher sees the writers outside it, the CLI's `hangar store
+install`, git, an editor over SSH: one `notify` `RecommendedWatcher`, owned by a thread of its own, watches the data
+directory and `app-installed/`, not recursive, and `app-store/` recursive, never `app-data/` nor `app-backups/`. It
+takes the core kinds of events alone, `EventKindMask::CORE`: notify's default counts each read as an event. Any
+event, an error or a rescan drops the values, with no debounce, as a load that runs at a drop keeps nothing; a
+`Create` of `app-store/` or `app-installed/` watches it again, as after a `rm -rf` and a new clone. The thread stops
+once the last `StoreFiles` is dropped. As a net for an event lost or a watcher that does not start, which logs one
+`WARN`, each value is fresh for 10 minutes, then loaded again at its next read. A read that fails is not kept, nor a
+`.env.global` not there yet: the next one reads the file again. Two readers stay on the
 disk: the Configuration tab, which shows `hangar.yml` as it is written, and its save; and compose's batch, which checks
 the apps asked against the links of `app-installed/`, what compose runs. The core reads the disk for the writes it
 makes.

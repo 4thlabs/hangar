@@ -103,18 +103,14 @@ impl StoreState {
     /// Tells the followers of `hangar.yml`, the crons of the backups, that it may have changed: they read it again,
     /// once what the server keeps of it is dropped.
     pub(crate) fn config_changed(&self) {
-        self.files.config_changed();
+        self.files.changed();
         self.config_changes.send_replace(());
     }
 
-    /// Drops what the server keeps of `.env.global`, which a save may have written.
-    pub(crate) fn env_changed(&self) {
-        self.files.env_changed();
-    }
-
-    /// Drops what the server keeps of the store's apps, which the editor may have changed.
-    pub(crate) fn apps_changed(&self) {
-        self.files.apps_changed();
+    /// Drops what the server keeps of the store's files, which a save of `.env.global` or the editor may have
+    /// written: the next read sees the write without waiting for the watcher.
+    pub(crate) fn files_changed(&self) {
+        self.files.changed();
     }
 
     /// What tells each time `hangar.yml` may have changed, from now on.
@@ -125,9 +121,8 @@ impl StoreState {
     /// Tells the stats feed that the installed apps may have changed: it reads their containers again, and the server
     /// the store's apps and `.env.global`.
     pub(crate) fn installed_changed(&self) {
-        self.files.apps_changed();
-        // An install, a sync and a save of `hangar.yml` seed the variables the apps reference.
-        self.files.env_changed();
+        // An install, a sync and a save of `hangar.yml` seed the variables the apps reference too.
+        self.files.changed();
         self.docker_changes.send(DockerChange::Containers);
     }
 }

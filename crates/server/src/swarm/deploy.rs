@@ -115,7 +115,7 @@ impl SwarmState {
             .await;
 
         // A deploy seeds the variables the app references, whatever it answered.
-        self.files.env_changed();
+        self.files.changed();
         // Its lines first: they come before the end.
         let _ = forward.await;
         self.docker.settle_swarm().await;
