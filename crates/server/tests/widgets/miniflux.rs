@@ -12,14 +12,40 @@ use hangar_api::{Limit, MinifluxData, MinifluxEntry, MinifluxRead};
 use http::StatusCode;
 use serde_json::json;
 
-use super::Fixture;
+use super::{Calls, Fixture, Server, counted};
 
 /// A Miniflux on port 0, which answers its token alone: 42 entries unread, of which the newest is listed first; its
 /// URL.
 async fn miniflux() -> String {
+    miniflux_counted(&Calls::default()).await
+}
+
+/// The Miniflux of [`miniflux`], which counts every call it answers in `calls`; its URL.
+async fn miniflux_counted(calls: &Calls) -> String {
     let router = axum::Router::new().route("/v1/entries", get(entries));
 
-    quoll::test::spawn(router).await
+    quoll::test::spawn(counted(router, calls)).await
+}
+
+/// The server of a store that places a card of the Miniflux at `url`, with `token` as its key.
+async fn serve(url: &str, token: &str) -> (Fixture, Server) {
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: miniflux-entries, column: 2, url: '{url}' }}\n"
+    ));
+
+    fixture.env(&format!("MINIFLUX_API_KEY={token}\n"));
+
+    let server = fixture.serve().await;
+
+    (fixture, server)
+}
+
+/// The unread count, and the `entries` newest entries.
+fn both(entries: u32) -> MinifluxRead {
+    MinifluxRead {
+        unread: true,
+        entries: Some(Limit::new(entries).expect("within the cap")),
+    }
 }
 
 async fn entries(headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Response {
@@ -128,4 +154,55 @@ async fn refuses_more_entries_than_its_part_gives() {
         .await;
 
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn reads_a_card_in_one_load_of_its_parts_calls_kept_for_its_ttl() -> quoll::Result<()> {
+    let calls = Calls::default();
+    let url = miniflux_counted(&calls).await;
+    let (_fixture, server) = serve(&url, "miniflux-token").await;
+    let key = server.key("miniflux-entries").await;
+
+    for _ in 0..2 {
+        server.api().services().miniflux(&key, both(8)).await?;
+    }
+
+    assert_eq!(
+        calls.get(),
+        2,
+        "the count and the entries, once within the ttl"
+    );
+
+    let unread = MinifluxRead {
+        unread: true,
+        entries: None,
+    };
+
+    server.api().services().miniflux(&key, unread).await?;
+
+    assert_eq!(
+        calls.get(),
+        3,
+        "a read of other parts is a card of its own: the count called again"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn fails_a_card_whose_miniflux_refuses_its_token() {
+    let url = miniflux().await;
+    let (_fixture, server) = serve(&url, "another-token").await;
+    let key = server.key("miniflux-entries").await;
+
+    assert_eq!(
+        server
+            .problem(&format!(
+                "/api/services/miniflux/{key}?unread=true&entries=8"
+            ))
+            .await,
+        (
+            StatusCode::BAD_GATEWAY,
+            Some("widgets.unavailable".to_owned())
+        )
+    );
 }
