@@ -35,6 +35,7 @@ fn main() -> ExitCode {
     };
 
     logs(std::io::stderr, std::io::stderr().is_terminal()).init();
+    log_panics();
 
     let variables = match Variables::load() {
         Ok(variables) => variables,
@@ -82,6 +83,13 @@ fn logs<W: Write + 'static>(
         .finish()
 }
 
+/// Sends each panic to the logs, which mask its secrets, rather than to stderr as it is.
+fn log_panics() {
+    std::panic::set_hook(Box::new(|panic| {
+        tracing::error!(panic = %panic, "a thread panicked");
+    }));
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{self, Write};
@@ -120,6 +128,33 @@ mod tests {
 
         let text = written.text();
 
+        assert!(
+            text.contains("could not read https://REDACTED:REDACTED@forgejo.example/api"),
+            "{text}"
+        );
+        assert!(!text.contains("secret"), "{text}");
+    }
+
+    #[test]
+    fn a_panic_is_logged_with_the_credentials_of_a_url_masked() {
+        let written = Written::default();
+        let out = written.clone();
+        let hook = std::panic::take_hook();
+
+        super::log_panics();
+
+        let panicked = std::panic::catch_unwind(|| {
+            tracing::subscriber::with_default(super::logs(move || out.clone(), false), || {
+                panic!("could not read https://ana:secret@forgejo.example/api");
+            });
+        });
+
+        std::panic::set_hook(hook);
+
+        let text = written.text();
+
+        assert!(panicked.is_err());
+        assert!(text.contains("a thread panicked"), "{text}");
         assert!(
             text.contains("could not read https://REDACTED:REDACTED@forgejo.example/api"),
             "{text}"
