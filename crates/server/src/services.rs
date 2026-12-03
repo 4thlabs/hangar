@@ -91,7 +91,6 @@ struct Reads {
     finnhub_api: FixedService,
     forgejo: Forgejo,
     github: Github,
-    jellyfin: Jellyfin,
     tcg_collector: TcgCollector,
 }
 
@@ -138,7 +137,6 @@ impl ServicesState {
             },
             forgejo: Forgejo::new(),
             github: Github::new(),
-            jellyfin: Jellyfin::new(),
             tcg_collector: TcgCollector::new(),
         });
         let cards = Self::cards(&reads);
@@ -476,7 +474,7 @@ impl Reads {
         };
         let locator = self.card_locator(&found)?;
 
-        self.jellyfin.read(&locator, user, read).await
+        Ok(Jellyfin::read(&locator, user, read).await?)
     }
 
     async fn miniflux(

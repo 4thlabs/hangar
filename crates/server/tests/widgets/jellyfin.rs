@@ -219,7 +219,8 @@ async fn gives_the_parts_a_read_asks_and_only_those() -> quoll::Result<()> {
 }
 
 #[tokio::test]
-async fn makes_one_call_for_two_reads_of_it_and_another_for_another_limit() -> quoll::Result<()> {
+async fn makes_one_load_for_two_reads_of_a_card_and_another_for_another_limit() -> quoll::Result<()>
+{
     let calls = Calls::default();
     let url = jellyfin(calls.clone()).await;
     let (_fixture, server) = serve(&url, "ana").await;
@@ -247,12 +248,13 @@ async fn makes_one_call_for_two_reads_of_it_and_another_for_another_limit() -> q
         made,
         [
             "counts",
+            "counts",
             "latest u-ana 10",
             "latest u-ana 20",
             "users",
             "users"
         ],
-        "the counts kept, the latest items asked again for 20"
+        "a read of another limit is a card of its own: its counts called again"
     );
     Ok(())
 }
@@ -294,7 +296,7 @@ async fn serves_a_fresh_call_without_reading_the_store_and_resolves_the_service_
 }
 
 #[tokio::test]
-async fn shares_the_calls_of_one_service_and_keeps_two_services_and_two_users_apart()
+async fn makes_the_calls_of_each_card_and_keeps_two_services_and_two_users_apart()
 -> quoll::Result<()> {
     let (first, second) = (Calls::default(), Calls::default());
     let one = jellyfin_holding(first.clone(), 120).await;
@@ -338,12 +340,16 @@ async fn shares_the_calls_of_one_service_and_keeps_two_services_and_two_users_ap
         made(&first),
         [
             "counts",
+            "counts",
+            "counts",
+            "latest u-ana 10",
             "latest u-ana 10",
             "latest u-ben 10",
             "users",
+            "users",
             "users"
         ],
-        "one counts for the three declarations of one url, a latest call per user"
+        "each of the three declarations of one url makes its calls, none shared"
     );
     assert_eq!(made(&second), ["counts", "latest u-ana 10", "users"]);
     Ok(())
