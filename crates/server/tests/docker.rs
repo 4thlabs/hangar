@@ -29,6 +29,7 @@ use http::StatusCode;
 use http::header::{COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
+use tokio::time::Instant;
 
 const URL: &str = "https://hangar.example.com";
 
@@ -54,6 +55,14 @@ struct FakeDaemon {
     lists: AtomicUsize,
     /// The lists of the volumes, which only the overview reads.
     volume_lists: AtomicUsize,
+    /// When each list of the compose containers was asked, answered or failed.
+    asked: Mutex<Vec<Instant>>,
+    /// When each list of the unused volumes was asked, one per load of the overview.
+    overviews: Mutex<Vec<Instant>>,
+    /// The lists of the images: one per load of the images, and one per load of the overview.
+    image_lists: AtomicUsize,
+    /// The reads of the info: one per load of the images, of the overview and of the swarm.
+    infos: AtomicUsize,
     listed: Notify,
     /// Held by a test, the lists wait until it lets go.
     gate: tokio::sync::Mutex<()>,
@@ -141,6 +150,50 @@ impl FakeDaemon {
         self.lists.load(Ordering::SeqCst)
     }
 
+    /// Notes the time in `times`.
+    fn record(times: &Mutex<Vec<Instant>>) {
+        times
+            .lock()
+            .expect("no test panics with the lock")
+            .push(Instant::now());
+    }
+
+    /// When each list of the compose containers was asked, answered or failed.
+    fn asked(&self) -> Vec<Instant> {
+        self.asked
+            .lock()
+            .expect("no test panics with the lock")
+            .clone()
+    }
+
+    /// When each load of the overview started.
+    fn overviews(&self) -> Vec<Instant> {
+        self.overviews
+            .lock()
+            .expect("no test panics with the lock")
+            .clone()
+    }
+
+    /// How many times the server loaded each value it keeps, from the calls that each load makes. The calls of a load
+    /// come in any order: until they have all come, a count may be short.
+    fn loads(&self) -> Loads {
+        let overview = self.overviews().len();
+        let images = self
+            .image_lists
+            .load(Ordering::SeqCst)
+            .saturating_sub(overview);
+
+        Loads {
+            containers: self.asked().len(),
+            images,
+            overview,
+            swarm: self
+                .infos
+                .load(Ordering::SeqCst)
+                .saturating_sub(images + overview),
+        }
+    }
+
     fn volume_lists(&self) -> usize {
         self.volume_lists.load(Ordering::SeqCst)
     }
@@ -167,12 +220,19 @@ impl FakeDaemon {
     ) -> Response {
         drop(daemon.gate.lock().await);
 
+        let filters: HashMap<String, Vec<String>> =
+            serde_json::from_str(&query["filters"]).expect("the filters are JSON");
+
+        if filters.contains_key("label") {
+            Self::record(&daemon.asked);
+        }
+
         if daemon.is_down.load(Ordering::SeqCst) {
+            daemon.listed.notify_waiters();
+
             return Self::down();
         }
 
-        let filters: HashMap<String, Vec<String>> =
-            serde_json::from_str(&query["filters"]).expect("the filters are JSON");
         let all = query["all"] == "true";
         let containers = daemon
             .containers
@@ -245,6 +305,9 @@ impl FakeDaemon {
     }
 
     async fn info(State(daemon): State<Arc<Self>>) -> Response {
+        daemon.infos.fetch_add(1, Ordering::SeqCst);
+        daemon.listed.notify_waiters();
+
         if daemon.is_down.load(Ordering::SeqCst) {
             return Self::down();
         }
@@ -260,7 +323,10 @@ impl FakeDaemon {
     }
 
     /// The image the containers run, and one no container uses.
-    async fn images() -> Json<Value> {
+    async fn images(State(daemon): State<Arc<Self>>) -> Json<Value> {
+        daemon.image_lists.fetch_add(1, Ordering::SeqCst);
+        daemon.listed.notify_waiters();
+
         Json(json!([{ "Id": "sha256:nginx" }, { "Id": "sha256:old" }]))
     }
 
@@ -275,7 +341,11 @@ impl FakeDaemon {
         assert_eq!(filters["driver"], ["local"], "{filters:?}");
 
         let volumes = match filters.get("dangling").map(Vec::as_slice) {
-            Some([dangling]) if dangling == "true" => json!([{ "Name": "cache" }]),
+            Some([dangling]) if dangling == "true" => {
+                Self::record(&daemon.overviews);
+
+                json!([{ "Name": "cache" }])
+            }
             None => json!([{ "Name": "data" }, { "Name": "cache" }]),
             Some(_) => panic!("an unexpected filter: {filters:?}"),
         };
@@ -284,6 +354,27 @@ impl FakeDaemon {
         daemon.listed.notify_waiters();
 
         Json(json!({ "Volumes": volumes, "Warnings": null }))
+    }
+}
+
+/// How many times the server loaded each value it keeps of the daemon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Loads {
+    containers: usize,
+    images: usize,
+    overview: usize,
+    swarm: usize,
+}
+
+impl Loads {
+    /// `count` loads of each value.
+    fn each(count: usize) -> Self {
+        Self {
+            containers: count,
+            images: count,
+            overview: count,
+            swarm: count,
+        }
     }
 }
 
@@ -801,11 +892,11 @@ async fn lists_an_app_installed_at_once() -> quoll::Result<()> {
     Ok(())
 }
 
-/// A timer every second, until aborted: a paused clock moves on as the runtime idles, to its nearest timer, so a second
+/// A timer every `step`, until aborted: a paused clock moves on as the runtime idles, to its nearest timer, so a `step`
 /// at most while a test waits on the network, rather than to its timeout at once.
-fn advancing_clock() -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async {
-        let mut ticks = tokio::time::interval(Duration::from_secs(1));
+fn advancing_clock(step: Duration) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut ticks = tokio::time::interval(step);
 
         loop {
             ticks.tick().await;
@@ -818,7 +909,7 @@ async fn loads_the_docker_values_at_the_start_with_no_reader() {
     let fixture = Fixture::new();
     let (daemon, docker_host, _events) = FakeDaemon::serve().await;
     let (_server, app) = fixture.serve(docker(&docker_host)).await;
-    let clock = advancing_clock();
+    let clock = advancing_clock(Duration::from_secs(1));
 
     assert_eq!((daemon.lists(), daemon.volume_lists()), (0, 0));
 
@@ -836,7 +927,7 @@ async fn serves_the_apps_at_once_after_two_hours_with_no_event_nor_read() -> quo
     let (daemon, docker_host, _events) = FakeDaemon::serve().await;
     let (server, app) = fixture.serve(docker(&docker_host)).await;
     let api = server.api();
-    let clock = advancing_clock();
+    let clock = advancing_clock(Duration::from_secs(1));
 
     app.start().await;
     daemon.listed(1).await;
@@ -860,13 +951,13 @@ async fn serves_the_last_apps_of_a_daemon_down_until_fresh_and_stale_then_says_i
     let (daemon, docker_host, _events) = FakeDaemon::serve().await;
     let (server, app) = fixture.serve(docker(&docker_host)).await;
     let api = server.api();
-    let clock = advancing_clock();
+    let clock = advancing_clock(Duration::from_secs(1));
 
     app.start().await;
     daemon.listed(1).await;
     daemon.set_down(true);
 
-    let down = tokio::time::Instant::now();
+    let down = Instant::now();
 
     // Read again by the server as it goes stale, and failing: the last value is served.
     tokio::time::sleep(Duration::from_secs(60)).await;
@@ -886,4 +977,237 @@ async fn serves_the_last_apps_of_a_daemon_down_until_fresh_and_stale_then_says_i
         Some(ErrorCode::DockerUnavailable)
     );
     clock.abort();
+}
+
+/// The step of [`advancing_clock`] for a test that times the loads: each wait on the network moves the clock a
+/// hundredth of a second at most.
+const FINE: Duration = Duration::from_millis(10);
+
+/// How far a load may start from its due time in a test on [`FINE`] steps: its own calls and the ones before it.
+const SLACK: Duration = Duration::from_millis(500);
+
+/// The time between each instant of `times` and the next.
+fn gaps(times: &[Instant]) -> Vec<Duration> {
+    times
+        .windows(2)
+        .map(|pair| pair[1].duration_since(pair[0]))
+        .collect()
+}
+
+/// Whether `gap` is `due`, or late by [`SLACK`] at most.
+fn is_about(gap: Duration, due: Duration) -> bool {
+    gap >= due && gap < due + SLACK
+}
+
+#[tokio::test(start_paused = true)]
+async fn follow_loads_each_value_once_then_once_more_as_the_events_connect() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (_server, app) = fixture.serve(docker(&docker_host)).await;
+    let clock = advancing_clock(FINE);
+    let started = Instant::now();
+
+    app.start().await;
+    daemon
+        .answered(|daemon| daemon.loads() == Loads::each(1))
+        .await;
+
+    assert!(
+        started.elapsed() < Duration::from_millis(250),
+        "loaded at once, before the events' window ends"
+    );
+
+    // The events' first connection says everything changed: the window of a quarter of a second, two for the overview.
+    tokio::time::sleep_until(started + Duration::from_secs(3)).await;
+
+    assert_eq!(daemon.loads(), Loads::each(2));
+
+    // The containers and the images reload 54 s after their load, the overview 270 s: none before.
+    tokio::time::sleep_until(started + Duration::from_secs(50)).await;
+
+    assert_eq!(daemon.loads(), Loads::each(2));
+    clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn reloads_the_containers_54_s_after_each_load_and_the_overview_270_s_with_no_reader_and_not_the_swarm()
+ {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (_server, app) = fixture.serve(docker(&docker_host)).await;
+    let clock = advancing_clock(FINE);
+    let started = Instant::now();
+
+    app.start().await;
+    tokio::time::sleep_until(started + Duration::from_secs(600)).await;
+
+    let asked = daemon.asked();
+    let overviews = daemon.overviews();
+
+    // The start's load, then the events' connection's, then a warm reload every 54 s.
+    assert!(asked.len() >= 12, "{:?}", gaps(&asked));
+    assert!(
+        gaps(&asked[1..])
+            .into_iter()
+            .all(|gap| is_about(gap, Duration::from_secs(54))),
+        "{:?}",
+        gaps(&asked)
+    );
+    assert!(overviews.len() >= 4, "{:?}", gaps(&overviews));
+    assert!(
+        gaps(&overviews[1..])
+            .into_iter()
+            .all(|gap| is_about(gap, Duration::from_secs(270))),
+        "{:?}",
+        gaps(&overviews)
+    );
+    // Warm by their policy: nothing follows them, as the containers are followed.
+    assert!(daemon.loads().images >= 12, "{:?}", daemon.loads());
+    assert_eq!(
+        daemon.loads().swarm,
+        2,
+        "the swarm is read by its readers alone"
+    );
+    clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn asks_a_failing_daemon_again_after_2_s_doubled_up_to_60_s() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (_server, app) = fixture.serve(docker(&docker_host)).await;
+    let clock = advancing_clock(FINE);
+    let started = Instant::now();
+
+    app.start().await;
+    tokio::time::sleep_until(started + Duration::from_secs(3)).await;
+    daemon.set_down(true);
+
+    let kept = daemon.asked().len();
+
+    tokio::time::sleep_until(started + Duration::from_secs(330)).await;
+
+    let asked = daemon.asked();
+    // The warm reload of 54 s that failed first, then a wait from each failure.
+    let waits = gaps(&asked[kept..]);
+    let due = [2, 4, 8, 16, 32, 60, 60].map(Duration::from_secs);
+
+    assert!(waits.len() >= due.len(), "{waits:?}");
+    assert!(
+        waits
+            .iter()
+            .zip(due)
+            .all(|(&wait, due)| is_about(wait, due)),
+        "{waits:?}"
+    );
+    clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn loads_at_once_for_a_read_with_no_value_whatever_the_wait_after_a_failure() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock(FINE);
+
+    daemon.set_down(true);
+    app.start().await;
+    // The start's load and the events' connection's, both failed: the next waits 4 s.
+    daemon.answered(|daemon| daemon.asked().len() >= 2).await;
+
+    let read = Instant::now();
+    let refused = api.docker().projects().await.expect_err("unavailable");
+    let asked = daemon.asked();
+
+    assert_eq!(
+        ErrorCode::read(&refused),
+        Some(ErrorCode::DockerUnavailable)
+    );
+    assert_eq!(asked.len(), 3, "the read loads");
+    assert!(asked[2] - read < SLACK, "at once: {:?}", asked[2] - read);
+    clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn reloads_the_containers_once_for_a_burst_of_events_a_quarter_of_a_second_after_the_first() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, events) = FakeDaemon::serve().await;
+    let (_server, app) = fixture.serve(docker(&docker_host)).await;
+    let clock = advancing_clock(FINE);
+    let started = Instant::now();
+
+    app.start().await;
+    tokio::time::sleep_until(started + Duration::from_secs(3)).await;
+
+    let kept = daemon.asked().len();
+    let first = Instant::now();
+
+    for _ in 0..5 {
+        events
+            .send(json!({
+                "Type": "container",
+                "Action": "die",
+                "Actor": { "ID": alpha_id(), "Attributes": { "com.docker.compose.project": "alpha" } },
+            }))
+            .expect("the daemon follows");
+        // The events of the burst, spread over its window.
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+
+    tokio::time::sleep_until(first + Duration::from_secs(2)).await;
+
+    let asked = daemon.asked();
+
+    assert_eq!(asked.len(), kept + 1, "one reload for the burst");
+    assert!(
+        is_about(asked[kept] - first, Duration::from_millis(250)),
+        "{:?}",
+        asked[kept] - first
+    );
+    clock.abort();
+}
+
+#[tokio::test]
+async fn streams_the_usage_of_a_container_that_starts_while_it_is_followed() -> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let started = "c".repeat(64);
+
+    app.start().await;
+
+    let mut frames = server.api().docker().stats().await?;
+
+    assert!(
+        !next("a frame", &mut frames)
+            .await?
+            .containers
+            .contains_key(&started)
+    );
+
+    daemon
+        .containers
+        .lock()
+        .expect("no test panics with the lock")
+        .push(FakeDaemon::container(&started, "alpha", "running"));
+    events
+        .send(json!({
+            "Type": "container",
+            "Action": "start",
+            "Actor": { "ID": started, "Attributes": { "com.docker.compose.project": "alpha" } },
+        }))
+        .expect("the daemon follows");
+
+    // A frame a second: the one after the containers' reload has it.
+    within("the usage of the container started", async {
+        while !next("a frame", &mut frames)
+            .await
+            .expect("a frame")
+            .containers
+            .contains_key(&started)
+        {}
+    })
+    .await;
+    Ok(())
 }

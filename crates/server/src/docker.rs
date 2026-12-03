@@ -1,16 +1,14 @@
-//! Docker, read through a cache that the server keeps warm from its start and that the daemon's events keep fresh: the
+//! Docker, read through quoll-cache, kept warm from the server's start and fresh by the daemon's events: the
 //! containers of the compose projects, which the projects and each project's detail are made of, the registry digests
 //! of the images on the host, the usage of the whole host, and the swarm. What the registries served at the last image
 //! check tells which apps have an update. A page reads its route again every so often, and after the server's own
 //! commands. The logs and the stats are streams of the daemon's, never kept.
 
-mod cache;
 mod routes;
 mod stats;
 mod views;
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -19,184 +17,102 @@ use hangar_core::{
     ComposeContainers, Docker, DockerOverview, ImageDigests, RegistryDigests, RunningImage,
     Runtime, Store, StoreApp, SwarmView,
 };
+use quoll_cache::{Cache, Changes, Error, Policy};
 use tokio::sync::broadcast;
 
 use crate::Settings;
 use crate::failure::Failure;
-pub(crate) use cache::LoadError;
-use cache::{Cached, Loaded, Policy};
 
-/// What the Docker routes run on: the client of the daemon, the store, which says what is installed, what the cache
-/// keeps of the daemon, and what the registries served at the last image check. Shared: `App` holds it in an `Arc`.
+/// What the Docker routes run on: the client of the daemon, the store, which says what is installed, what is kept of
+/// the daemon, and what the registries served at the last image check. Shared: `App` holds it in an `Arc`. The caches
+/// stay private: the routes read them and settle them, and nothing else may invalidate or reload them.
 #[derive(Debug)]
 pub(crate) struct DockerState {
     docker: Docker,
     store: Store<Runtime>,
-    containers: Arc<Cached<ComposeContainers>>,
+    containers: Cache<ComposeContainers>,
     /// The registry digests of the images on the host, which the containers' are read in.
-    images: Arc<Cached<ImageDigests>>,
+    images: Cache<ImageDigests>,
     /// What the registries served at the last image check; none before the first.
     registry: Mutex<Arc<RegistryDigests>>,
-    overview: Arc<Cached<DockerOverview>>,
+    overview: Cache<DockerOverview>,
     /// The swarm as this node sees it.
-    swarm: Arc<Cached<SwarmView>>,
+    swarm: Cache<SwarmView>,
     changes: DockerChanges,
-    /// Set while the events of the containers wait out their batch.
-    containers_batch: AtomicBool,
-    /// Set while the events of the images wait out their batch.
-    images_batch: AtomicBool,
-    /// Set while the events of the overview wait out their batch.
-    overview_batch: AtomicBool,
-    /// Set while the events of the swarm wait out their batch.
-    swarm_batch: AtomicBool,
-    is_following: AtomicBool,
 }
 
 impl DockerState {
-    /// How long the containers are kept, as the Waku version keeps them: the events reload them, and this is the net
-    /// for a change they missed.
-    const CONTAINERS: Policy = Policy {
-        fresh: Duration::from_secs(60),
-        stale: Duration::from_secs(120),
-    };
+    /// How long the containers and the images are kept, warm: the events reload them, and this is the net for a change
+    /// they missed. Reloaded 54 s after each load ends; after a failure, 2 s later, doubled up to 60 s.
+    const CONTAINERS: Policy = Policy::fresh(Duration::from_secs(60))
+        .stale(Duration::from_secs(120))
+        .warm();
 
-    /// How long the overview is kept: it lists every image, container and volume of the host.
-    const OVERVIEW: Policy = Policy {
-        fresh: Duration::from_secs(300),
-        stale: Duration::from_secs(3600),
-    };
+    /// How long the overview is kept, warm: it lists every image, container and volume of the host. Reloaded 270 s after
+    /// each load ends; after a failure, 2 s later, doubled up to 300 s.
+    const OVERVIEW: Policy = Policy::fresh(Duration::from_secs(300))
+        .stale(Duration::from_secs(3600))
+        .warm();
 
-    /// How long the swarm is kept, as the Waku version keeps it: shortly, as the daemon sends no event for a task, and
-    /// only time moves their counts. The page reads it again at the same pace.
-    const SWARM: Policy = Policy {
-        fresh: Duration::from_secs(10),
-        stale: Duration::from_secs(60),
-    };
+    /// How long the swarm is kept: shortly, as the daemon sends no event for a task, and only time moves their counts.
+    /// It is not warm: the page reads it again at this pace, and a read past `fresh` reloads it behind its reader. After
+    /// a failure, a stale read starts no reload for 2 s, then up to 10 s; an expired read loads at once.
+    const SWARM: Policy = Policy::fresh(Duration::from_secs(10)).stale(Duration::from_secs(10));
 
-    /// How often the server reads the swarm with no reader, each time, as it goes stale sooner: a page that reads it
-    /// more often keeps it fresher.
-    const SWARM_WARM: Duration = Duration::from_secs(60);
-
-    /// How long the events of the containers gather before they reload them: the first opens the batch, which the
-    /// others join, so that a steady trickle cannot put the reload off as a debounce would.
-    const CONTAINERS_BATCH: Duration = Duration::from_millis(250);
+    /// How long the events of the containers, the images and the swarm gather before one reload: the first opens the
+    /// window, which the others join, so that a steady trickle cannot put the reload off as a debounce would.
+    const BURST: Duration = Duration::from_millis(250);
 
     /// How long the events of the overview gather: its reload reads the daemon's info and lists every image, container
-    /// and volume, and its batch takes a whole `compose up`.
-    const OVERVIEW_BATCH: Duration = Duration::from_secs(2);
+    /// and volume, and its window takes a whole `compose up`.
+    const OVERVIEW_BURST: Duration = Duration::from_secs(2);
 
     /// The state of `docker`, the store of the server's settings telling what is installed, and what changes sent to
-    /// what follows them in the server.
+    /// what follows them in the server. Nothing is read before a read, or [`follow`](Self::follow).
     pub(crate) fn new(
         settings: &Settings,
         runtime: Runtime,
         docker: Docker,
         changes: DockerChanges,
     ) -> Arc<Self> {
-        let containers = {
-            let docker = docker.clone();
-
-            Cached::new(
-                "containers",
-                Self::CONTAINERS,
-                move || {
-                    let docker = docker.clone();
-
-                    async move { docker.containers().await }
-                },
-                Self::notifier(&changes, DockerChange::Containers),
-            )
-        };
-        let images = {
-            let docker = docker.clone();
-
-            // Read with the containers: a change of the images changes which apps have an update.
-            Cached::new(
-                "images",
-                Self::CONTAINERS,
-                move || {
-                    let docker = docker.clone();
-
-                    async move { docker.image_digests().await }
-                },
-                Self::notifier(&changes, DockerChange::Containers),
-            )
-        };
-        let overview = {
-            let docker = docker.clone();
-
-            Cached::new(
-                "overview",
-                Self::OVERVIEW,
-                move || {
-                    let docker = docker.clone();
-
-                    async move { docker.overview().await }
-                },
-                // Nothing in the server follows its changes: the pages poll it.
-                || {},
-            )
-        };
-
-        let swarm = {
-            let docker = docker.clone();
-
-            Cached::new(
-                "swarm",
-                Self::SWARM,
-                move || {
-                    let docker = docker.clone();
-
-                    async move { docker.swarm().await }
-                },
-                // Nothing in the server follows its changes: the pages poll it.
-                || {},
-            )
-        };
+        let values = Cache::builder().source(&docker);
 
         Arc::new(Self {
+            containers: values
+                .expire_after(Self::CONTAINERS)
+                .build(|docker: Docker, _| async move { docker.containers().await }),
+            images: values
+                .expire_after(Self::CONTAINERS)
+                .build(|docker: Docker, _| async move { docker.image_digests().await }),
+            overview: values
+                .expire_after(Self::OVERVIEW)
+                .build(|docker: Docker, _| async move { docker.overview().await }),
+            swarm: values
+                .expire_after(Self::SWARM)
+                .build(|docker: Docker, _| async move { docker.swarm().await }),
             docker,
             store: Store::new(
                 settings.store_url.clone(),
                 settings.data_dir.clone(),
                 runtime,
             ),
-            containers,
-            images,
             registry: Mutex::new(Arc::default()),
-            overview,
-            swarm,
             changes,
-            containers_batch: AtomicBool::new(false),
-            images_batch: AtomicBool::new(false),
-            overview_batch: AtomicBool::new(false),
-            swarm_batch: AtomicBool::new(false),
-            is_following: AtomicBool::new(false),
         })
     }
 
-    /// What tells what follows the changes that `change` happened.
-    fn notifier(
-        changes: &DockerChanges,
-        change: DockerChange,
-    ) -> impl Fn() + Send + Sync + 'static {
-        let changes = changes.clone();
-
-        move || changes.send(change)
-    }
-
     /// The containers of every compose project, as kept.
-    pub(crate) async fn containers(&self) -> Loaded<ComposeContainers> {
+    pub(crate) async fn containers(&self) -> Result<ComposeContainers, Error> {
         self.containers.get().await
     }
 
     /// The usage of the whole host, as kept.
-    pub(crate) async fn overview(&self) -> Loaded<DockerOverview> {
+    pub(crate) async fn overview(&self) -> Result<DockerOverview, Error> {
         self.overview.get().await
     }
 
     /// The swarm as this node sees it, as kept.
-    pub(crate) async fn swarm(&self) -> Loaded<SwarmView> {
+    pub(crate) async fn swarm(&self) -> Result<SwarmView, Error> {
         self.swarm.get().await
     }
 
@@ -205,10 +121,28 @@ impl DockerState {
         &self.docker
     }
 
+    /// Reads the containers again after a change this server made, as a compose command, and resolves once the cache
+    /// holds what the daemon runs since: a page that reads them then reads the new state. The overview is left to the
+    /// events, as it lists every image, container and volume of the host. Readers keep what is kept meanwhile.
+    pub(crate) async fn settle(&self) {
+        if let Err(error) = self.containers.refresh().await {
+            // The cache logs no failure that a caller awaits: the page reads the containers as they were kept.
+            tracing::warn!(
+                error = %Failure::chain(&error),
+                "the containers could not be read again after a change"
+            );
+        }
+    }
+
     /// Reads the swarm again after a change this server made, and resolves once the cache holds it: a page that reads
     /// it then is served the change.
     pub(crate) async fn settle_swarm(&self) {
-        self.swarm.reload().await;
+        if let Err(error) = self.swarm.refresh().await {
+            tracing::warn!(
+                error = %Failure::chain(&error),
+                "the swarm could not be read again after a change"
+            );
+        }
     }
 
     /// What the registries served at the image checks, by the last one for each reference.
@@ -235,9 +169,17 @@ impl DockerState {
             return BTreeSet::new();
         }
 
-        // The cache logs a failed read.
-        let Ok(digests) = self.images.get().await else {
-            return BTreeSet::new();
+        let digests = match self.images.get().await {
+            Ok(digests) => digests,
+            Err(error) => {
+                // The cache logs no failure that a reader awaits.
+                tracing::warn!(
+                    error = %Failure::chain(&error),
+                    "the images could not be read: no app shows an update"
+                );
+
+                return BTreeSet::new();
+            }
         };
 
         registry.outdated(&Self::registry_images(containers, apps, &digests))
@@ -263,86 +205,52 @@ impl DockerState {
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Reads the containers again after a change this server made, as a compose command, and resolves once the cache
-    /// holds what the daemon runs since: a page that reads them then reads the new state. The overview is left to
-    /// the events, as it lists every image, container and volume of the host. Readers keep what is kept meanwhile.
-    pub(crate) async fn settle(&self) {
-        self.containers.reload().await;
-    }
-
-    /// Keeps what the cache holds warm from now, each value never older than its `fresh`, and follows the daemon's
-    /// events, which reload what they make stale, until the server stops; once, however many times it is called. When
-    /// the daemon refuses its events for good, as with a 403, the values are still kept warm.
+    /// Loads every value now, which keeps the warm ones warm from then on, tells what follows the containers when a
+    /// reload changes them, and follows the daemon's events, which reload what they make stale, until the server stops.
+    /// Called once, by `App::start`. When the daemon refuses its events for good, as with a 403, the values are still
+    /// kept warm.
     pub(crate) fn follow(self: &Arc<Self>) {
-        if self.is_following.swap(true, Ordering::SeqCst) {
-            return;
+        // Each load runs whether its refresh is awaited or not.
+        drop(self.containers.refresh());
+        drop(self.images.refresh());
+        drop(self.overview.refresh());
+        drop(self.swarm.refresh());
+        tokio::spawn(Self::tell(self.containers.changes(), self.changes.clone()));
+        tokio::spawn(Arc::clone(self).events());
+    }
+
+    /// Tells `changes` of the containers first kept, then each time a load keeps containers that differ from the ones
+    /// before, and once at the first success after a failure, until they are gone. A failure is told nothing: it
+    /// changes no container.
+    async fn tell(mut containers: Changes<ComposeContainers>, changes: DockerChanges) {
+        while let Some(next) = containers.next().await {
+            if next.is_ok() {
+                changes.send(DockerChange::Containers);
+            }
         }
+    }
 
-        self.containers.keep_warm(Self::CONTAINERS.fresh);
-        self.images.keep_warm(Self::CONTAINERS.fresh);
-        self.overview.keep_warm(Self::OVERVIEW.fresh);
-        self.swarm.keep_warm(Self::SWARM_WARM);
+    /// Reloads what each event of the daemon makes stale, once its burst ends.
+    async fn events(self: Arc<Self>) {
+        let mut events = std::pin::pin!(self.docker.events());
 
-        let this = Arc::clone(self);
-
-        tokio::spawn(async move {
-            let mut events = std::pin::pin!(this.docker.events());
-
-            while let Some(change) = events.next().await {
-                match change {
-                    Ok(change) => this.schedule(change),
-                    Err(error) => tracing::error!(
-                        error = %Failure::chain(&error),
-                        "the Docker events are no longer followed: what the server keeps of the daemon is reloaded \
-                         as it goes stale"
-                    ),
+        while let Some(change) = events.next().await {
+            match change {
+                Ok(hangar_core::DockerChange::Containers) => {
+                    self.containers.refresh_after(Self::BURST);
                 }
-            }
-        });
-    }
-
-    /// Reloads what `change` makes stale once its batch ends, opening one unless it is open.
-    fn schedule(self: &Arc<Self>, change: hangar_core::DockerChange) {
-        let this = Arc::clone(self);
-
-        match change {
-            hangar_core::DockerChange::Containers => {
-                Self::batch(&self.containers_batch, Self::CONTAINERS_BATCH, move || {
-                    this.containers_batch.store(false, Ordering::SeqCst);
-                    this.containers.refresh();
-                });
-            }
-            hangar_core::DockerChange::Overview => {
-                Self::batch(&self.overview_batch, Self::OVERVIEW_BATCH, move || {
-                    this.overview_batch.store(false, Ordering::SeqCst);
-                    this.overview.refresh();
-                });
-            }
-            hangar_core::DockerChange::Images => {
-                Self::batch(&self.images_batch, Self::CONTAINERS_BATCH, move || {
-                    this.images_batch.store(false, Ordering::SeqCst);
-                    this.images.refresh();
-                });
-            }
-            hangar_core::DockerChange::Swarm => {
-                Self::batch(&self.swarm_batch, Self::CONTAINERS_BATCH, move || {
-                    this.swarm_batch.store(false, Ordering::SeqCst);
-                    this.swarm.refresh();
-                });
+                Ok(hangar_core::DockerChange::Images) => self.images.refresh_after(Self::BURST),
+                Ok(hangar_core::DockerChange::Overview) => {
+                    self.overview.refresh_after(Self::OVERVIEW_BURST);
+                }
+                Ok(hangar_core::DockerChange::Swarm) => self.swarm.refresh_after(Self::BURST),
+                Err(error) => tracing::error!(
+                    error = %Failure::chain(&error),
+                    "the Docker events are no longer followed: what the server keeps of the daemon is reloaded as \
+                     it goes stale"
+                ),
             }
         }
-    }
-
-    /// Calls `end` once `window` has passed, unless `open` says a batch is open already, which it then joins.
-    fn batch(open: &AtomicBool, window: Duration, end: impl FnOnce() + Send + 'static) {
-        if open.swap(true, Ordering::SeqCst) {
-            return;
-        }
-
-        tokio::spawn(async move {
-            tokio::time::sleep(window).await;
-            end();
-        });
     }
 
     /// The changes from now on.
@@ -355,12 +263,12 @@ impl DockerState {
 /// the installed containers again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DockerChange {
-    /// The containers, their images, or which apps are installed.
+    /// The containers, or which apps are installed.
     Containers,
 }
 
-/// What changed of what the server keeps of Docker, for what follows it in the server: sent by the cache, and by the
-/// store when what is installed changed. Its clones send to the same followers.
+/// What changed of what the server keeps of Docker, for what follows it in the server: sent when a load changes the
+/// containers, and by the store when what is installed changed. Its clones send to the same followers.
 #[derive(Debug, Clone)]
 pub(crate) struct DockerChanges(broadcast::Sender<DockerChange>);
 
@@ -380,5 +288,153 @@ impl DockerChanges {
 
     fn subscribe(&self) -> broadcast::Receiver<DockerChange> {
         self.0.subscribe()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use axum::Json;
+    use axum::extract::State;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use axum::routing::get;
+    use hangar_core::{ContainerState, Docker, Runtime};
+    use serde_json::{Value, json};
+    use tokio::sync::broadcast::error::TryRecvError;
+
+    use super::{DockerChange, DockerChanges, DockerState};
+    use crate::Settings;
+
+    /// The compose containers a fake daemon lists, which the test changes: `alpha`'s, in its state, or `null` for a
+    /// daemon that fails.
+    type Containers = Arc<Mutex<Value>>;
+
+    /// The list entry of `alpha`'s container, in `state`.
+    fn alpha(state: &str) -> Value {
+        json!([{
+            "Id": "a".repeat(64),
+            "Names": ["/alpha-web-1"],
+            "Image": "nginx:alpine",
+            "ImageID": "sha256:nginx",
+            "State": state,
+            "Status": "Up 2 minutes",
+            "Labels": {
+                "com.docker.compose.project": "alpha",
+                "com.docker.compose.service": "web",
+                "com.docker.compose.container-number": "1",
+            },
+        }])
+    }
+
+    /// The state of a server on a daemon served on port 0 that lists `containers`, with the data directory `dir`.
+    async fn state(dir: &tempfile::TempDir, containers: &Containers) -> Arc<DockerState> {
+        let router = axum::Router::new()
+            .route(
+                "/v1.44/containers/json",
+                get(|State(containers): State<Containers>| async move {
+                    let containers = containers
+                        .lock()
+                        .expect("no test panics with the lock")
+                        .clone();
+
+                    if containers.is_null() {
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+
+                    Json(containers).into_response()
+                }),
+            )
+            .route(
+                "/v1.44/containers/{id}/json",
+                get(|| async { Json(json!({ "RestartCount": 0 })) }),
+            )
+            .with_state(Arc::clone(containers));
+        let url = quoll::test::spawn(router).await;
+        let docker = Docker::with_host(&url.replace("http://", "tcp://")).expect("a client");
+        let data = dir.path().to_str().expect("UTF-8").to_owned();
+        let settings = Settings::read(|name| match name {
+            "HANGAR_DATA_DIR" => Some(data.clone()),
+            "HANGAR_STORE_URL" => Some("https://example.com/store.git".to_owned()),
+            "DOMAIN" => Some("example.com".to_owned()),
+            "HANGAR_URL" => Some("https://hangar.example.com".to_owned()),
+            "HANGAR_SECRET" => Some("0123456789abcdef0123456789abcdef".to_owned()),
+            _ => None,
+        })
+        .expect("the settings are valid");
+
+        DockerState::new(&settings, Runtime::new(), docker, DockerChanges::new())
+    }
+
+    /// The state of `alpha`'s container, as kept.
+    async fn alpha_state(state: &DockerState) -> ContainerState {
+        let containers = state.containers().await.expect("the containers");
+
+        containers.as_slice()[0].state
+    }
+
+    #[tokio::test]
+    async fn settles_with_the_containers_the_daemon_runs_since() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let containers = Arc::new(Mutex::new(alpha("running")));
+        let state = state(&dir, &containers).await;
+
+        assert_eq!(alpha_state(&state).await, ContainerState::Running);
+
+        *containers.lock().expect("no test panics with the lock") = alpha("exited");
+
+        assert_eq!(
+            alpha_state(&state).await,
+            ContainerState::Running,
+            "kept while fresh"
+        );
+
+        state.settle().await;
+
+        assert_eq!(alpha_state(&state).await, ContainerState::Exited);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tells_a_load_that_changes_the_containers_once_and_one_that_keeps_them_or_fails_never()
+    {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let containers = Arc::new(Mutex::new(alpha("running")));
+        let state = state(&dir, &containers).await;
+        let mut told = state.subscribe();
+
+        tokio::spawn(DockerState::tell(
+            state.containers.changes(),
+            state.changes.clone(),
+        ));
+
+        // The state first, once loaded.
+        state.settle().await;
+        assert_eq!(told.recv().await, Ok(DockerChange::Containers));
+
+        state.settle().await;
+        // A paused clock moves only once every task waits: the follower has seen the load by then.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(
+            told.try_recv(),
+            Err(TryRecvError::Empty),
+            "the same containers"
+        );
+
+        *containers.lock().expect("no test panics with the lock") = alpha("exited");
+        state.settle().await;
+        assert_eq!(told.recv().await, Ok(DockerChange::Containers));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(told.try_recv(), Err(TryRecvError::Empty), "told once");
+
+        *containers.lock().expect("no test panics with the lock") = Value::Null;
+        state.settle().await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(
+            told.try_recv(),
+            Err(TryRecvError::Empty),
+            "a failure changes none"
+        );
     }
 }

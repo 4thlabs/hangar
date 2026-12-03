@@ -401,6 +401,46 @@ async fn lists_the_stacks_with_the_installed_swarm_apps_none_runs_yet() {
 }
 
 #[tokio::test]
+async fn answers_a_swarm_the_daemon_refuses_to_read_in_its_words_and_a_daemon_out_of_reach_with_a_503()
+ {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+
+    daemon.answer_with(
+        "GET /nodes",
+        StatusCode::SERVICE_UNAVAILABLE,
+        &json!({ "message": "rpc error: code = Unknown desc = The swarm does not have a leader" }),
+    );
+
+    let refused = fixture
+        .serve(&docker_host, "none")
+        .await
+        .swarm()
+        .view()
+        .await
+        .expect_err("refused");
+
+    assert_eq!(refused.status(), Some(StatusCode::CONFLICT));
+    assert_eq!(
+        code(&refused),
+        ErrorCode::DaemonRefused {
+            message: "rpc error: code = Unknown desc = The swarm does not have a leader".to_owned()
+        }
+    );
+
+    let unreachable = fixture
+        .serve("tcp://127.0.0.1:9", "none")
+        .await
+        .swarm()
+        .view()
+        .await
+        .expect_err("unavailable");
+
+    assert_eq!(unreachable.status(), Some(StatusCode::SERVICE_UNAVAILABLE));
+    assert_eq!(code(&unreachable), ErrorCode::DockerUnavailable);
+}
+
+#[tokio::test]
 async fn tells_a_node_in_no_swarm_and_creates_one() {
     let fixture = Fixture::new();
     let (daemon, docker_host) = FakeDaemon::serve().await;

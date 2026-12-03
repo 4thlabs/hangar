@@ -207,19 +207,20 @@ read, for everyone.
 The server reaches the daemon that `DOCKER_HOST` names, `unix:///path` or `tcp://host:port` without TLS, else Docker's
 own socket; a `DOCKER_HOST` it does not support, or `DOCKER_TLS_VERIFY` set, stops it at the start. **Apps** and an
 app's page read the containers of the compose projects, and `GET /api/docker/overview` the usage of the whole host
-(`info`, and the lists of its images, containers and volumes), from a cache: one read of the daemon shared by the
-requests that wait for it, served as it is for a minute, then served while it is read again; the overview, which lists
-every image, container and volume, for five minutes. A failed read is not kept, and a failed reread keeps the last
-value; after a failure, the daemon is not asked again before a wait, from 2 seconds doubled up to a minute, and a failed
-read is tried again once its wait has passed. The server loads these values at its start, with no reader, and keeps them
-warm as the Waku version did: every minute, every five minutes for the overview, it reads again a value that would go
-stale before the next tick, so none gets older than its fresh. With a tick as long as the fresh, that is a read of each
-value at every tick, the cost of it. The swarm, fresh for 10 seconds, is read every minute. A page never waits on the
-daemon, at the start or after a quiet spell. A value that cannot be read is logged at warn as it starts failing and once
-more when none is left to serve, then at debug until it loads again. It follows the daemon's events from its start too,
-and reads again what they make stale, whatever that wait, the events of a quarter of a second gathered, two seconds for
-the overview; when the events are followed again after the daemon went away, everything is read again, and when the
-daemon refuses them for good, the values are still kept warm.
+(`info`, and the lists of its images, containers and volumes), from quoll-cache: one load of the daemon shared by the
+requests that wait for it, served as it is for a minute, then for two more while it is loaded again behind its reader;
+the overview, which lists every image, container and volume, for five minutes, then for an hour. A failed load is not
+kept, and a failed reload keeps the last value. The server loads these values at its start, with no reader, and keeps
+them warm: each is loaded again at 9/10 of its fresh after its last load ended, 54 seconds for the containers and the
+images, 270 for the overview, so that none gets older than its fresh. After a failure, the next reload waits 2 seconds,
+doubled at each failure in a row up to a minute, five for the overview; a read with nothing to serve loads at once. A
+failure that no reader waits for is logged at warn, with `retry_in`, the time until the next reload. The swarm, fresh
+for 10 seconds and stale for 10 more, is not warm: it is loaded by the reads of `/cluster`, which reload it behind
+their reader once it is past its fresh, and by the daemon's events, never with no page and no event. A page never waits
+on the daemon, at the start or after a quiet spell. The server follows the daemon's events from its start too, and
+loads again what they make stale, whatever the wait after a failure: the events of a quarter of a second gathered in
+one load, two seconds for the overview; when the events are followed again after the daemon went away, everything is
+loaded again, and when the daemon refuses them for good, the values are still kept warm.
 
 The Docker pages read their routes again every 10 seconds while the tab is visible, and nothing while it is hidden: a
 change made outside Hangar shows within 10 seconds while the server follows the daemon's events, within about a minute
