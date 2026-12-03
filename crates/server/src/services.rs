@@ -91,7 +91,6 @@ struct Reads {
     finnhub_api: FixedService,
     backrest: Backrest,
     beszel: Beszel,
-    finnhub: Finnhub,
     forgejo: Forgejo,
     frigate: Frigate,
     github: Github,
@@ -144,7 +143,6 @@ impl ServicesState {
             },
             backrest: Backrest::new(),
             beszel: Beszel::new(),
-            finnhub: Finnhub::new(),
             forgejo: Forgejo::new(),
             frigate: Frigate::new(),
             github: Github::new(),
@@ -426,7 +424,7 @@ impl Reads {
         };
         let locator = self.card_locator(&found)?;
 
-        self.finnhub.read(&locator, tickers, read).await
+        Ok(Finnhub::read(&locator, tickers, read).await?)
     }
 
     async fn forgejo(

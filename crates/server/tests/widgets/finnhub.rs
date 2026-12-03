@@ -243,33 +243,68 @@ async fn fails_without_a_key_or_when_no_symbol_is_quoted() {
     }
 }
 
+/// Every part.
+const ALL: FinnhubRead = FinnhubRead {
+    quotes: true,
+    profiles: true,
+    closes: true,
+};
+
 #[tokio::test]
-async fn shares_a_symbol_s_calls_between_the_placements_that_read_it() -> quoll::Result<()> {
+async fn calls_a_symbol_for_each_card_that_names_it_and_once_for_the_placements_of_one_declaration()
+-> quoll::Result<()> {
     let calls = Calls::default();
     let url = counting(calls.clone()).await;
     let fixture = Fixture::new(
         "  - { type: stock-prices, column: 3, tickers: [AIR.PA, AAPL] }\n  - { type: stock-prices, column: 2, \
-         tickers: [AAPL] }\n",
+         tickers: [AAPL] }\n  - { type: stock-prices, column: 1, tickers: [AAPL] }\n",
     );
     let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
-    let read = FinnhubRead {
-        quotes: true,
-        profiles: true,
-        closes: true,
-    };
 
     for placement in server.placements().await {
-        server
-            .api()
-            .services()
-            .finnhub(&placement.key, read)
-            .await?;
+        server.api().services().finnhub(&placement.key, ALL).await?;
     }
 
     assert_eq!(
         calls.get(),
-        6,
-        "a quote, a profile and closes per symbol: the second placement reads AAPL's the first kept"
+        9,
+        "a quote, a profile and closes per symbol of each card: AAPL's twice, the two placements of [AAPL] once"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn loads_a_changed_declaration_at_its_next_read_and_not_an_unchanged_one() -> quoll::Result<()>
+{
+    let calls = Calls::default();
+    let url = counting(calls.clone()).await;
+    let unchanged = "  - { type: stock-prices, column: 2, tickers: [AIR.PA] }\n";
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: stock-prices, column: 3, tickers: [AAPL] }}\n{unchanged}"
+    ));
+    let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
+    let read_every_card = async || -> quoll::Result<()> {
+        for placement in server.placements().await {
+            server.api().services().finnhub(&placement.key, ALL).await?;
+        }
+
+        Ok(())
+    };
+
+    read_every_card().await?;
+    assert_eq!(calls.get(), 6);
+
+    server
+        .save_widgets(&format!(
+            "  - {{ type: stock-prices, column: 3, tickers: [AAPL, AIR.PA] }}\n{unchanged}"
+        ))
+        .await;
+    read_every_card().await?;
+
+    assert_eq!(
+        calls.get(),
+        12,
+        "the changed card's two symbols, and nothing for the unchanged one"
     );
     Ok(())
 }

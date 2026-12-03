@@ -211,10 +211,12 @@ companies, and any other failure of Finnhub's fail the card, which keeps its las
 
 The widget reads the public Finnhub API, not a store app: no `url` or `link`. Set
 `FINNHUB_API_KEY` in Hangar's own environment, a key from a free Finnhub account, or `FINNHUB_API_KEY_FILE` for a
-key in a [Docker secret](getting-started.md#secrets-in-files); without one the card shows an error. The free plan
-does not include the daily closes: on that plan the card shows no curves.
-Finnhub limits calls (60 a minute on the free plan): each symbol is asked three times per `ttl`,
-for its quote, its company and its closes, and a longer `ttl` keeps the card under it.
+key in a [Docker secret](getting-started.md#secrets-in-files); without one the card shows an error. The free plan does not include the daily closes: on that plan the card shows
+no curves.
+Finnhub limits calls (60 a minute on the free plan): a card asks each of its symbols three times
+per `ttl`, for its quote, its company and its closes, and a longer `ttl` keeps the card under it.
+No call is shared between cards: two cards that name one symbol each ask it. A changed card is read
+anew at its next read.
 
 ## How the cards read their services
 
