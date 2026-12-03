@@ -134,7 +134,7 @@ impl PasswordHashes {
                 source,
             },
             Some(path) => PasswordHashError::InvalidFile {
-                variable: format!("{variable}{}", Environment::FILE_SUFFIX),
+                variable: Environment::file_variable(variable),
                 path: path.clone(),
                 source,
             },

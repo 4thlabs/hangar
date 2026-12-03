@@ -116,7 +116,8 @@ described below.
 of `docker inspect`, in [Docker secrets](https://docs.docker.com/compose/how-tos/use-secrets/): files that compose
 mounts under `/run/secrets`. The variable's name with `_FILE` at its end names the file, as `HANGAR_SECRET_FILE`, as
 the official images read `POSTGRES_PASSWORD_FILE`. The file holds the value alone. The whitespace around it, as the
-newline at its end, is left out.
+newline at its end, is left out, while a variable's value is taken as it is written: a value with blanks around it
+changes when it moves into a file.
 
 ```bash
 mkdir -p secrets
@@ -139,11 +140,16 @@ secrets:
 ```
 
 Hangar reads the file once, when it starts: restart Hangar after changing it, with `docker compose restart hangar`.
-An empty file is not set, as an empty variable is not. A file that cannot be read, that is no regular file or that is
-larger than 4 KiB stops the server, and the log names the variable and the file, never their content. Set either the
-variable or its `_FILE`: both set stop the server, and the log says to keep one. `HANGAR_OIDC_CLIENT_SECRET_FILE` is
-read only with `HANGAR_OIDC_ISSUER`, as the client's secret is. A user's password hash takes a `_FILE` too, by its
-own rules ([below](#from-a-docker-secret)).
+An empty file is not set, as an empty variable is not, and an empty `HANGAR_SECRET_FILE` stops the server, its log
+saying the file is empty. A file that cannot be read, that is no regular file or that is larger than 4 KiB stops the
+server, and the log names the variable and the file, never their content. Set either the variable or its `_FILE`:
+both set stop the server, and the log says to keep one. `HANGAR_OIDC_CLIENT_SECRET_FILE` is read even without
+`HANGAR_OIDC_ISSUER`, so that the log names every variable at fault at once. A user's password hash takes a `_FILE`
+too, by its own rules ([below](#from-a-docker-secret)).
+
+A value read from a file is Hangar's alone: it is not in Hangar's environment, which the stacks' `docker compose`
+inherits. A stack whose compose file interpolates `${GITHUB_TOKEN}` from Hangar's environment no longer gets it once
+the token moves into a file: put the value the stack needs in `.env.global`.
 
 ## The data directory
 

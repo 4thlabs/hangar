@@ -88,6 +88,17 @@ impl Environment {
         process.chain(file)
     }
 
+    /// The variable that names the file of `name`'s value: `name` with [`FILE_SUFFIX`](Self::FILE_SUFFIX) at its end.
+    ///
+    /// ```
+    /// use hangar_core::Environment;
+    ///
+    /// assert_eq!(Environment::file_variable("HANGAR_SECRET"), "HANGAR_SECRET_FILE");
+    /// ```
+    pub fn file_variable(name: &str) -> String {
+        format!("{name}{}", Self::FILE_SUFFIX)
+    }
+
     /// The value of `name`, which `variable` gives by the name of each variable, or the content of the file that
     /// `<name>_FILE` names, read now and trimmed of the whitespace around it: Docker's convention for a secret,
     /// mounted under `/run/secrets`. `None` when neither is set; a variable that is empty is not set, nor a file
@@ -124,7 +135,7 @@ impl Environment {
         name: &str,
         variable: impl Fn(&str) -> Option<String>,
     ) -> Result<Option<VariableValue>, VariableFileError> {
-        let file_variable = format!("{name}{}", Self::FILE_SUFFIX);
+        let file_variable = Self::file_variable(name);
         let variable = |name: &str| variable(name).filter(|value| !value.is_empty());
 
         match (variable(name), variable(&file_variable)) {
