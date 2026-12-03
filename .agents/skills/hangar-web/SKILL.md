@@ -400,6 +400,12 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   and the dashboard's `RenderRegion` around each, take `fade={false}`, and its fallback, `WidgetPending`, keeps the
   card's frame and title, its loader inside. A page that calls `useQuery` itself does the same with `Pending` and
   `FadeIn`.
+- **What a page knows renders at once** (#291, the maintainer's decision of 2026-12-04). Its title from the URL, its
+  actions and its stat cards show before any read answers, each figure a dash (`missingValue`) until it comes, and a
+  line that waits for words keeps its height (`min-h-5`). A `Pending` stays only where the size depends on the data,
+  as a list, about the size of a short one. The last block of a page has none (`fallback={null}`): it only adds below.
+  A figure that fills in live has a width of its own (`min-w-*`, `tabular-nums`), so that a frame moves no column. The
+  route's loader warms the page's reads, so that they start on a link's hover and before the page's code.
 - `useSuspenseQuery` stays for a page's critical data, awaited by its loader and failed by its route's
   `errorComponent`. None has any today.
 

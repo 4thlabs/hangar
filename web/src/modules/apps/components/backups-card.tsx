@@ -7,7 +7,6 @@ import { backupArchiveUrl, backupsMutations, backupsQueries } from "#modules/app
 import { backupPlanParts, hasBackups } from "#modules/apps/helpers/backup-status.ts";
 import { formatSize } from "#modules/apps/helpers/metric-format.ts";
 import { ConfirmDialog } from "#modules/common/components/confirm-dialog.tsx";
-import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { toastFailure, toastSuccess } from "#modules/common/components/toast.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
@@ -19,17 +18,14 @@ import { m } from "#paraglide/messages.js";
 
 /**
  * The backups of `project`, a card of its own: it reads the disk and the jobs, not Docker, so it shows when the daemon
- * does not answer. Nothing for an app `hangar.yml` does not back up and that has no archive left.
+ * does not answer. Nothing for an app `hangar.yml` does not back up and that has no archive left, and nothing while it
+ * is read: the last block of its page, it only adds below what stands (#291).
  */
 export function BackupsCard({ project }: { project: string }) {
   const backups = useQuery(backupsQueries.status(project));
 
   return (
-    <QueryRegion
-      query={backups}
-      failure={m.apps_backups_read_failed()}
-      fallback={<Pending className="h-24 w-full" label={m.apps_backups_reading()} />}
-    >
+    <QueryRegion query={backups} failure={m.apps_backups_read_failed()} fallback={null}>
       {status => hasBackups(status) && <AppBackups project={project} status={status} error={backups.error} />}
     </QueryRegion>
   );

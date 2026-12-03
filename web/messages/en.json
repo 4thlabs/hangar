@@ -151,7 +151,6 @@
   "apps_logs_tail": "last 200 lines, then followed live",
   "apps_backups_title": "Backups",
   "apps_backups_read_failed": "Could not read the backups",
-  "apps_backups_reading": "Reading the backups…",
   "apps_backups_undeclared": "hangar.yml no longer declares a backup for this app.",
   "apps_backups_scheduled": "Scheduled: {cron}",
   "apps_backups_manual_only": "Manual only",

@@ -29,6 +29,12 @@ All notable changes to Hangar are written in this file. The format follows
 
 ### Changed
 
+- The apps' pages show at once what they know before their reads answer: an app's name, its actions and its stat
+  cards, and the list's stat cards and selection line, each figure a dash until it comes. Only an app's services and
+  the table of the apps keep a placeholder, and the backups none, so nothing above them moves as the reads answer. The
+  CPU, memory, network and disk columns of the containers keep their width, so a stats frame no longer moves the
+  table, and the filters of the list keep theirs. Both pages start their reads as their link is hovered, and on a full
+  load before their code has come (#291).
 - The Docker card no longer shows the images' size, only how many no container uses, and `GET /api/docker/overview`
   no longer returns `images.size`. The server no longer asks the daemon's disk usage, which walked every volume and
   could wake the host's disks. It counts the images, containers and volumes from their lists instead (#256).
