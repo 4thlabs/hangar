@@ -113,8 +113,9 @@ card, which keeps its last answer, and the logs name the repository.
 
 `owners` limits the card to the repositories of these users and organizations. Without it, the
 card covers every repository the key can see, other people's public ones included. An owner
-Forgejo does not have or does not show the key is skipped and logged; one whose repositories fail
-otherwise fails the card, and so does a key Forgejo shows no owner, or no repository's runs.
+Forgejo does not have or does not show the key, on the first page of its repositories, is skipped
+and logged; one whose repositories fail otherwise, or past that first page, fails the card, and so
+does a key Forgejo shows no owner, or no repository's runs.
 
 Key: a Forgejo access token in `FORGEJO_API_KEY`, sent as `Authorization: token …`, with the
 `read:repository` scope. Without one, only public repositories are counted and listed.
