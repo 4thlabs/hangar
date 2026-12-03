@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use hangar_api::ErrorCode;
 use hangar_core::{Config, DataDir, Runtime, Store, StoreApp, StoreError, User};
+use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 use quoll_cache::{Cache, Policy};
 use tokio::sync::watch;
@@ -310,7 +311,7 @@ impl Watch {
     }
 
     /// The watcher's thread: drops `values` at each event, an error or a rescan included, until told to stop; and
-    /// watches `app-store/` or `app-installed/` again once created.
+    /// watches `app-store/` or `app-installed/` again once it appears, created or renamed into place.
     fn run(
         folders: &Folders,
         values: &Values,
@@ -331,15 +332,18 @@ impl Watch {
             Err(error) => return Self::not_watched(&error),
         };
 
+        // A data directory not there yet is made, so that what appears in it is seen from the start.
+        if let Err(error) = std::fs::create_dir_all(&folders.root) {
+            return Self::not_watched(&error);
+        }
+
         if let Err(error) = watcher.watch(&folders.root, RecursiveMode::NonRecursive) {
             return Self::not_watched(&error);
         }
 
-        // Not there yet, each is watched once created, which the watch of the data directory sees.
+        // Not there yet, each is watched once it appears, which the watch of the data directory sees.
         for folder in [&folders.store, &folders.installed] {
-            if let Some(mode) = folders.mode(folder) {
-                let _ = watcher.watch(folder, mode);
-            }
+            Self::appeared(&mut watcher, folders, values, folder);
         }
 
         while let Ok(Watched::Event(event)) = events.recv() {
@@ -347,19 +351,49 @@ impl Watch {
 
             let Ok(event) = event else { continue };
 
-            if let EventKind::Create(_) = event.kind {
+            if Self::puts_in_place(event.kind) {
                 for path in &event.paths {
-                    if let Some(mode) = folders.mode(path)
-                        && let Err(error) = watcher.watch(path, mode)
-                    {
-                        tracing::warn!(
-                            folder = %path.display(),
-                            error = %Failure::chain(&error),
-                            "a folder of the store is not watched: a change in it is read within 10 minutes"
-                        );
-                    }
+                    Self::appeared(&mut watcher, folders, values, path);
                 }
             }
+        }
+    }
+
+    /// Whether an event of `kind` may put a folder in place: created, or renamed to it, as by `mv app-store.bak
+    /// app-store`.
+    fn puts_in_place(kind: EventKind) -> bool {
+        matches!(
+            kind,
+            EventKind::Create(_)
+                | EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Both))
+        )
+    }
+
+    /// Watches `path` when it is `app-store/` or `app-installed/`, then drops `values`: what was written in it before
+    /// its watch was in place, as by a clone, is read again. A folder not there is watched once it appears; a watch
+    /// that fails otherwise, as past inotify's `max_user_watches`, is logged.
+    fn appeared(watcher: &mut RecommendedWatcher, folders: &Folders, values: &Values, path: &Path) {
+        let Some(mode) = folders.mode(path) else {
+            return;
+        };
+
+        match watcher.watch(path, mode) {
+            Ok(()) => values.changed(),
+            Err(error) if Self::is_missing(&error) => {}
+            Err(error) => tracing::warn!(
+                folder = %path.display(),
+                error = %Failure::chain(&error),
+                "a folder of the store is not watched: a change in it is read within 10 minutes"
+            ),
+        }
+    }
+
+    /// Whether `error` says the path to watch is not there.
+    fn is_missing(error: &notify::Error) -> bool {
+        match &error.kind {
+            notify::ErrorKind::PathNotFound => true,
+            notify::ErrorKind::Io(error) => error.kind() == std::io::ErrorKind::NotFound,
+            _ => false,
         }
     }
 
@@ -437,6 +471,86 @@ pub(crate) mod tests {
             assert!(Arc::ptr_eq(&first.1, &files.env().await.expect("read")));
             assert!(Arc::ptr_eq(&first.2, &files.apps().await.expect("read")));
         }
+    }
+
+    /// The categories of the `hangar.yml` of `files`, by name; none while it cannot be read.
+    async fn categories(files: &StoreFiles) -> Vec<String> {
+        files.config().await.map_or_else(
+            |_| Vec::new(),
+            |config| {
+                config
+                    .categories
+                    .iter()
+                    .map(|category| category.name.clone())
+                    .collect()
+            },
+        )
+    }
+
+    /// Writes a `hangar.yml` of one category, `name`, in the store at `store`.
+    fn write_config(store: &std::path::Path, name: &str) {
+        std::fs::create_dir_all(store.join("config")).expect("created");
+        std::fs::write(
+            store.join("config/hangar.yml"),
+            format!("categories:\n  - {{ name: {name}, color: blue, stacks: [] }}\n"),
+        )
+        .expect("written");
+    }
+
+    #[tokio::test]
+    async fn watches_a_store_moved_into_place() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let aside = dir.path().join("app-store.bak");
+
+        write_config(&aside, "Moved");
+
+        let files = files(&dir);
+
+        assert!(categories(&files).await.is_empty(), "no store yet");
+
+        std::fs::rename(&aside, dir.path().join("app-store")).expect("moved");
+
+        seen("the store moved into place", || async {
+            categories(&files).await == ["Moved"]
+        })
+        .await;
+
+        // Watched in its turn: an edit inside it is seen.
+        write_config(&dir.path().join("app-store"), "Edited");
+
+        seen("an edit of the store moved into place", || async {
+            categories(&files).await == ["Edited"]
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn watches_a_data_directory_not_there_at_the_start() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let root = dir.path().join("data");
+        let files = StoreFiles::new(Store::new(
+            String::new(),
+            DataDir::new(&root).expect("a data directory"),
+            Runtime::new(),
+        ));
+
+        // Kept: no `hangar.yml` lists no user.
+        assert!(files.users().await.expect("read").is_empty());
+
+        // Past the watcher's start.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        std::fs::create_dir_all(root.join("app-store/config")).expect("created");
+        std::fs::write(
+            root.join("app-store/config/hangar.yml"),
+            "categories: []\nusers:\n  - { name: Ana, email: ana@example.com }\n",
+        )
+        .expect("written");
+
+        seen(
+            "a user of a data directory made after the start",
+            || async { files.users().await.expect("read").len() == 1 },
+        )
+        .await;
     }
 
     #[tokio::test]
