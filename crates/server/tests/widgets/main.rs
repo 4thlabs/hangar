@@ -1,5 +1,5 @@
-//! The widgets' and their services' routes, served on port 0 and called with a session by the client of the contract and by reqwest, on
-//! fake services served on port 0 too, whose answers each test writes.
+//! The widgets' and their services' routes, served on port 0 and called with a session by the client of the contract
+//! and by reqwest, on fake services served on port 0 too, whose answers each test writes.
 
 mod backrest;
 mod beszel;
@@ -164,6 +164,22 @@ impl Server {
             .expect("a client")
     }
 
+    /// Once the server reads `value` for `name` in `.env.global`, written by hand: its values are reloaded at the end
+    /// of the watcher's burst, and a card loaded before reads the file as it was.
+    async fn sees_env(&self, name: &str, value: &str) {
+        seen("a variable written by hand", || async {
+            self.api()
+                .env()
+                .read()
+                .await
+                .expect("read")
+                .variables
+                .get(name)
+                .is_some_and(|read| read == value)
+        })
+        .await;
+    }
+
     /// Sets `name` to `value` in `.env.global`, as the page's editor of the global environment does.
     async fn save_env(&self, name: &str, value: &str) {
         self.api()
@@ -176,8 +192,8 @@ impl Server {
             .expect("saved");
     }
 
-    /// Saves `hangar.yml` with `widgets`, the lines of its `widgets:`, as the page's editor does: its users as they are,
-    /// so that Ana's session stays.
+    /// Saves `hangar.yml` with `widgets`, the lines of its `widgets:`, as the page's editor does: its users as they
+    /// are, so that Ana's session stays.
     async fn save_widgets(&self, widgets: &str) {
         let api = self.api();
         let source = api.config().read().await.expect("read").source;
@@ -322,9 +338,9 @@ impl Down {
     }
 }
 
-/// Moves tokio's clock `by` at once, the one a card's `ttl` is counted on and the server runs on, in the test's runtime,
-/// then lets it run again: a clock left paused would jump to the next timer whenever the runtime waits on a socket, as
-/// the 10 seconds a call is given.
+/// Moves tokio's clock `by` at once, the one a card's `ttl` is counted on and the server runs on, in the test's
+/// runtime, then lets it run again: a clock left paused would jump to the next timer whenever the runtime waits on a
+/// socket, as the 10 seconds a call is given.
 async fn advance(by: Duration) {
     tokio::time::pause();
     tokio::time::advance(by).await;

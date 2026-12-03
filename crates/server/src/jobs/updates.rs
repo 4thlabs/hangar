@@ -122,9 +122,13 @@ impl Updates {
         &self,
         cancel: &CancellationToken,
     ) -> Result<Option<JobResult>, ErrorCode> {
-        // Read from the disk, not from what is kept: it updates the apps it lists, in the order of `hangar.yml` as
+        // Read from the disk, or the last whole read: it updates the apps it lists, in the order of `hangar.yml` as
         // it is.
-        let store = self.files.apps_on_disk().await?;
+        let store = self
+            .files
+            .apps_now()
+            .await
+            .map_err(|error| StoreFiles::code(ErrorCode::AppsUnreadable, &error))?;
         let Some(checked) = self.check(&store, cancel).await? else {
             return Ok(None);
         };

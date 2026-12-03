@@ -146,6 +146,12 @@ impl<R: JobRunner> Scheduler<R> {
         self.crons().keys().cloned().collect()
     }
 
+    /// The task of the cron of `job`, which a cron scheduled again replaces: whether one was left as it was.
+    #[cfg(test)]
+    pub(crate) fn cron_task(&self, job: &Job) -> Option<tokio::task::Id> {
+        self.crons().get(job).map(|cron| cron.task.id())
+    }
+
     /// Asks for `job` each time `cron` fires.
     async fn fire(self: Arc<Self>, job: Job, cron: &CronSchedule) {
         let mut fired = None;

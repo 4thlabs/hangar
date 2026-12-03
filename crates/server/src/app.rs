@@ -51,7 +51,8 @@ impl App {
     /// it sets, as a `PATH` that finds another `docker`, or the cancellation that stops them. The notifications are read
     /// from their file of the data directory.
     pub async fn with_runtime(settings: &Settings, runtime: Runtime, docker: Docker) -> Self {
-        // The store's files, kept until they change, and watched: one value each for every state that reads them.
+        // The store's files, the last whole value of each, reloaded as they change, and watched: one value each for
+        // every state that reads them.
         let files = StoreFiles::of(settings, runtime.clone());
         let docker_changes = DockerChanges::new();
         let notifier = Notifier::load(&settings.data_dir).await;
@@ -124,11 +125,7 @@ impl App {
     /// and an image check at once: apart from [`start`](Self::start), so that a test of the routes runs no job it does
     /// not ask for.
     pub fn start_jobs(&self) {
-        HangarJobs::start(
-            &self.jobs,
-            Arc::clone(&self.backups),
-            self.store.config_changes(),
-        );
+        HangarJobs::start(&self.jobs, self.store.files().clone());
     }
 
     /// Ends the state once the server has stopped serving: the jobs are stopped, those that run waited for, as a

@@ -930,7 +930,7 @@ mod tests {
 
         std::fs::write(&env, "JELLYFIN_API_KEY=third\n").expect("written");
         // Hangar's own write is read at once.
-        files.changed();
+        files.changed().await;
 
         assert_eq!(key().await.as_deref(), Some("third"));
         assert_eq!(

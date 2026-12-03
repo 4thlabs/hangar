@@ -302,18 +302,19 @@ async fn serves_a_fresh_card_as_it_is_and_resolves_a_new_one_from_env_global_as_
     };
     let first = server.api().services().jellyfin(&key, counted).await?;
 
-    // A key Jellyfin refuses, edited by hand: the watcher sees it.
+    // A key Jellyfin refuses, edited by hand: the watcher sees it, and a new card resolves it.
     fixture.env("JELLYFIN_API_KEY=edited-key\n");
+    server.sees_env("JELLYFIN_API_KEY", "edited-key").await;
 
-    super::seen("the key edited by hand", || async {
+    assert!(
         server
             .api()
             .services()
             .jellyfin(&key, latest)
             .await
-            .is_err()
-    })
-    .await;
+            .is_err(),
+        "refused"
+    );
 
     assert_eq!(
         server.api().services().jellyfin(&key, counted).await?,

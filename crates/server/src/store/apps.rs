@@ -336,7 +336,7 @@ impl StoreServer for App {
         let installed = self.store.install(&id).await;
 
         // A failure may have linked it all the same.
-        self.store.installed_changed();
+        self.store.installed_changed().await;
 
         Ok(Response::new(installed?))
     }
@@ -345,7 +345,7 @@ impl StoreServer for App {
         let uninstalled = self.store.uninstall(&id).await;
 
         // A failure may have taken it down, or unlinked it, all the same.
-        self.store.installed_changed();
+        self.store.installed_changed().await;
 
         Ok(Response::new(uninstalled?))
     }

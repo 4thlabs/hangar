@@ -21,8 +21,8 @@ impl ConfigServer for App {
     }
 
     async fn save(&self, _: &SignedIn, config: ConfigSource) -> Result<Response<()>> {
-        // The users too, which the store's own check leaves to the server: a file with a user wrong signs nobody in,
-        // the one who would fix it from this page included.
+        // The users too, which the store's own check leaves to the server: with a user wrong, the last whole list would
+        // stand, a user removed in the same save included.
         if let Err(error) = User::list(&config.source) {
             return Err(Failure::config(&error).into());
         }
@@ -33,7 +33,7 @@ impl ConfigServer for App {
             Ok(_) => {
                 // It links the apps it lists, and files them in other categories, and declares the backups: the store's
                 // files are read again, the crons of the backups told.
-                self.store.installed_changed();
+                self.store.installed_changed().await;
 
                 Ok(Response::new(()))
             }

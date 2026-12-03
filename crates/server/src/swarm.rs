@@ -368,10 +368,11 @@ impl SwarmState {
     /// The values a deploy's output may echo, which the page must not see: those of `.env.global` and of the server's
     /// environment.
     async fn secrets(&self) -> Secrets {
-        // Read from the disk, not kept: a secret added by hand is masked whether or not the watcher saw it.
-        let variables = self.files.env_on_disk().await.unwrap_or_else(|error| {
+        // Read from the disk, or the last whole file: a secret added by hand is masked whether or not the watcher saw
+        // it, and a file being written masks what it did.
+        let variables = self.files.env_now().await.unwrap_or_else(|error| {
             tracing::warn!(
-                error = %Failure::chain(&*error),
+                error = %Failure::chain(&error),
                 "could not read .env.global: the output of a deploy is masked of the server's environment alone"
             );
 

@@ -325,9 +325,8 @@ async fn a_body_past_16_kib_is_refused_on_the_routes_of_signing_in() {
 }
 
 #[tokio::test]
-async fn nobody_signs_in_while_a_user_of_hangar_yml_is_wrong() {
-    let dir = data_dir();
-    let url = serve(dir.path()).await;
+async fn nobody_signs_in_while_a_user_of_hangar_yml_is_wrong_and_no_list_was_read_whole() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
     let hash = PasswordHash::new("correct horse").expect("hashed");
 
     write_config(
@@ -337,11 +336,60 @@ async fn nobody_signs_in_while_a_user_of_hangar_yml_is_wrong() {
         ),
     );
 
+    let url = serve(dir.path()).await;
+
     assert_eq!(
         login(&url, "ana@example.com", "correct horse")
             .await
             .status(),
         StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_session_stands_on_the_last_whole_list_while_hangar_yml_is_removed_emptied_or_broken() {
+    let dir = data_dir();
+    let url = serve(dir.path()).await;
+    let cookie = session_of(&login(&url, "ana@example.com", "correct horse").await);
+    let file = DataDir::new(dir.path())
+        .expect("a data directory")
+        .config_file()
+        .to_owned();
+
+    // As a pull leaves it, not there then empty, with no event seen yet: the request reads the disk.
+    std::fs::remove_file(&file).expect("removed");
+    assert_eq!(
+        session(&url, &cookie).await.status(),
+        StatusCode::OK,
+        "not there"
+    );
+
+    std::fs::write(&file, "").expect("written");
+    assert_eq!(
+        session(&url, &cookie).await.status(),
+        StatusCode::OK,
+        "empty"
+    );
+
+    // Ana removed in the same edit as a mistake: the last whole list stands until the file is fixed.
+    write_config(
+        dir.path(),
+        "categories: []\nusers:\n  - { name: Bo, email: bo }\n",
+    );
+    assert_eq!(
+        session(&url, &cookie).await.status(),
+        StatusCode::OK,
+        "broken"
+    );
+
+    write_config(
+        dir.path(),
+        "categories: []\nusers:\n  - { name: Bo, email: bo@example.com }\n",
+    );
+    assert_eq!(
+        session(&url, &cookie).await.status(),
+        StatusCode::UNAUTHORIZED,
+        "fixed, without Ana"
     );
 }
 

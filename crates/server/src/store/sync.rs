@@ -132,11 +132,11 @@ impl StoreState {
 
         // Before its end is published: a page told of it may start a batch at once.
         drop(claim);
-        self.finish(operation, outcome);
+        self.finish(operation, outcome).await;
     }
 
     /// Records the end of the sync `operation`, and notifies it.
-    fn finish(&self, operation: SyncOperation, outcome: Result<(), ErrorCode>) {
+    async fn finish(&self, operation: SyncOperation, outcome: Result<(), ErrorCode>) {
         let message = match (&outcome, operation) {
             (Ok(()), SyncOperation::Install) => NotificationMessage::StoreInstalled,
             (Ok(()), SyncOperation::Update) => NotificationMessage::StoreUpdated,
@@ -154,9 +154,9 @@ impl StoreState {
         let finished_at = Timestamp::now();
 
         // A sync links the apps `hangar.yml` lists, even one that failed past its clone or pull, and may pull another:
-        // what the server keeps of them is dropped, and the crons of the backups told, before the end is published, so
-        // that a page told of it reads them anew.
-        self.installed_changed();
+        // what the server keeps of them is read again, and the crons of the backups told, before the end is published,
+        // so that a page told of it reads them anew.
+        self.installed_changed().await;
         self.gate.end_sync(|| {
             self.sync.send_modify(|latest| {
                 if let Some(sync) = latest {

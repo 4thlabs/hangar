@@ -155,36 +155,17 @@ impl<R: CommandRunner> Store<R> {
     ///
     /// Returns [`StoreError::Config`] when the file is invalid, and [`StoreError::Io`] when it cannot be read.
     pub async fn config(&self) -> Result<Config, StoreError> {
-        let Some(config) = self.written_config().await? else {
-            let file = self.data_dir.config_file();
-
+        let file = self.data_dir.config_file();
+        let Some(source) = self.read_config().await? else {
             tracing::warn!(path = %file.display(), "no Hangar config: the store declares no categories");
 
             return Ok(Config::default());
         };
 
-        Ok(config)
-    }
-
-    /// The store's configuration, from `hangar.yml` read once, `None` while there is none: a store that ships none,
-    /// or one in the middle of a pull, which removes the file before it writes it back. What acts on the file, as a
-    /// backup, tells the two apart from a file that declares nothing.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`StoreError::Config`] when the file is invalid, and [`StoreError::Io`] when it cannot be read.
-    pub async fn written_config(&self) -> Result<Option<Config>, StoreError> {
-        let file = self.data_dir.config_file();
-        let Some(source) = self.read_config().await? else {
-            return Ok(None);
-        };
-
-        Config::parse(&source)
-            .map(Some)
-            .map_err(|source| StoreError::Config {
-                path: file.to_owned(),
-                source,
-            })
+        Config::parse(&source).map_err(|source| StoreError::Config {
+            path: file.to_owned(),
+            source,
+        })
     }
 
     /// `hangar.yml` as it is written, empty when the store ships none.
