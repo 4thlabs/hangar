@@ -1,7 +1,5 @@
 //! tcg-collector: the cards a widget follows, as its catalog has them, and their prices, and their images, relayed.
 
-use std::sync::Arc;
-
 use futures::future::{self, OptionFuture};
 use hangar_api::{
     TcgCard, TcgCardPrices, TcgCollectorData, TcgCollectorRead, TcgDailyPrices, TcgFollowedCard,
@@ -11,8 +9,6 @@ use hangar_core::FollowedCard;
 use quoll::Bytes;
 use serde::Deserialize;
 
-use super::cache::Part;
-use super::clients::Clients;
 use super::error::{Found, LoadError};
 use super::{Image, Locator, Service};
 
@@ -80,41 +76,26 @@ fn parse_image_id(id: &str) -> Option<(u32, u32)> {
     Some((game.parse().ok()?, product.parse().ok()?))
 }
 
-/// tcg-collector, as the widgets read it: its clients, and its parts, each kept by its call, per card.
-#[derive(Debug)]
-pub(super) struct TcgCollector {
-    clients: Arc<Clients<TcgCollectorApiClient>>,
-    /// Each card's entry, by its game and its product.
-    cards: Part<(u32, u32), Option<TcgCard>>,
-    /// Each card's prices, by its game, its product and how many days.
-    prices: Part<(u32, u32, u16), Vec<TcgDailyPrices>>,
-}
+/// tcg-collector, as the widgets read it.
+pub(super) struct TcgCollector;
 
 impl TcgCollector {
-    /// No client and no part kept yet.
-    pub(super) fn new() -> Self {
-        Self {
-            clients: Clients::new(Self::client),
-            cards: Part::new("tcg-collector card"),
-            prices: Part::new("tcg-collector prices"),
-        }
-    }
-
-    /// The parts `read` asks of the tcg-collector `locator` finds, for `cards`, their prices over `days`.
+    /// The parts `read` asks of the tcg-collector `locator` finds, for `cards`, their prices over `days`, read in one
+    /// load from one client. A call that fails fails the card.
     pub(super) async fn read(
-        &self,
         locator: &Locator,
         days: u16,
         cards: &[FollowedCard],
         read: TcgCollectorRead,
-    ) -> Result<TcgCollectorData, Arc<LoadError>> {
+    ) -> Result<TcgCollectorData, LoadError> {
         let TcgCollectorRead {
             cards: listed,
             prices,
         } = read;
+        let client = &Self::client(&locator.service().await?)?;
         let (listed, prices) = tokio::join!(
-            OptionFuture::from(listed.then(|| self.cards(locator, cards))),
-            OptionFuture::from(prices.then(|| self.prices(locator, days, cards))),
+            OptionFuture::from(listed.then(|| Self::cards(client, cards))),
+            OptionFuture::from(prices.then(|| Self::prices(client, days, cards))),
         );
 
         Ok(TcgCollectorData {
@@ -124,18 +105,13 @@ impl TcgCollector {
     }
 
     /// The image of the card `id` names, `None` for an id the widget never gives or a card with no image, which is
-    /// common, and no failure.
-    pub(super) async fn image(
-        &self,
-        locator: &Locator,
-        id: &str,
-    ) -> Result<Option<Bytes>, LoadError> {
+    /// common, and no failure; from a client built for it: an image is not kept, the browser keeps it a day.
+    pub(super) async fn image(locator: &Locator, id: &str) -> Result<Option<Bytes>, LoadError> {
         let Some((game, product)) = parse_image_id(id) else {
             return Ok(None);
         };
-        let client = self.clients.of(locator).await?;
 
-        client
+        Self::client(&locator.service().await?)?
             .catalog()
             .image(game, product, IMAGE_SIZE)
             .await
@@ -150,41 +126,32 @@ impl TcgCollector {
 
     /// The catalog's entry of each of `cards`, in their order, all asked at once.
     async fn cards(
-        &self,
-        locator: &Locator,
+        client: &TcgCollectorApiClient,
         cards: &[FollowedCard],
-    ) -> Result<Vec<TcgFollowedCard>, Arc<LoadError>> {
+    ) -> Result<Vec<TcgFollowedCard>, LoadError> {
         future::try_join_all(cards.iter().map(|followed| async move {
             let (game, product) = (followed.game, followed.product);
-            let name = image_id(followed);
-            let card =
-                self.cards
-                    .get(
-                        locator,
-                        &self.clients,
-                        (game, product),
-                        move |client| async move {
-                            let listing = client.catalog().card(game, product).await.map_err(
-                                LoadError::call(format!("read the card {name} of tcg-collector")),
-                            )?;
+            let listing = client
+                .catalog()
+                .card(game, product)
+                .await
+                .map_err(LoadError::call(format!(
+                    "read the card {} of tcg-collector",
+                    image_id(followed)
+                )))?;
 
-                            Ok(listing.card.map(|card| TcgCard {
-                                name: card.name,
-                                expansion: card.expansion,
-                                version: card.version,
-                                trend: card.trend,
-                                low: card.low,
-                                trend_foil: card.trend_foil,
-                            }))
-                        },
-                    )
-                    .await?;
-
-            Ok::<_, Arc<LoadError>>(TcgFollowedCard {
+            Ok::<_, LoadError>(TcgFollowedCard {
                 game,
                 product,
                 image_id: Image::TcgCard(image_id(followed)).to_string(),
-                card,
+                card: listing.card.map(|card| TcgCard {
+                    name: card.name,
+                    expansion: card.expansion,
+                    version: card.version,
+                    trend: card.trend,
+                    low: card.low,
+                    trend_foil: card.trend_foil,
+                }),
             })
         }))
         .await
@@ -192,44 +159,34 @@ impl TcgCollector {
 
     /// The prices over `days` of each of `cards`, in their order, all asked at once.
     async fn prices(
-        &self,
-        locator: &Locator,
+        client: &TcgCollectorApiClient,
         days: u16,
         cards: &[FollowedCard],
-    ) -> Result<TcgPrices, Arc<LoadError>> {
+    ) -> Result<TcgPrices, LoadError> {
         let curves = future::try_join_all(cards.iter().map(|followed| async move {
             let (game, product) = (followed.game, followed.product);
-            let name = image_id(followed);
-            let history = self
-                .prices
-                .get(
-                    locator,
-                    &self.clients,
-                    (game, product, days),
-                    move |client| async move {
-                        let daily = client.catalog().daily(game, product, days).await.map_err(
-                            LoadError::call(format!(
-                                "read the prices of the card {name} of tcg-collector"
-                            )),
-                        )?;
+            let daily =
+                client
+                    .catalog()
+                    .daily(game, product, days)
+                    .await
+                    .map_err(LoadError::call(format!(
+                        "read the prices of the card {} of tcg-collector",
+                        image_id(followed)
+                    )))?;
 
-                        Ok(daily
-                            .days
-                            .into_iter()
-                            .map(|day| TcgDailyPrices {
-                                day: day.day,
-                                trend: day.trend,
-                                low: day.low,
-                            })
-                            .collect())
-                    },
-                )
-                .await?;
-
-            Ok::<_, Arc<LoadError>>(TcgCardPrices {
+            Ok::<_, LoadError>(TcgCardPrices {
                 game,
                 product,
-                history,
+                history: daily
+                    .days
+                    .into_iter()
+                    .map(|day| TcgDailyPrices {
+                        day: day.day,
+                        trend: day.trend,
+                        low: day.low,
+                    })
+                    .collect(),
             })
         }))
         .await?;

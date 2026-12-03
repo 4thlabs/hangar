@@ -91,7 +91,6 @@ struct Reads {
     finnhub_api: FixedService,
     forgejo: Forgejo,
     github: Github,
-    tcg_collector: TcgCollector,
 }
 
 /// How long a card is kept: its declaration's own policy, from its key, so that two declarations of one service keep
@@ -137,7 +136,6 @@ impl ServicesState {
             },
             forgejo: Forgejo::new(),
             github: Github::new(),
-            tcg_collector: TcgCollector::new(),
         });
         let cards = Self::cards(&reads);
 
@@ -498,7 +496,7 @@ impl Reads {
         };
         let locator = self.card_locator(&found)?;
 
-        self.tcg_collector.read(&locator, days, cards, read).await
+        Ok(TcgCollector::read(&locator, days, cards, read).await?)
     }
 }
 
