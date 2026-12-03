@@ -24,11 +24,9 @@ const firstLoad = ["index.html", "src/routes/_app/route.tsx?tsr-split=component"
  * of the frame in `ui/dropdown-menu-radio.tsx`; and 3.13 for the routes of the spotlight and of the self-update in
  * `generated.ts`, the options of the settings' Hangar tab, which the route's loader warms, and the words of their codes.
  * Raised from 820 by #268, at 820.41 kB, 1.18 above main: `Pending` and `FadeIn`, the loader and the fade of every
- * region, in the frame with `QueryRegion`, and their classes in the one stylesheet. Raised from 825 by #291, at
- * 825.63 kB, 1.59 above main: the loaders of `/apps` and `/apps/:project`, which start the apps' reads from a link's
- * hover, and the options of the compose batches and of an app's backups, which they warm.
+ * region, in the frame with `QueryRegion`, and their classes in the one stylesheet.
  */
-const firstLoadBudgetKb = 830;
+const firstLoadBudgetKb = 825;
 
 /** The chunk `fileName` and every chunk it imports statically, which the browser loads with it, added to `loaded`. */
 function loadedWith(bundle: Rolldown.OutputBundle, fileName: string, loaded: Set<string>): Set<string> {

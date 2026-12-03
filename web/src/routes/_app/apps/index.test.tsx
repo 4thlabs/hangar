@@ -531,9 +531,14 @@ describe("/apps/:project", () => {
 
     renderAt("/apps/alpha");
 
-    expect(await screen.findByRole("heading", { name: "alpha" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/store/alpha/edit");
-    expect(screen.getByRole("button", { name: "Restart" })).toBeDefined();
+    const heading = await screen.findByRole("heading", { name: "alpha" });
+
+    // The place of its icon kept, so that its name does not move as the app is read.
+    expect(heading.previousElementSibling?.classList.contains("size-7")).toBe(true);
+    // Shown, but nothing runs on an app that may not be installed until it is read.
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Restart" }).disabled).toBe(true);
+    expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
 
     for (const title of ["CPU", "Memory", "Network", "Disk"]) {
       expect(statValue(title)).toMatch(/^(↓ )?—$/);
@@ -579,7 +584,7 @@ describe("/apps/:project", () => {
     const before = liveColumnClasses();
 
     for (const classes of before) {
-      expect(classes).toMatch(/\bmin-w-\d+\b/);
+      expect(classes).toMatch(/\bmin-w-\[\d+ch\]/);
       expect(classes).toContain("tabular-nums");
     }
 
@@ -589,7 +594,7 @@ describe("/apps/:project", () => {
     expect(liveColumnClasses()).toEqual(before);
   });
 
-  it("reads the app as its link is hovered, and not again as it is followed", async () => {
+  it("reads the app as its link is hovered, but its backups only as it is followed, and nothing again", async () => {
     const calls = countCalls();
 
     appsPages();
@@ -600,8 +605,9 @@ describe("/apps/:project", () => {
 
     fireEvent.mouseEnter(link);
     await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBe(1));
-    await waitFor(() => expect(calls("GET /api/backups/alpha")).toBe(1));
     await waitFor(() => expect(calls("GET /api/docker/overview")).toBe(1));
+    // A listing of the disk, which a hover alone must not wake.
+    expect(calls("GET /api/backups/alpha")).toBe(0);
     fireEvent.click(link);
 
     expect(await screen.findByText("alpha-web-1")).toBeDefined();
@@ -624,13 +630,14 @@ describe("/apps/:project", () => {
     expect(screen.queryByText("Update available")).toBeNull();
   });
 
-  it("links to the editor of the app", async () => {
+  it("links to the editor of the app, and runs its commands, once it is read", async () => {
     appsPages();
     renderAt("/apps/alpha");
 
     const edit = await screen.findByRole("link", { name: "Edit" });
 
     expect(edit.getAttribute("href")).toBe("/store/alpha/edit");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Restart" }).disabled).toBe(false);
   });
 
   it("badges an app the last image check found an update for", async () => {
@@ -1093,6 +1100,8 @@ describe("compose commands", () => {
     );
 
     renderAt("/apps/alpha");
+    // Its commands run once it is read.
+    await screen.findByText("alpha-web-1");
     fireEvent.click(await screen.findByRole("button", { name: "Down" }));
 
     expect(await screen.findByText("Stop alpha?")).toBeDefined();
@@ -1118,6 +1127,8 @@ describe("compose commands", () => {
     );
 
     renderAt("/apps/alpha");
+    // Its commands run once it is read.
+    await screen.findByText("alpha-web-1");
     fireEvent.click(await screen.findByRole("button", { name: "Up: docker compose up -d" }));
 
     expect(await screen.findByText("No app alpha is installed.")).toBeDefined();
@@ -1158,6 +1169,8 @@ describe("compose commands", () => {
   it("names Up's confirmation after the options ticked in its menu", async () => {
     appsPages();
     renderAt("/apps/alpha");
+    // Its commands run once it is read.
+    await screen.findByText("alpha-web-1");
 
     /** Ticks or unticks `option` in Up's menu, asks for Up, and gives the confirmation's title, closing it. */
     async function confirmationWith(option: RegExp): Promise<string | null> {

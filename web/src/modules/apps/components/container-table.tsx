@@ -11,15 +11,16 @@ import { m } from "#paraglide/messages.js";
 type ContainerTableProps = { project: string; containers: readonly ProjectContainer[]; stats: ContainerStats };
 
 /**
- * The width of each live column, wide enough for its widest figure, as `↓ 999.9 MiB · ↑ 999.9 MiB`, in tabular
- * figures: the table lays its columns out from their widths, so a stats frame, the first one or the next, never moves
- * them.
+ * The width of each live column, its padding included, wide enough for its widest figure as `Intl` writes it, in
+ * tabular figures: `12,345.6%`, `1,023.9 MiB / 1,023.9 GiB`, `↓ 1,023.9 MiB · ↑ 1,023.9 MiB` (67, 158 and 190.5 px in
+ * Chromium, a `ch` being 8). The table lays its columns out from their widths, so a stats frame, the first one or the
+ * next, never moves them.
  */
 const liveColumnClasses = {
-  cpu: "min-w-20 tabular-nums",
-  memory: "min-w-44 tabular-nums",
-  network: "min-w-48 tabular-nums",
-  disk: "min-w-48 tabular-nums",
+  cpu: "min-w-[11ch] tabular-nums",
+  memory: "min-w-[23ch] tabular-nums",
+  network: "min-w-[27ch] tabular-nums",
+  disk: "min-w-[27ch] tabular-nums",
 };
 
 /** The containers of a service: what each runs, the ports it publishes, its live usage and its log. */
