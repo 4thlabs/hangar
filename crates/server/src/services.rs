@@ -7,6 +7,7 @@
 mod backrest;
 mod beszel;
 mod cache;
+mod card;
 mod clients;
 mod error;
 mod finnhub;
@@ -29,10 +30,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hangar_api::{
-    BackrestData, BackrestRead, BeszelData, BeszelRead, ErrorCode, FinnhubData, FinnhubRead,
-    ForgejoData, ForgejoRead, FrigateData, FrigateRead, GithubData, GithubRead, GluetunData,
-    GluetunRead, JellyfinData, JellyfinRead, MinifluxData, MinifluxRead, TcgCollectorData,
-    TcgCollectorRead,
+    BackrestData, BackrestRead, BeszelData, BeszelRead, ErrorCode, ForgejoData, ForgejoRead,
+    FrigateData, FrigateRead, GithubData, GithubRead, GluetunData, GluetunRead, JellyfinData,
+    JellyfinRead, MinifluxData, MinifluxRead, TcgCollectorData, TcgCollectorRead,
 };
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
@@ -48,6 +48,7 @@ use crate::failure::Failure;
 use crate::widgets::Placement;
 use backrest::Backrest;
 use beszel::Beszel;
+use card::Cards;
 use error::LoadError;
 use finnhub::Finnhub;
 use forgejo::Forgejo;
@@ -67,7 +68,7 @@ pub(crate) struct ServicesState {
     reads: Arc<Reads>,
     backrest: Cache<BackrestData, (WidgetKind, BackrestRead)>,
     beszel: Cache<BeszelData, (WidgetKind, BeszelRead)>,
-    finnhub: Cache<FinnhubData, (WidgetKind, FinnhubRead)>,
+    finnhub: Cards<Finnhub>,
     forgejo: Cache<ForgejoData, (WidgetKind, ForgejoRead)>,
     frigate: Cache<FrigateData, (WidgetKind, FrigateRead)>,
     github: Cache<GithubData, (WidgetKind, GithubRead)>,
@@ -150,11 +151,7 @@ impl ServicesState {
 
                 Reads::logged(&kind, &read, loaded)
             }),
-            finnhub: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.finnhub(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            finnhub: Cards::new(&reads),
             forgejo: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
                 let loaded = reads.forgejo(&kind, read).await;
 
@@ -333,6 +330,18 @@ impl Reads {
         }
     }
 
+    /// The service `found` reads, with its key, resolved now.
+    ///
+    /// # Errors
+    ///
+    /// When the widget reads no service, or the store's apps or `.env.global` cannot be read.
+    async fn service(&self, found: &Declared<'_>) -> Result<Service, LoadError> {
+        self.origin(found)
+            .ok_or_else(|| LoadError::refused("the widget reads no service"))?
+            .resolve()
+            .await
+    }
+
     /// What finds the service `found` reads, among the services `declared`, its calls kept for its `ttl`; `None` for
     /// a widget that reads none.
     fn locator(
@@ -397,20 +406,6 @@ impl Reads {
         let locator = self.card_locator(&Declared::of(kind))?;
 
         Ok(Beszel::read(&locator, read).await?)
-    }
-
-    async fn finnhub(
-        &self,
-        kind: &WidgetKind,
-        read: FinnhubRead,
-    ) -> Result<FinnhubData, Arc<LoadError>> {
-        let found = Declared::of(kind);
-        let Declared::Finnhub { tickers, .. } = found else {
-            return Err(Arc::new(LoadError::refused("not a Finnhub widget")));
-        };
-        let locator = self.card_locator(&found)?;
-
-        Ok(Finnhub::read(&locator, tickers, read).await?)
     }
 
     async fn forgejo(

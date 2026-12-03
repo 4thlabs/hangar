@@ -244,5 +244,4 @@ which order, in a helper of `web/src/modules/widgets/helpers/` with its test.
 ## Adding a service
 
 A service, or a new part of one, is a change of the server too: its read and its data in the
-contract, its calls on the server, each part kept by its call, its route, and its read on the
-page. [`development.md`](development.md#adding-a-widget) lists the places.
+contract, how the server reads its API in one load of a card, its route, and its read on the page. [`development.md`](development.md#adding-a-widget) lists the places.

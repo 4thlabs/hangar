@@ -46,11 +46,9 @@ impl ServicesServer for App {
         widget: String,
         read: FinnhubRead,
     ) -> Result<Response<FinnhubData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::Finnhub { .. });
-        let card = services.card(&widget, is, &services.finnhub, read).await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.finnhub.get(&widget, read).await?,
+        ))
     }
 
     async fn forgejo(

@@ -16,20 +16,21 @@ use jiff::Timestamp;
 use quoll::client;
 use serde::Deserialize;
 
+use super::card::Card;
 use super::error::{LoadError, Missing, gathered, is_withheld};
-use super::{Locator, Service};
+use super::{Declared, Service};
 use crate::failure::Failure;
 
 quoll::api! {
     /// Finnhub's API, under `/api/v1`.
     #[server(none)]
-    api FinnhubApi = "/api/v1";
+    pub(super) api FinnhubApi = "/api/v1";
 
     /// A Finnhub API key.
-    scheme Token = header "X-Finnhub-Token";
+    pub(super) scheme Token = header "X-Finnhub-Token";
 
     #[auth(Token)]
-    group Quotes {
+    pub(super) group Quotes {
         /// A symbol Finnhub does not know is quoted at zeros, its changes `null`, rather than refused.
         GET "/quote?symbol={symbol}" => quote(symbol: &str) -> Quote;
         /// One object, empty for a symbol of no profile.
@@ -41,7 +42,7 @@ quoll::api! {
 
 /// A quote, with the fields the card reads.
 #[derive(Debug, Deserialize)]
-struct Quote {
+pub(super) struct Quote {
     /// The last price.
     c: f64,
     /// The change since the previous close, in percent; `null` for a symbol Finnhub does not know.
@@ -56,14 +57,14 @@ struct Quote {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
-struct Profile {
+pub(super) struct Profile {
     name: Option<String>,
     currency: Option<String>,
 }
 
 /// The daily candles: `s` is `no_data` for a range with no day of trading.
 #[derive(Debug, Deserialize)]
-struct Candles {
+pub(super) struct Candles {
     s: String,
     #[serde(default)]
     c: Vec<f64>,
@@ -72,33 +73,20 @@ struct Candles {
 /// Finnhub, as the widgets read it.
 pub(super) struct Finnhub;
 
-impl Finnhub {
-    /// The period the curve covers.
-    const CLOSES_PERIOD: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+impl Card for Finnhub {
+    type Read = FinnhubRead;
+    type Data = FinnhubData;
+    type Client = FinnhubApiClient;
+    /// The symbols.
+    type Options<'a> = &'a [String];
 
-    /// The parts `read` asks of Finnhub, for `symbols`, from one client.
-    pub(super) async fn read(
-        locator: &Locator,
-        symbols: &[String],
-        read: FinnhubRead,
-    ) -> Result<FinnhubData, LoadError> {
-        let FinnhubRead {
-            quotes,
-            profiles,
-            closes,
-        } = read;
-        let client = Self::client(&locator.service().await?)?;
-        let (quotes, profiles, closes) = tokio::join!(
-            OptionFuture::from(quotes.then(|| Self::quotes(&client, symbols))),
-            OptionFuture::from(profiles.then(|| Self::profiles(&client, symbols))),
-            OptionFuture::from(closes.then(|| Self::closes(&client, symbols))),
-        );
+    const NAME: &'static str = "Finnhub";
 
-        Ok(FinnhubData {
-            quotes: quotes.transpose()?,
-            profiles: profiles.transpose()?,
-            closes: closes.transpose()?,
-        })
+    fn options<'a>(found: Declared<'a>) -> Option<&'a [String]> {
+        match found {
+            Declared::Finnhub { tickers, .. } => Some(tickers),
+            _ => None,
+        }
     }
 
     /// The client of Finnhub at the address of `service`, with its key, which Finnhub asks of every call.
@@ -111,6 +99,35 @@ impl Finnhub {
 
         service.client::<FinnhubApi>("Finnhub", Some(client::key::<Token>(key)))
     }
+
+    /// The parts `read` asks of Finnhub, for `symbols`, from one client.
+    async fn load<'a>(
+        client: &FinnhubApiClient,
+        symbols: Self::Options<'a>,
+        read: FinnhubRead,
+    ) -> Result<FinnhubData, LoadError> {
+        let FinnhubRead {
+            quotes,
+            profiles,
+            closes,
+        } = read;
+        let (quotes, profiles, closes) = tokio::join!(
+            OptionFuture::from(quotes.then(|| Self::quotes(client, symbols))),
+            OptionFuture::from(profiles.then(|| Self::profiles(client, symbols))),
+            OptionFuture::from(closes.then(|| Self::closes(client, symbols))),
+        );
+
+        Ok(FinnhubData {
+            quotes: quotes.transpose()?,
+            profiles: profiles.transpose()?,
+            closes: closes.transpose()?,
+        })
+    }
+}
+
+impl Finnhub {
+    /// The period the curve covers.
+    const CLOSES_PERIOD: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
     /// The quote of each of `symbols`, in their order. A symbol Finnhub cannot quote is left out, a fact of the data;
     /// when none can be quoted, the part fails, the last refusal its cause. Any other failure fails the card, which
@@ -313,9 +330,19 @@ mod tests {
 
     use hangar_api::FinnhubRead;
 
-    use super::Finnhub;
+    use super::{Finnhub, FinnhubApiClient};
     use crate::failure::Failure;
-    use crate::services::tests::fixed_locator;
+    use crate::services::Service;
+    use crate::services::card::Card;
+
+    /// The client of the Finnhub at `url`, with a key.
+    fn client(url: &str) -> FinnhubApiClient {
+        Finnhub::client(&Service {
+            api: url.to_owned(),
+            key: Some("key".to_owned()),
+        })
+        .expect("a client")
+    }
 
     /// The quotes alone.
     const QUOTES: FinnhubRead = FinnhubRead {
@@ -359,7 +386,7 @@ mod tests {
             let url = url.clone();
 
             async move {
-                let error = Finnhub::read(&fixed_locator(&url), &symbols, QUOTES)
+                let error = Finnhub::load(&client(&url), &symbols, QUOTES)
                     .await
                     .expect_err("no symbol quoted");
 
@@ -384,7 +411,7 @@ mod tests {
     async fn fails_a_card_whose_key_finnhub_refuses_with_the_refusal_as_its_cause() {
         let url = finnhub().await;
         let symbols = ["AAPL".to_owned(), "REVOKED".to_owned()];
-        let error = Finnhub::read(&fixed_locator(&url), &symbols, QUOTES)
+        let error = Finnhub::load(&client(&url), &symbols, QUOTES)
             .await
             .expect_err("a 401 is no refusal of the plan");
         let chain = Failure::chain(&error);
