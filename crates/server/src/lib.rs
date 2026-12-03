@@ -26,6 +26,7 @@ mod self_update;
 mod services;
 mod settings;
 mod store;
+mod store_files;
 mod swarm;
 mod timestamp;
 mod trailing_slash;

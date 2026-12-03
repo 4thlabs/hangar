@@ -307,7 +307,7 @@ async fn answers_404_for_an_image_the_service_has_not_or_that_is_none() {
 }
 
 #[tokio::test]
-async fn sends_the_new_key_once_env_global_changes_it() {
+async fn reads_env_global_once_and_sends_the_new_key_once_hangar_writes_it() {
     let keys = Arc::new(Mutex::new(Vec::new()));
     let router = axum::Router::new()
         .route(
@@ -336,12 +336,18 @@ async fn sends_the_new_key_once_env_global_changes_it() {
     assert_eq!(server.get(&thumbnail).await.0, StatusCode::OK);
     assert_eq!(server.get(&thumbnail).await.0, StatusCode::OK);
 
-    fixture.env("FRIGATE_NVR_API_KEY=rotated-key\n");
+    // Edited by hand: what the server read of `.env.global` stands until Hangar writes it.
+    fixture.env("FRIGATE_NVR_API_KEY=edited-key\n");
+
+    assert_eq!(server.get(&thumbnail).await.0, StatusCode::OK);
+
+    server.save_env("FRIGATE_NVR_API_KEY", "rotated-key").await;
 
     assert_eq!(server.get(&thumbnail).await.0, StatusCode::OK);
     assert_eq!(
         *keys.lock().expect("no test panics with the lock"),
-        [KEY, KEY, "rotated-key"]
+        [KEY, KEY, KEY, "rotated-key"],
+        "the file read once for three loads, and again once Hangar wrote it"
     );
 }
 

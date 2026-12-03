@@ -75,6 +75,9 @@ All notable changes to Hangar are written in this file. The format follows
   429 or a 403 that says so, and a 401 do; Finnhub's refused closes give no curve on every symbol, as on the free plan.
   A card reads its service in one load, from one client, and no call is shared between cards any more: two cards
   that name one service, repository or symbol each call it, and a changed one is read anew at its next read (#277).
+- The server reads `hangar.yml`, `.env.global` and the store's apps once, and again each time it writes them, for the
+  dashboard's cards and placements and the backups: a key saved in **Settings → Environment** is used by the next card
+  read. A file edited by hand on the disk is read again after the next save, sync of the store, or restart (#277).
 
 ### Removed
 

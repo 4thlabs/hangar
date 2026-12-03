@@ -116,13 +116,23 @@ impl GlobalEnv {
         app: &str,
         suffix: &str,
     ) -> Result<Option<String>, StoreError> {
-        let mut variables = self.read().await?;
+        Ok(Self::app_variable_in(&self.read().await?, app, suffix))
+    }
 
-        Ok(Self::prefixes(app).iter().find_map(|prefix| {
+    /// The variable `suffix` of `app` among `variables`, as [`read`](Self::read) gives them, under either of its
+    /// prefixes, as [`app_variable`](Self::app_variable) reads it: for a caller that keeps what it read.
+    #[must_use]
+    pub fn app_variable_in(
+        variables: &BTreeMap<String, String>,
+        app: &str,
+        suffix: &str,
+    ) -> Option<String> {
+        Self::prefixes(app).iter().find_map(|prefix| {
             variables
-                .remove(&format!("{prefix}{suffix}"))
+                .get(&format!("{prefix}{suffix}"))
                 .filter(|value| !value.is_empty())
-        }))
+                .cloned()
+        })
     }
 
     /// Merges `updates` into what is on disk now, so that a variable added meanwhile survives, then drops the

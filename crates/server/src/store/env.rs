@@ -66,6 +66,9 @@ impl EnvServer for App {
         let remove: Vec<&str> = changes.remove.iter().map(String::as_str).collect();
         let written = self.store.store.env().write(changes.updates, &remove).await;
 
+        // Whatever it answered: a write that failed may have written the file.
+        self.store.env_changed();
+
         match written {
             Ok(variables) => Ok(Self::variables(variables)),
             Err(StoreError::UnwritableValue { key }) => {

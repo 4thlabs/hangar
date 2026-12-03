@@ -6,28 +6,24 @@ mod routes;
 
 use std::sync::Arc;
 
-use hangar_core::{Runtime, Store};
-
 use crate::Settings;
+use crate::store_files::StoreFiles;
 pub(crate) use placement::Placement;
 
-/// What the widgets' route runs on: the store, whose `hangar.yml` places them, and the domain their links are under.
+/// What the widgets' route runs on: the store's files, whose `hangar.yml` places them, and the domain their links are
+/// under.
 #[derive(Debug)]
 pub(crate) struct WidgetsState {
-    store: Arc<Store<Runtime>>,
+    files: StoreFiles,
     /// The domain the apps are served under, which a service's default link is under.
     domain: String,
 }
 
 impl WidgetsState {
-    /// The widgets of the store of `settings`, read with `runtime`.
-    pub(crate) fn new(settings: &Settings, runtime: Runtime) -> Arc<Self> {
+    /// The widgets of `files`, the store's, under the domain of `settings`.
+    pub(crate) fn new(settings: &Settings, files: StoreFiles) -> Arc<Self> {
         Arc::new(Self {
-            store: Arc::new(Store::new(
-                settings.store_url.clone(),
-                settings.data_dir.clone(),
-                runtime,
-            )),
+            files,
             domain: settings.domain.clone(),
         })
     }
