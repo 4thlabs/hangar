@@ -34,7 +34,7 @@ mod yaml;
 use std::io;
 use std::path::Path;
 
-pub use app::{ReadApps, StoreApp, UnreadApp};
+pub use app::StoreApp;
 pub use config::{
     Backup, Category, Column, Config, ConfigError, CronError, CronSchedule, FollowedCard,
     PasswordHashError, PasswordHashes, ServiceOptions, User, Widget, WidgetKind,
@@ -238,29 +238,13 @@ impl<R: CommandRunner> Store<R> {
     ///
     /// Returns [`StoreError::Io`] when `store/` or `app-installed/` cannot be listed.
     pub async fn apps_with(&self, config: &Config) -> Result<Vec<StoreApp>, StoreError> {
-        let read = self.read_apps(config).await?;
-
-        for unread in &read.unread {
-            tracing::warn!(app = %unread.id, error = %unread.error, "skipping a store app");
-        }
-
-        Ok(read.apps)
-    }
-
-    /// The apps of [`apps_with`](Self::apps_with), and apart the folders of `store/` whose `compose.yml` could not be
-    /// read: for a caller that tells a file being written from one that is not there, which `apps_with` skips.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`StoreError::Io`] when `store/` or `app-installed/` cannot be listed.
-    pub async fn read_apps(&self, config: &Config) -> Result<ReadApps, StoreError> {
         // A clone without `app-installed/` yet, made by the Waku version say, has no app installed.
         let installed = match Self::names(self.data_dir.installed()).await {
             Ok(names) => names,
             Err(error) if Disk::is_missing(&error) => Vec::new(),
             Err(error) => return Err(StoreError::io("list", self.data_dir.installed(), error)),
         };
-        let mut read = ReadApps::default();
+        let mut apps = Vec::new();
 
         // A clone without `store/`, an empty repository say, carries no app, as one without `hangar.yml` has no
         // category.
@@ -279,18 +263,14 @@ impl<R: CommandRunner> Store<R> {
             }
 
             match StoreApp::read(&id, &folder, installed.contains(&id)).await {
-                Ok(app) => read.apps.push(app),
-                Err(error) => read.unread.push(UnreadApp {
-                    compose: folder.join(StoreApp::COMPOSE_FILE),
-                    id,
-                    error: Box::new(error),
-                }),
+                Ok(app) => apps.push(app),
+                Err(error) => tracing::warn!(app = %id, %error, "skipping a store app"),
             }
         }
 
-        read.apps.sort_by(|left, right| left.id.cmp(&right.id));
+        apps.sort_by(|left, right| left.id.cmp(&right.id));
 
-        Ok(read)
+        Ok(apps)
     }
 
     /// The installed apps, by id.
@@ -379,8 +359,8 @@ impl<R: CommandRunner> Store<R> {
         }
     }
 
-    /// Whether the `compose.yml` of the app `id` loads as it is written now, as compose will read it: not a kept read
-    /// of the store, which a file being written leaves as it was.
+    /// Whether the `compose.yml` of the app `id` loads as it is written now, as compose will read it: not a read of the
+    /// store a caller keeps, which may be older than it.
     ///
     /// # Errors
     ///

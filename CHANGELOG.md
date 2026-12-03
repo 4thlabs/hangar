@@ -87,14 +87,14 @@ All notable changes to Hangar are written in this file. The format follows
   masking of compose's and a deploy's output, so that a value written in `.env.global` by hand is masked; a backup, a
   compose batch, the update of the apps, an install and an uninstall. A file is read whole or not at all: while it is
   not there, empty or does not parse, as git leaves `hangar.yml` in a pull and an editor as it saves, the last whole
-  one stands for every reader, and so do the store's apps while an app's `compose.yml` is. A store cloned with no
-  `hangar.yml` still lists its apps. A pull no longer signs everyone out, drops the crons of the backups, makes a
-  backup due then fail as undeclared, nor lets a batch print a secret of `.env.global` unmasked. A mistake among the
-  users no longer signs everyone out once a whole list was read: the last whole list stands until the file is fixed, a
-  user removed in the same edit included. Docker's stats follow an app linked or unlinked by hand. A key saved in
-  **Settings → Environment** is used from the card's next load, as a kept card is served for its `ttl`, and a user
-  removed in **Settings → Configuration** is signed out at their next request; the Configuration tab still shows the
-  file as it is written (#277).
+  one stands for every reader. A store cloned with no `hangar.yml` still lists its apps, and an app whose
+  `compose.yml` does not read is left out, as before, the others shown. A pull no longer signs everyone out, drops the
+  crons of the backups, makes a backup due then fail as undeclared, nor lets a batch print a secret of `.env.global`
+  unmasked. A mistake among the users no longer signs everyone out once a whole list was read: the last whole list
+  stands until the file is fixed, a user removed in the same edit included. Docker's stats follow an app linked or
+  unlinked by hand. A key saved in **Settings → Environment** is used from the card's next load, as a kept card is
+  served for its `ttl`, and a user removed in **Settings → Configuration** is signed out at their next request; the
+  Configuration tab still shows the file as it is written (#277).
 
 ### Removed
 
