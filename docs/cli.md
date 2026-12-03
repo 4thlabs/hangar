@@ -156,6 +156,13 @@ variable:
 THOMAS_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
 ```
 
+Or write it to a file, the hash alone, for a Docker secret that `<NAME>_PASSWORD_HASH_FILE` names (see
+[getting started](getting-started.md#from-a-docker-secret)). Pipe the password in, so that no prompt goes to the file:
+
+```bash
+printf '%s\n' "$PASSWORD" | hangar user hash > secrets/thomas_password_hash
+```
+
 A few more rules:
 
 - `swarm deploy` adds the variables the app references to `.env.global` first, as an install does: a

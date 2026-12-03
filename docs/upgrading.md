@@ -46,6 +46,9 @@ and prints the hash. The hash goes in one of two places:
   <NAME>_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
   ```
 
+- **A Docker secret**, a file that `<NAME>_PASSWORD_HASH_FILE` names, as `/run/secrets/thomas_password_hash`. It
+  keeps the hash out of the `.env` and out of `docker inspect`, and needs no quoting
+  ([Getting started](getting-started.md#from-a-docker-secret)).
 - **`hangar.yml`**, as the user's `passwordHash`, quoted. It wins over the environment, but it puts the hash in the
   store's repository.
 
@@ -85,7 +88,7 @@ services:
 
 - **`HANGAR_URL` and `HANGAR_SECRET`** replace the two `BETTER_AUTH_*` lines, and `HANGAR_DB_HOST` goes if you set it.
 - **The hashes** come through a line each under `environment:`, the user's variable in place of
-  `<NAME>_PASSWORD_HASH`.
+  `<NAME>_PASSWORD_HASH`, or `<NAME>_PASSWORD_HASH_FILE` and the service's `secrets:` for a hash in a Docker secret.
 - **`stop_grace_period: 2m`**: when Hangar stops during a backup, it starts the app's services again before it exits.
   Docker's default of 10 seconds may kill it first and leave the app down. Give it more than a `docker compose stop`
   and a `start` of your largest app take.
@@ -103,7 +106,7 @@ A healthcheck of your own on `/login` moves to `/api/health`. The image's own on
    ```
 
 3. In Hangar's `.env`, rename `BETTER_AUTH_URL` to `HANGAR_URL` and `BETTER_AUTH_SECRET` to `HANGAR_SECRET`, remove
-   `HANGAR_DB_HOST`, and add each `<NAME>_PASSWORD_HASH`.
+   `HANGAR_DB_HOST`, and add each `<NAME>_PASSWORD_HASH`, unless it is in a Docker secret.
 4. Change `compose.yml` as [above](#the-compose-file), with the image's new tag and a line per user.
 5. Pull the image and recreate the container:
 

@@ -309,15 +309,20 @@ The hash goes in one of two places:
   THOMAS_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
   ```
 
+  Or the hash goes in a Docker secret, a file under `/run/secrets` that `<NAME>_PASSWORD_HASH_FILE` names, as
+  `THOMAS_PASSWORD_HASH_FILE=/run/secrets/thomas_password_hash`. The file holds the hash alone, unquoted, and the
+  whitespace around it is left out. It keeps the hash out of the `.env` and out of `docker inspect` (see
+  [getting started](getting-started.md#from-a-docker-secret)). Set either the variable or its `_FILE`, not both.
+
 - **`passwordHash`**, quoted, in the file. It wins over the environment: when the file gives a hash, the
   environment's is not read for that user. The store is a git repository, so every hash written there stays in its
   history, where it can be attacked offline: keep the store private.
 
-With neither, no password signs the user in, and the identity provider alone may. The environment is read when
-Hangar starts; the file at each request.
+With neither, no password signs the user in, and the identity provider alone may. The environment, and the file each
+`_FILE` names, are read when Hangar starts; `hangar.yml` at each request.
 
 A hash of the environment is checked as the file's is. While one that a user takes is wrong, the server signs
-nobody in, and its log names the variable. So too when two users with no `passwordHash` have names that give the
+nobody in, and its log names the variable, and the file for a `_FILE` that cannot be read or holds no hash. So too when two users with no `passwordHash` have names that give the
 same variable, and the environment sets it: give one of them a `passwordHash`, or another name.
 
 The identity provider, when the server has one (see [development](development.md#signing-in)),
