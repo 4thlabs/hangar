@@ -89,7 +89,6 @@ struct Reads {
     github_api: FixedService,
     /// Finnhub's public API, at the address and with the key of the server's settings.
     finnhub_api: FixedService,
-    backrest: Backrest,
     forgejo: Forgejo,
     frigate: Frigate,
     github: Github,
@@ -140,7 +139,6 @@ impl ServicesState {
                     .as_ref()
                     .map(|key| key.expose().to_owned()),
             },
-            backrest: Backrest::new(),
             forgejo: Forgejo::new(),
             frigate: Frigate::new(),
             github: Github::new(),
@@ -398,7 +396,7 @@ impl Reads {
     ) -> Result<BackrestData, Arc<LoadError>> {
         let locator = self.card_locator(&Declared::of(kind))?;
 
-        self.backrest.read(&locator, read).await
+        Ok(Backrest::read(&locator, read).await?)
     }
 
     async fn beszel(

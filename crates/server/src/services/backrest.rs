@@ -1,15 +1,11 @@
 //! Backrest: its repositories and how their backups went, from its summary dashboard.
 
-use std::sync::Arc;
-
 use futures::future::OptionFuture;
 use hangar_api::{BackrestData, BackrestHealth, BackrestRead, BackrestRepository};
 use quoll::client;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 
-use super::cache::Part;
-use super::clients::Clients;
 use super::error::LoadError;
 use super::{Locator, Moment, Service};
 
@@ -132,31 +128,19 @@ impl RepoSummary {
     }
 }
 
-/// Backrest, as the widgets read it: its clients, and its parts, each kept by its call.
-#[derive(Debug)]
-pub(super) struct Backrest {
-    clients: Arc<Clients<BackrestApiClient>>,
-    repositories: Part<(), Vec<BackrestRepository>>,
-}
+/// Backrest, as the widgets read it.
+pub(super) struct Backrest;
 
 impl Backrest {
-    /// No client and no part kept yet.
-    pub(super) fn new() -> Self {
-        Self {
-            clients: Clients::new(Self::client),
-            repositories: Part::new("Backrest repositories"),
-        }
-    }
-
     /// The parts `read` asks of the Backrest `locator` finds.
     pub(super) async fn read(
-        &self,
         locator: &Locator,
         read: BackrestRead,
-    ) -> Result<BackrestData, Arc<LoadError>> {
+    ) -> Result<BackrestData, LoadError> {
         let BackrestRead { repositories } = read;
+        let client = &Self::client(&locator.service().await?)?;
         let repositories =
-            OptionFuture::from(repositories.then(|| self.repositories(locator))).await;
+            OptionFuture::from(repositories.then(|| Self::repositories(client))).await;
 
         Ok(BackrestData {
             repositories: repositories.transpose()?,
@@ -170,23 +154,18 @@ impl Backrest {
 
     /// The repositories, in Backrest's order.
     async fn repositories(
-        &self,
-        locator: &Locator,
-    ) -> Result<Vec<BackrestRepository>, Arc<LoadError>> {
-        self.repositories
-            .get(locator, &self.clients, (), |client| async move {
-                let summary = client
-                    .summaries()
-                    .summary(&Empty {})
-                    .await
-                    .map_err(LoadError::call("read Backrest's summary"))?;
-
-                Ok(summary
-                    .repo_summaries
-                    .into_iter()
-                    .map(RepoSummary::repository)
-                    .collect())
-            })
+        client: &BackrestApiClient,
+    ) -> Result<Vec<BackrestRepository>, LoadError> {
+        let summary = client
+            .summaries()
+            .summary(&Empty {})
             .await
+            .map_err(LoadError::call("read Backrest's summary"))?;
+
+        Ok(summary
+            .repo_summaries
+            .into_iter()
+            .map(RepoSummary::repository)
+            .collect())
     }
 }
