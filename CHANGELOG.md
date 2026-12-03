@@ -78,8 +78,8 @@ All notable changes to Hangar are written in this file. The format follows
 - The server reads `hangar.yml`, its users, `.env.global` and the store's apps once, and again each time it writes
   them, for every reader: sign-in and the sessions, the dashboard's cards and placements, the backups, the store's
   pages, the Environment tab, compose, the image check, Docker's pages and the swarm. A key saved in
-  **Settings → Environment** is used by the next card read, and a user removed in **Settings → Configuration** is
-  signed out at their next request. A file edited by hand on the disk is read again after the next save, sync of the
+  **Settings → Environment** is used from the card's next load, as a kept card is served for its `ttl`, and a user
+  removed in **Settings → Configuration** is signed out at their next request. A file edited by hand on the disk is read again after the next save, sync of the
   store, or restart; the Configuration tab still shows the file as it is written (#277).
 
 ### Removed
