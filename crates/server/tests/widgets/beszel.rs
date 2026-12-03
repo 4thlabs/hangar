@@ -12,13 +12,31 @@ use hangar_api::{BeszelData, BeszelRead, BeszelSystem};
 use http::StatusCode;
 use serde_json::json;
 
-use super::Fixture;
+use super::{Calls, Fixture, Server, counted};
 
 /// A hub on port 0, which lists a system up and one that never reported to its token alone; its URL.
 async fn beszel() -> String {
+    beszel_counted(&Calls::default()).await
+}
+
+/// The hub of [`beszel`], which counts every call it answers in `calls`; its URL.
+async fn beszel_counted(calls: &Calls) -> String {
     let router = axum::Router::new().route("/api/collections/systems/records", get(systems));
 
-    quoll::test::spawn(router).await
+    quoll::test::spawn(counted(router, calls)).await
+}
+
+/// The server of a store that places a card of the hub at `url`, with `token` as its key.
+async fn serve(url: &str, token: &str) -> (Fixture, Server) {
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: beszel-server-stats, column: 2, url: '{url}' }}\n"
+    ));
+
+    fixture.env(&format!("BESZEL_API_KEY={token}\n"));
+
+    let server = fixture.serve().await;
+
+    (fixture, server)
 }
 
 async fn systems(headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Response {
@@ -115,4 +133,40 @@ async fn reads_each_system_as_its_agent_last_reported_it() -> quoll::Result<()> 
         "a part not asked is not read"
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn reads_a_card_in_one_load_of_one_call_kept_for_its_ttl() -> quoll::Result<()> {
+    let calls = Calls::default();
+    let url = beszel_counted(&calls).await;
+    let (_fixture, server) = serve(&url, "beszel-token").await;
+    let key = server.key("beszel-server-stats").await;
+
+    for _ in 0..2 {
+        server
+            .api()
+            .services()
+            .beszel(&key, BeszelRead { systems: true })
+            .await?;
+    }
+
+    assert_eq!(calls.get(), 1, "the systems, once within the ttl");
+    Ok(())
+}
+
+#[tokio::test]
+async fn fails_a_card_whose_hub_refuses_its_token() {
+    let url = beszel().await;
+    let (_fixture, server) = serve(&url, "another-token").await;
+    let key = server.key("beszel-server-stats").await;
+
+    assert_eq!(
+        server
+            .problem(&format!("/api/services/beszel/{key}?systems=true"))
+            .await,
+        (
+            StatusCode::BAD_GATEWAY,
+            Some("widgets.unavailable".to_owned())
+        )
+    );
 }
