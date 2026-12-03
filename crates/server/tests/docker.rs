@@ -1298,7 +1298,38 @@ async fn loads_each_value_at_the_start_until_the_daemon_answers_with_its_events_
     tokio::time::sleep_until(started + Duration::from_secs(80)).await;
 
     assert_eq!(daemon.asked().len(), 5, "{:?}", gaps(&daemon.asked()));
+    assert_eq!(
+        daemon.loads().swarm,
+        1,
+        "the swarm is loaded once at the start"
+    );
     clock.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn tries_a_first_load_no_more_once_a_reader_has_loaded_the_value() -> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock(FINE);
+
+    daemon.refuses_events.store(true, Ordering::SeqCst);
+    daemon.set_down(true);
+
+    let started = Instant::now();
+
+    app.start().await;
+    daemon.answered(|daemon| !daemon.asked().is_empty()).await;
+    daemon.set_down(false);
+    // Read before the first load is tried again, 2 s after it failed: the read loads them.
+    api.docker().projects().await?;
+    tokio::time::sleep_until(started + Duration::from_secs(50)).await;
+
+    // The failed load at the start, the read's: the warm reload comes 54 s after the read's.
+    assert_eq!(daemon.asked().len(), 2, "{:?}", gaps(&daemon.asked()));
+    clock.abort();
+    Ok(())
 }
 
 #[tokio::test(start_paused = true)]

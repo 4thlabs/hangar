@@ -261,31 +261,45 @@ impl SwarmState {
     }
 
     /// Removes the stack of `app`, which an uninstall holds, when this node is a manager and the swarm runs one of it,
-    /// as the daemon tells it now: the swarm is read again first, as a stack may have been deployed or removed outside
-    /// Hangar since the view kept, a settle's wait at most. A failure leaves the stack, and is logged and notified, as
-    /// the app must still be able to leave Hangar: only a manager can remove a stack.
+    /// as the daemon tells it now: read from the daemon, not from what is kept, which a stack deployed or removed
+    /// outside Hangar may have left behind, and within a settle's wait. A daemon that does not tell in time, or fails,
+    /// leaves the stack unknown: logged and notified as left over, never decided from a kept view. A failure of the
+    /// removal leaves the stack, and is logged and notified too, as the app must still be able to leave Hangar: only a
+    /// manager can remove a stack.
     pub(crate) async fn remove_on_uninstall(&self, app: &str) {
-        self.docker.settle_swarm().await;
-
-        let has_stack = match self.docker.swarm().await {
-            Ok(view) => match &*view {
-                hangar_core::SwarmView::Manager(cluster) => {
-                    cluster.stacks.iter().any(|stack| stack.name == app)
-                }
-                hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => {
-                    false
-                }
-            },
-            Err(error) => {
+        let view = match tokio::time::timeout(DockerState::SETTLE, self.docker.docker().swarm())
+            .await
+        {
+            Ok(Ok(view)) => view,
+            Ok(Err(error)) => {
                 tracing::warn!(
                     %app,
                     value = "swarm",
                     error = %Failure::chain(&error),
-                    "could not tell whether an app uninstalled has a stack: any is left to remove by hand"
+                    "could not tell whether an app uninstalled has a stack: any is left to remove from a manager"
                 );
+                self.notify_leftover(app);
 
-                false
+                return;
             }
+            Err(_) => {
+                tracing::warn!(
+                    %app,
+                    value = "swarm",
+                    wait = ?DockerState::SETTLE,
+                    "the Docker daemon did not tell in time whether an app uninstalled has a stack: any is left to \
+                     remove from a manager"
+                );
+                self.notify_leftover(app);
+
+                return;
+            }
+        };
+        let has_stack = match &view {
+            hangar_core::SwarmView::Manager(cluster) => {
+                cluster.stacks.iter().any(|stack| stack.name == app)
+            }
+            hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => false,
         };
 
         if !has_stack {
@@ -309,15 +323,20 @@ impl SwarmState {
                 error = %Failure::chain(&error),
                 "the stack of an app uninstalled could not be removed: it is left to remove from a manager"
             );
-            self.notifier.notify(Notification {
-                level: NotificationLevel::Warning,
-                message: NotificationMessage::StackLeftover {
-                    stack: app.to_owned(),
-                },
-                href: Some(Self::HREF.to_owned()),
-                dedupe_key: None,
-            });
+            self.notify_leftover(app);
         }
+    }
+
+    /// Notifies that the stack of `app`, uninstalled, may be left to remove from a manager.
+    fn notify_leftover(&self, app: &str) {
+        self.notifier.notify(Notification {
+            level: NotificationLevel::Warning,
+            message: NotificationMessage::StackLeftover {
+                stack: app.to_owned(),
+            },
+            href: Some(Self::HREF.to_owned()),
+            dedupe_key: None,
+        });
     }
 
     /// The 404 of a stack that is not an installed app's with a `compose.swarm.yml`.
