@@ -210,31 +210,33 @@ app's page read the containers of the compose projects, and `GET /api/docker/ove
 (`info`, and the lists of its images, containers and volumes), from quoll-cache: one load of the daemon shared by the
 requests that wait for it, served as it is for a minute, then for two more while it is loaded again behind its reader;
 the overview, which lists every image, container and volume, for five minutes, then for an hour. A failed load is not
-kept, and a failed reload keeps the last value. The server loads the four values at its start, the swarm with them,
-with no reader. The containers, the images or the overview, when their first load fails, are tried again 2 seconds
-later, doubled at each failure up to their fresh, until the cache keeps a value, whoever loaded it, events or not: the
-first failure is logged at warn, its repeats at debug. The swarm is loaded once. It keeps the containers, the images and the overview warm: each is loaded again at
-9/10 of its fresh after its last load ended, 54 seconds for the containers and the images, 270 for the overview, so
-that none gets older than its fresh. After a failure, the next reload waits 2 seconds, doubled at each failure in a row
-up to a minute, five for the overview; a read with nothing to serve loads at once. A failure that no reader waits for
-is logged at warn, with `retry_in`, the time until the next reload, and its error names the value. While nothing is
-kept, as before the first load succeeds, a page's read waits for the load, shared by every reader, up to the client's
-deadline of 30 seconds when the daemon hangs, rather than answering the last error at once. The swarm, fresh for 10
-seconds and then stale for ever, is not warm: after its first load, it is loaded by the reads of `/cluster`, which get
-the last view at once, even after a quiet spell, and reload it behind them once it is past its fresh, and by the
-daemon's events, never with no page and no event; a first load that fails is not tried again until one of them. Until #281 gives the Docker pages their disconnected mark,
-`/cluster` shows its last view with no sign that the daemon fails. A page never waits on the daemon, at the start or
-after a quiet spell, once a value is kept. Hangar's own commands, a compose batch after each app, an update, a change of
-the swarm, read again what they changed before they go on, 5 seconds at most: a daemon that hangs holds them no longer,
-and the page reads what is kept until the load ends. An uninstall decides whether to remove the app's stack from the
-daemon's answer then, not from what is kept: it asks for the services that carry the stack's label, and nothing else of
-the swarm, within the client's deadline of 30 seconds, whatever its retries. A daemon that fails or does not answer in
-time leaves the stack unknown: the uninstall removes none, and notifies that it may be left when the app ships a
-`compose.swarm.yml`; for an app that has none, the log alone tells it. The updates an app is due wait 5 seconds at most
-for the images when none are kept: past that, a page shows no update until they load. The server follows the daemon's events from its start too, and loads again what they make
-stale, whatever the wait after a failure: the events of a quarter of a second gathered in one load, two seconds for the
-overview; when the events are followed again after the daemon went away, everything is loaded again, and when the
-daemon refuses them for good, the values are still loaded and kept warm.
+kept, and a failed reload keeps the last value. The server loads the four values at its start, the swarm with them, with
+no reader. The containers, the images or the overview, when their first load fails, are tried again 2 seconds later,
+doubled at each failure up to their fresh, until the cache keeps a value, whoever loaded it, events or not: the first
+failure is logged at warn, its repeats at debug. The swarm is loaded once. It keeps the containers, the images and the
+overview warm: each is loaded again at 9/10 of its fresh after its last load ended, 54 seconds for the containers and
+the images, 270 for the overview, so that none gets older than its fresh. After a failure, the next reload waits 2
+seconds, doubled at each failure in a row up to a minute, five for the overview; a read with nothing to serve loads at
+once. A failure that no reader waits for is logged at warn, with `retry_in`, the time until the next reload, and its
+error names the value. While nothing is kept, as before the first load succeeds, a page's read waits for the load,
+shared by every reader, up to about a minute and a half when the daemon hangs, the client's three attempts of 30 seconds
+and its waits between them, rather than answering the last error at once. The swarm, fresh for 10 seconds and then stale
+for ever, is not warm: after its first load, it is loaded by the reads of `/cluster`, which get the last view at once,
+even after a quiet spell, and reload it behind them once it is past its fresh, and by the daemon's events, never with no
+page and no event; a first load that fails is not tried again until one of them. Until #281 gives the Docker pages their
+disconnected mark, `/cluster` shows its last view with no sign that the daemon fails. A page never waits on the daemon,
+at the start or after a quiet spell, once a value is kept. Hangar's own commands, a compose batch after each app, an
+update, a change of the swarm, read again what they changed before they go on, 5 seconds at most: a daemon that hangs
+holds them no longer, and the page reads what is kept until the load ends. An uninstall decides whether to remove the
+app's stack from the daemon's answer then, not from what is kept: it asks for the services that carry the stack's label,
+and nothing else of the swarm, within the client's deadline of 30 seconds, whatever its retries. A daemon that fails or
+does not answer in time leaves the stack unknown: the uninstall removes none, and notifies that it may be left when the
+app ships a `compose.swarm.yml`; for an app that has none, the log alone tells it. The updates an app is due wait 5
+seconds at most for the images when none are kept: past that, a page shows no update until they load. The server follows
+the daemon's events from its start too, and loads again what they make stale, whatever the wait after a failure: the
+events of a quarter of a second gathered in one load, two seconds for the overview; when the events are followed again
+after the daemon went away, everything is loaded again, and when the daemon refuses them for good, the values are still
+loaded and kept warm.
 
 The Docker pages read their routes again every 10 seconds while the tab is visible, and nothing while it is hidden: a
 change made outside Hangar shows within 10 seconds while the server follows the daemon's events, within about a minute

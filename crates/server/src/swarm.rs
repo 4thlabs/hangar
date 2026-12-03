@@ -17,7 +17,7 @@ use hangar_api::{
 };
 use hangar_core::{
     DataDir, Docker, DockerError, GlobalEnv, JoinRequest, LabelChanges, NodeRefusal, Runtime,
-    Secrets, StackCommand, StackError, Stacks, Store, SwarmError,
+    Secrets, StackCommand, StackError, StackPresence, Stacks, Store, SwarmError,
 };
 use quoll::{Error, Events, Result};
 use regex::Regex;
@@ -263,15 +263,30 @@ impl SwarmState {
     /// Removes the stack of `app`, which an uninstall holds, when this node is a manager and the swarm runs one of it,
     /// as the daemon tells it now: asked of the daemon, not of what is kept, which a stack deployed or removed outside
     /// Hangar may have left behind, and only the services of the stack's label, within the client's deadline whatever
-    /// its retries. A daemon that fails, or does not answer in time, leaves the stack unknown: logged, and notified as
-    /// maybe left when the app could have one; never decided from a kept view. A failure of the removal
+    /// its retries. A daemon that fails, or does not answer in time, or a node in a swarm it cannot read now, joining,
+    /// locked or failed in it, leaves the stack unknown: logged, and notified as maybe left when the app could have
+    /// one; never decided from a kept view. A failure of the removal
     /// leaves the stack, and is logged and notified too, as the app must still be able to leave Hangar: only a manager
     /// can remove a stack.
     pub(crate) async fn remove_on_uninstall(&self, app: &str) {
         let asked =
-            tokio::time::timeout(Docker::DEADLINE, self.docker.docker().runs_stack(app)).await;
-        let has_stack = match asked {
-            Ok(Ok(has_stack)) => has_stack,
+            tokio::time::timeout(Docker::DEADLINE, self.docker.docker().stack_presence(app)).await;
+
+        match asked {
+            Ok(Ok(StackPresence::Runs)) => {}
+            Ok(Ok(StackPresence::Absent)) => return,
+            Ok(Ok(StackPresence::Unknown { state, error })) => {
+                tracing::warn!(
+                    %app,
+                    value = "swarm",
+                    ?state,
+                    %error,
+                    "this node is in a swarm it cannot read now, joining, locked or failed in it: any stack an app \
+                     uninstalled has may be left in the swarm"
+                );
+
+                return self.stack_unknown(app).await;
+            }
             Ok(Err(error)) => {
                 tracing::warn!(
                     %app,
@@ -293,10 +308,6 @@ impl SwarmState {
 
                 return self.stack_unknown(app).await;
             }
-        };
-
-        if !has_stack {
-            return;
         }
 
         let removed = self

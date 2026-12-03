@@ -10,7 +10,8 @@ use axum::http::{Method, StatusCode, Uri, header::CONTENT_TYPE};
 use axum::response::Response;
 use futures::StreamExt;
 use hangar_core::{
-    Docker, JoinRequest, JoinRole, LabelChanges, NodeAction, NodeRefusal, SwarmError, SwarmView,
+    Docker, JoinRequest, JoinRole, LabelChanges, NodeAction, NodeRefusal, StackPresence,
+    SwarmError, SwarmLocalState, SwarmView,
 };
 use serde_json::{Value, json};
 
@@ -280,13 +281,19 @@ async fn tells_whether_a_stack_runs_from_the_services_of_its_label_alone() {
         }])),
     );
 
-    assert!(docker.runs_stack("miniflux").await.expect("asked"));
+    assert_eq!(
+        docker.stack_presence("miniflux").await.expect("asked"),
+        StackPresence::Runs
+    );
     assert_eq!(
         daemon.query_of("/services")["filters"],
         r#"{"label":["com.docker.stack.namespace=miniflux"]}"#
     );
     // A daemon that left the filter out: its answer is checked.
-    assert!(!docker.runs_stack("alpha").await.expect("asked"));
+    assert_eq!(
+        docker.stack_presence("alpha").await.expect("asked"),
+        StackPresence::Absent
+    );
 
     let paths: Vec<String> = daemon
         .requests
@@ -315,7 +322,10 @@ async fn runs_no_stack_it_could_remove_on_a_worker_and_asks_it_no_service() {
         })),
     );
 
-    assert!(!docker.runs_stack("miniflux").await.expect("asked"));
+    assert_eq!(
+        docker.stack_presence("miniflux").await.expect("asked"),
+        StackPresence::Absent
+    );
     assert_eq!(
         daemon
             .requests
@@ -324,6 +334,64 @@ async fn runs_no_stack_it_could_remove_on_a_worker_and_asks_it_no_service() {
             .len(),
         1
     );
+}
+
+#[tokio::test]
+async fn tells_no_stack_of_a_node_in_no_swarm_and_does_not_know_one_of_a_node_locked_pending_or_failed()
+ {
+    let (daemon, docker) = FakeDaemon::serve().await;
+
+    for (state, presence) in [
+        ("inactive", StackPresence::Absent),
+        (
+            "locked",
+            StackPresence::Unknown {
+                state: SwarmLocalState::Locked,
+                error: String::new(),
+            },
+        ),
+        (
+            "pending",
+            StackPresence::Unknown {
+                state: SwarmLocalState::Pending,
+                error: String::new(),
+            },
+        ),
+        (
+            "error",
+            StackPresence::Unknown {
+                state: SwarmLocalState::Error,
+                error: "the swarm failed".to_owned(),
+            },
+        ),
+    ] {
+        let error = if state == "error" {
+            "the swarm failed"
+        } else {
+            ""
+        };
+
+        daemon.on(
+            "GET /info",
+            Answer::json(&json!({ "Swarm": { "LocalNodeState": state, "Error": error } })),
+        );
+
+        assert_eq!(
+            docker.stack_presence("miniflux").await.expect("asked"),
+            presence,
+            "{state}"
+        );
+    }
+
+    let paths: Vec<String> = daemon
+        .requests
+        .lock()
+        .expect("no test panics with the lock")
+        .iter()
+        .map(|request| request.path.clone())
+        .collect();
+
+    assert!(paths.iter().all(|path| path == "/info"), "{paths:?}");
 }
 
 #[tokio::test]

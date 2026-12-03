@@ -26,6 +26,24 @@ pub enum SwarmLocalState {
     Error,
 }
 
+/// Whether the swarm runs a stack this node could remove, as [`Docker::stack_presence`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StackPresence {
+    /// This node is a manager, and the swarm runs the stack.
+    Runs,
+    /// None this node could remove: the swarm runs no such stack, the node is in no swarm, or it is a worker, as only
+    /// a manager can remove a stack.
+    Absent,
+    /// The node is in a swarm it cannot read now: one it is joining, locked by autolock, or failed in. Whether the
+    /// stack runs is not known.
+    Unknown {
+        /// Which.
+        state: SwarmLocalState,
+        /// Why it failed, as the daemon says it; empty unless it did.
+        error: String,
+    },
+}
+
 /// The swarm as this node's daemon sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SwarmView {
@@ -316,14 +334,15 @@ impl SwarmView {
 
 impl Docker {
     /// Whether this node is a manager of a swarm that runs the stack `stack`, as the daemon tells it now: its info,
-    /// then the services that carry the stack's label, and nothing else of the cluster. A node outside a swarm, or a
-    /// worker, runs none it could remove: only a manager can.
+    /// then the services that carry the stack's label, and nothing else of the cluster. A node in no swarm, or a
+    /// worker, runs none it could remove: only a manager can. A node joining a swarm, locked or failed in one may be a
+    /// manager of a swarm that runs it: [`StackPresence::Unknown`].
     ///
     /// # Errors
     ///
     /// [`SwarmError::Rejected`] when the daemon answers an error of its own, as a manager that lost its quorum, with
     /// its status and its message, and [`SwarmError::Docker`] when it cannot be reached.
-    pub async fn runs_stack(&self, stack: &str) -> Result<bool, SwarmError> {
+    pub async fn stack_presence(&self, stack: &str) -> Result<StackPresence, SwarmError> {
         let info = self
             .engine
             .usage()
@@ -331,8 +350,21 @@ impl Docker {
             .await
             .map_err(|error| rejected("read the swarm", error))?;
 
-        if SwarmView::outside_or_worker(&info.swarm).is_some() {
-            return Ok(false);
+        match SwarmView::outside_or_worker(&info.swarm) {
+            None => {}
+            Some(
+                SwarmView::Outside {
+                    state: SwarmLocalState::Inactive,
+                    ..
+                }
+                | SwarmView::Worker { .. },
+            ) => return Ok(StackPresence::Absent),
+            Some(SwarmView::Outside { state, error }) => {
+                return Ok(StackPresence::Unknown { state, error });
+            }
+            Some(SwarmView::Manager(_)) => {
+                unreachable!("outside_or_worker gives no manager's view")
+            }
         }
 
         let filters =
@@ -345,7 +377,11 @@ impl Docker {
             .map_err(|error| rejected("list the services of a stack", error))?;
 
         // What the daemon answered is checked against the label, not taken as filtered.
-        Ok(services.iter().any(|service| stack_name(service) == stack))
+        if services.iter().any(|service| stack_name(service) == stack) {
+            Ok(StackPresence::Runs)
+        } else {
+            Ok(StackPresence::Absent)
+        }
     }
 
     /// The swarm as this node's daemon sees it: on a manager, the whole cluster, its nodes and its stacks; on a

@@ -912,6 +912,40 @@ async fn removes_on_an_uninstall_the_stack_of_a_daemon_slower_than_a_settle_s_wa
 }
 
 #[tokio::test]
+async fn notifies_a_stack_maybe_left_on_an_uninstall_on_a_manager_locked_by_autolock() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+
+    daemon.on(
+        "GET /services",
+        &json!([{
+            "ID": "s2",
+            "Spec": { "Name": "alpha_web", "Labels": { "com.docker.stack.namespace": "alpha" } },
+        }]),
+    );
+
+    let api = fixture.serve(&docker_host, "none").await;
+
+    daemon.on(
+        "GET /info",
+        &json!({ "Swarm": { "LocalNodeState": "locked" } }),
+    );
+
+    let uninstalled = api.store().uninstall("alpha").await.expect("uninstalled");
+    let notifications = api.notifications().list().await.expect("the notifications");
+    let calls = fixture.docker_calls();
+
+    assert!(!uninstalled.installed);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(
+        notifications.notifications[0].message,
+        NotificationMessage::StackMaybeLeft {
+            stack: "alpha".to_owned()
+        }
+    );
+}
+
+#[tokio::test]
 async fn notifies_no_stack_on_an_uninstall_the_daemon_fails_of_an_app_with_no_compose_swarm_yml() {
     let fixture = Fixture::new();
     let (daemon, docker_host) = FakeDaemon::serve().await;
