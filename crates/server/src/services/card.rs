@@ -1,15 +1,16 @@
 //! What every service's card is: one trait, [`Card`], which a module implements with how it reads its API alone, and
-//! one generic mechanism, [`Cards`], which keeps its cards in quoll-cache, finds the service a declaration names, builds
-//! its client, logs a failed load and answers its route.
+//! one generic mechanism, [`Cards`], which keeps its cards in quoll-cache, finds the service a declaration names, keeps
+//! one client per service, logs a failed load and answers its route.
 
 use std::fmt;
 use std::future::Future;
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::sync::Arc;
+use std::time::Duration;
 
 use hangar_core::WidgetKind;
-use quoll_cache::Cache;
+use quoll_cache::{Cache, Policy};
 
 use super::error::LoadError;
 use super::{Declared, Reads, Service, ServicesState};
@@ -24,8 +25,8 @@ pub(super) trait Card: 'static {
     /// What a card gives.
     type Data: Clone + Send + Sync + 'static;
 
-    /// The client of the service's contract.
-    type Client: Send + Sync;
+    /// The client of the service's contract, kept per service: a clone shares its connections.
+    type Client: Clone + Send + Sync + 'static;
 
     /// What a declaration gives a load beyond where its service is, as Finnhub's symbols or Jellyfin's user, borrowed
     /// from the declaration; `()` for a service that takes nothing more.
@@ -38,7 +39,7 @@ pub(super) trait Card: 'static {
     /// route answers 404.
     fn options<'a>(found: Declared<'a>) -> Option<Self::Options<'a>>;
 
-    /// The client of `service`, with its key.
+    /// The client of `service`, with its key. Built by [`Cards`]'s cache of clients alone, once per service.
     ///
     /// # Errors
     ///
@@ -62,27 +63,64 @@ pub(super) trait Card: 'static {
 }
 
 /// The cards of one service, `C`: kept by quoll-cache, keyed by the widget's declaration and the card's read, each fresh
-/// for its declaration's `ttl`, then served stale for ever while it reloads behind its reader, 1,000 at most.
+/// for its declaration's `ttl`, then served stale for ever while it reloads behind its reader, 1,000 at most. And its
+/// clients, one per service resolved, its address and its key: every load and image of that service calls with it, on
+/// its connections.
 pub(super) struct Cards<C: Card> {
     reads: Arc<Reads>,
+    clients: Cache<C::Client, Service>,
     cards: Cache<C::Data, (WidgetKind, C::Read)>,
     card: PhantomData<fn() -> C>,
 }
 
+/// What the loads of a service's cards read with: where the service is, and its clients.
+type Source<C> = (Arc<Reads>, Cache<<C as Card>::Client, Service>);
+
 impl<C: Card> Cards<C> {
-    /// The cards of `C`, whose loads read with `reads`. Nothing is loaded before a card is read.
+    /// How long a client is kept: for ever. A changed address or key is another [`Service`], so another client.
+    const CLIENT: Policy = Policy::fresh(Duration::MAX);
+
+    /// How many clients of the service are kept at most: one per address and key a declaration resolves, the least
+    /// recently read dropped past them, as one of a key changed.
+    const CLIENTS: usize = 16;
+
+    /// The cards of `C`, whose loads read with `reads`. Nothing is loaded, nor built, before a card is read.
     pub(super) fn new(reads: &Arc<Reads>) -> Self {
-        let cards = ServicesState::cards(reads).build(
-            |reads: Arc<Reads>, (kind, read): (WidgetKind, C::Read)| async move {
-                Self::load(&reads, &kind, read).await.map_err(Arc::new)
+        let clients: Cache<C::Client, Service> = Cache::builder()
+            .expire_after(Self::CLIENT)
+            .max_capacity(Self::CLIENTS)
+            .build(|(), service: Service| async move { C::client(&service) });
+        let cards = ServicesState::cards(&(Arc::clone(reads), clients.clone())).build(
+            |(reads, clients): Source<C>, (kind, read): (WidgetKind, C::Read)| async move {
+                Self::load(&reads, &clients, &kind, read)
+                    .await
+                    .map_err(Arc::new)
             },
         );
 
         Self {
             reads: Arc::clone(reads),
+            clients,
             cards,
             card: PhantomData,
         }
+    }
+
+    /// The client of `service`, built once for every load and image of it.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be built, or its key cannot be sent.
+    pub(super) async fn client(&self, service: Service) -> Result<C::Client, LoadError> {
+        Self::client_in(&self.clients, service).await
+    }
+
+    /// The client of `service`, as `clients` keep it.
+    async fn client_in(
+        clients: &Cache<C::Client, Service>,
+        service: Service,
+    ) -> Result<C::Client, LoadError> {
+        clients.get(service).await.map_err(LoadError::Client)
     }
 
     /// The card of the widget placed as `key`, as `read` asks it: loaded once for every reader. A key of another
@@ -115,8 +153,13 @@ impl<C: Card> Cards<C> {
 
     /// The card of a widget of `kind` as `read` asks it, its failure logged with the service, the widget's type and
     /// the read: a reload that no reader waits for logs nothing else.
-    async fn load(reads: &Reads, kind: &WidgetKind, read: C::Read) -> Result<C::Data, LoadError> {
-        let loaded = Self::loaded(reads, kind, read.clone()).await;
+    async fn load(
+        reads: &Reads,
+        clients: &Cache<C::Client, Service>,
+        kind: &WidgetKind,
+        read: C::Read,
+    ) -> Result<C::Data, LoadError> {
+        let loaded = Self::loaded(reads, clients, kind, read.clone()).await;
 
         if let Err(error) = &loaded {
             tracing::warn!(
@@ -131,12 +174,17 @@ impl<C: Card> Cards<C> {
         loaded
     }
 
-    /// The card: the service the declaration names, resolved now, its client, and `C`'s load.
-    async fn loaded(reads: &Reads, kind: &WidgetKind, read: C::Read) -> Result<C::Data, LoadError> {
+    /// The card: the service the declaration names, resolved now, its kept client, and `C`'s load.
+    async fn loaded(
+        reads: &Reads,
+        clients: &Cache<C::Client, Service>,
+        kind: &WidgetKind,
+        read: C::Read,
+    ) -> Result<C::Data, LoadError> {
         let found = Declared::of(kind);
         let options = C::options(found)
             .ok_or_else(|| LoadError::refused(format!("not a widget of {}", C::NAME)))?;
-        let client = C::client(&reads.service(&found).await?)?;
+        let client = Self::client_in(clients, reads.service(&found).await?).await?;
 
         C::load(&client, options, read).await
     }
