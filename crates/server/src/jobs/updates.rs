@@ -208,22 +208,19 @@ impl Updates {
     /// the last one for a reference this check did not answer; and gives the apps they moved past. `None` once
     /// canceled.
     async fn check(&self, cancel: &CancellationToken) -> Result<Option<Checked>, ErrorCode> {
-        let config = self
-            .files
-            .config()
-            .await
-            .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))?;
-        let apps = self
+        // The apps and the `hangar.yml` they were read with, from one value.
+        let store = self
             .files
             .apps()
             .await
             .map_err(|error| StoreFiles::code(ErrorCode::AppsUnreadable, &error))?;
+        let (config, apps) = (&store.config, &store.all);
         // Read afresh, not from the cache: the update of the apps recreates what they say.
         let (containers, digests) =
             tokio::try_join!(self.docker.containers(), self.docker.image_digests())
                 .map_err(|error| Failure::logged_code(ErrorCode::DockerUnavailable, &error))?;
         let previous = self.docker_state.registry_digests();
-        let mut running = DockerState::registry_images(&containers, &apps, &digests);
+        let mut running = DockerState::registry_images(&containers, apps, &digests);
 
         previous.order_for_next_check(&mut running);
 
@@ -247,7 +244,10 @@ impl Updates {
         );
         self.docker_state.keep_registry_digests(registry);
 
-        Ok(Some(Checked { outdated, config }))
+        Ok(Some(Checked {
+            outdated,
+            config: Arc::clone(config),
+        }))
     }
 
     /// `apps` in the order `hangar.yml` lists them in its categories, those it does not list after, by name.

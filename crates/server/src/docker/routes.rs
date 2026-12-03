@@ -21,22 +21,18 @@ use crate::failure::Failure;
 use crate::store_files::StoreFiles;
 
 impl DockerState {
-    /// What the store knows of the installed apps, from the `hangar.yml` the server keeps.
+    /// What the store knows of the installed apps, from the `hangar.yml` the server keeps: both from one value, the
+    /// categories those the apps were read with.
     async fn installed(&self) -> Result<Installed> {
-        let config = self
-            .files
-            .config()
-            .await
-            .map_err(|error| StoreFiles::failure(ErrorCode::ConfigUnreadable, &error))?;
         let apps = self
             .files
-            .installed_apps()
+            .apps()
             .await
             .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
 
         Ok(Installed {
-            apps,
-            categories: config.categories.clone(),
+            apps: apps.installed(),
+            categories: apps.config.categories.clone(),
         })
     }
 

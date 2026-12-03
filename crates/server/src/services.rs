@@ -573,7 +573,7 @@ impl Service {
                 })
             },
         )?;
-        let container = Self::container(&apps, app);
+        let container = Self::container(&apps.all, app);
         let key = GlobalEnv::app_variable_in(&variables, &container, Self::KEY_SUFFIX);
         let api = options
             .url

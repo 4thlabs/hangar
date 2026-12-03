@@ -26,7 +26,7 @@ impl WidgetsState {
 
         Ok(Placement::all(config.widgets.clone())
             .into_iter()
-            .map(|placement| self.placement(placement, &apps))
+            .map(|placement| self.placement(placement, &apps.all))
             .collect())
     }
 

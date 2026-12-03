@@ -108,7 +108,8 @@ All notable changes to Hangar are written in this file. The format follows
   horizontal swipe still goes back and forward. The notifications list no longer scrolls the page behind it at its ends
   (#271).
 - The Forgejo card lists every repository of a Forgejo that caps its pages below 50, with `MAX_RESPONSE_ITEMS`: it
-  read a short page as the last, and left out the rest. A listing now ends on an empty page (#277).
+  read a short page as the last, and left out the rest. A listing now ends on an empty page, and fails the card past
+  100 pages rather than read on for ever (#277).
 
 ## [2.1.0] - 2026-11-29
 

@@ -36,7 +36,7 @@ services:
             .await
             .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
 
-        Ok(apps.iter().cloned().map(|app| self.view(app)).collect())
+        Ok(apps.all.iter().cloned().map(|app| self.view(app)).collect())
     }
 
     /// The app `id` of the store, if the store carries it.
@@ -403,12 +403,12 @@ mod tests {
         let link = fixture.data().join("app-installed/alpha");
         let kept = state.files.apps().await.expect("the apps");
 
-        assert!(kept[0].installed, "linked by the sync, and kept so");
+        assert!(kept.all[0].installed, "linked by the sync, and kept so");
 
         // Removed by hand on a mount that sends no event: what the server keeps still says installed.
         std::fs::remove_file(&link).expect("removed");
 
-        assert!(state.files.apps().await.expect("the apps")[0].installed);
+        assert!(state.files.apps().await.expect("the apps").all[0].installed);
 
         let installed = state.install("alpha").await.expect("installed");
 
