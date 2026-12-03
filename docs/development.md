@@ -394,9 +394,10 @@ called at its `url`, else `https://<container>.<DOMAIN>`, the container's that t
 from `.env.global`, `<CONTAINER>_API_KEY` under either prefix of the container's name, `SYNCIN_` or `SYNC_IN_`;
 GitHub's at the server's own address with `GITHUB_TOKEN`, and Finnhub's with `FINNHUB_API_KEY`. A key of another
 service's widget, the clock's or Docker's stats', is a 404, `widgets.unknown_placement`. The address and the key are
-read only when a call is made, once a read, never for a value kept fresh. Each service's contract is a quoll contract of
-its own in `crates/server/src/services/`, its client built once per service, as its declarations write where it is,
-and again once its address or its key changes. A call is given 10 seconds and tried again once.
+read by a card's load, never for a value kept fresh. Each service's contract is a quoll contract of its own in
+`crates/server/src/services/`, and its `impl Card` says how a load reads it; `Cards<C>`, the same for every service,
+does the rest. A load resolves the service, builds its client, and reads every part the card asks with that one client.
+A call is given 10 seconds and tried again once.
 
 Each card is kept by quoll-cache, one cache per service's route, keyed by the widget's declaration and the card's read:
 two placements of the same options share it, and a declaration changed in `hangar.yml` is another key, read anew. A card
@@ -407,20 +408,15 @@ load is not kept. A route keeps 1,000 cards at most, and the least recently read
 reader: a card is not warm, nor loaded at the start. The readers of a card share one load, which runs on its own, so a
 page that leaves does not cancel it. A read of a card reads `hangar.yml` once, before its cache, and its load not again.
 
-Behind a card, each part is one call of its service, kept by the call: the service, as its declaration writes where it
-is, and the call's parameters, a limit and a user included. A call is kept for the widget's `ttl` and not past it, so
-that a card read again past its `ttl` calls its service. Two cards that make the same call within it share it; a
-different limit is another call. GitHub's releases and Finnhub's calls are kept per repository and per symbol, shared by
-every placement. An entry is forgotten once no reader would be served it any more, as a later read of the same part
-finds it. A service that does not answer a part asked, or not as the server reads it, fails the card's load, which keeps
+Behind a card there is nothing else kept: no call, no client. Two cards that name one service, one repository or one
+symbol each call it in their own load, and a card asking another limit is another card. A service that does not answer a part asked, or not as the server reads it, fails the card's load, which keeps
 its last card whole: a module leaves out only the facts of the data it names. A 404 is an item the service has not
 (`Found::found`), and one item of a fan-out, a repository, an owner or a symbol, is left out on a 404, a 403 or a 451 too,
 an item the service withholds from the key (`Found::item`), unless the service withholds every item of the fan-out: that
 is a refusal of the key or a limit, which fails the card (`gathered`). GitHub's rate limit, a 429 or a 403 whose headers
 say so, fails the card, and so does a 401, with its cause. Finnhub's closes its plan refuses, a 403 or a 451, give no
-curve, on every symbol too, as the free plan refuses them all. A failed load is logged with the widget's type, and
-answered 502, `widgets.unavailable`, when no card is kept. A card's load does not prune the clients: those of a service
-no declaration names any more stay until a relayed image's read drops them. Docker's stats read
+curve, on every symbol too, as the free plan refuses them all. A failed load is logged with the service's `NAME`, the
+widget's type and the read, and answered 502, `widgets.unavailable`, when no card is kept. Docker's stats read
 `GET /api/docker/overview`, and the apps due an update from `GET /api/docker/apps`, as the image check marks them, both
 read again as the daemon's changes come.
 

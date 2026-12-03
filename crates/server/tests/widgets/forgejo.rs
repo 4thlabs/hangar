@@ -418,10 +418,10 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
 }
 
 #[tokio::test]
-async fn keeps_the_runs_by_the_repositories_they_are_asked_of() -> quoll::Result<()> {
+async fn reads_each_card_s_runs_in_its_own_load() -> quoll::Result<()> {
     let asked = Asked::default();
     let url = forgejo(asked.clone()).await;
-    // ben has no repository Forgejo shows: both declarations ask the runs of ana's alone.
+    // ben has no repository Forgejo shows: both declarations ask the runs of ana's alone, each in its load.
     let fixture = Fixture::new(&format!(
         "  - {{ type: forgejo-ci, column: 2, url: '{url}', owners: [ana] }}\n  - {{ type: forgejo-ci, column: 3, \
          url: '{url}', owners: [ana, ben] }}\n"
@@ -443,8 +443,8 @@ async fn keeps_the_runs_by_the_repositories_they_are_asked_of() -> quoll::Result
 
     assert_eq!(
         asked.sorted(),
-        ["ana/hangar"],
-        "one call of the same repositories' runs"
+        ["ana/hangar", "ana/hangar"],
+        "each card asks the runs of its repositories, none shared"
     );
     Ok(())
 }

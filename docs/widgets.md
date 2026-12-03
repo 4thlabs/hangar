@@ -224,9 +224,9 @@ anew at its next read.
 Hangar's server knows the services, and the page the cards. Each service has one route,
 `/api/services/<service>/<key>`, where `<key>` names the card's placement, and a card asks it the
 parts it shows, as `?counts=true&latest=100` for Jellyfin's counts and its hundred latest items:
-the answer holds those parts, the others empty. A part is one call of the service, kept by that
-call for the widget's `ttl`: two cards asking the same call share it, and a card asking another
-limit makes another call. A part that fails fails the card's read, which keeps its last answer;
+the answer holds those parts, the others empty. A card's parts are read in one load, kept for the
+widget's `ttl`: two cards make their own calls, and a card asking another limit is another card.
+A part that fails fails the card's read, which keeps its last answer;
 only what the service says it has not, or withholds from the key, is left out. A card may ask
 only booleans and limits; what
 names data, a user, the symbols, the repositories or the cards, comes from `hangar.yml`. Images are relayed by

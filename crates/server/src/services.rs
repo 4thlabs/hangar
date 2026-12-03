@@ -1,14 +1,11 @@
 //! The services the dashboard's widgets read, one route each: where a placement's service is, by the one `match` that
-//! reads a declaration of `hangar.yml` into its service and its options; each card, kept by quoll-cache for its
-//! declaration's `ttl`, then served stale for ever while it reloads behind its reader; the client of each service, with
-//! its key; each part of a service, a call of it, kept by the call behind the cards; and the images the parts name,
-//! relayed.
+//! reads a declaration of `hangar.yml` into its service and its options; each service's cards, a [`Card`](card::Card)
+//! read in one load by [`Cards`], kept by quoll-cache for its declaration's `ttl`, then served stale for ever while it
+//! reloads behind its reader; and the images the parts name, relayed.
 
 mod backrest;
 mod beszel;
-mod cache;
 mod card;
-mod clients;
 mod error;
 mod finnhub;
 mod forgejo;
@@ -22,14 +19,12 @@ mod routes;
 mod tcg_collector;
 mod time;
 
-use std::collections::HashSet;
 use std::error::Error as StdError;
 use std::fmt;
-use std::hash::Hash;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hangar_api::{ErrorCode, ForgejoData, ForgejoRead};
+use hangar_api::ErrorCode;
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
 use quoll::Route;
@@ -37,7 +32,6 @@ use quoll::client::{self, Builder, Contract};
 use quoll_cache::{Cache, CacheBuilder, Expiry, NoTags};
 use reqwest::Request;
 use reqwest_middleware::Middleware;
-use tokio::sync::OnceCell;
 
 use crate::Settings;
 use crate::failure::Failure;
@@ -65,7 +59,7 @@ pub(crate) struct ServicesState {
     backrest: Cards<Backrest>,
     beszel: Cards<Beszel>,
     finnhub: Cards<Finnhub>,
-    forgejo: Cache<ForgejoData, (WidgetKind, ForgejoRead)>,
+    forgejo: Cards<Forgejo>,
     frigate: Cards<Frigate>,
     github: Cards<Github>,
     gluetun: Cards<Gluetun>,
@@ -75,8 +69,7 @@ pub(crate) struct ServicesState {
 }
 
 /// What a card's load reads: the store, whose `hangar.yml` places the widgets and whose `.env.global` holds the
-/// services' keys, the domain, the two services of the server's settings, and each service, with its clients and its
-/// calls kept.
+/// services' keys, the domain, and the two services of the server's settings.
 #[derive(Debug)]
 struct Reads {
     store: Arc<Store<Runtime>>,
@@ -86,7 +79,6 @@ struct Reads {
     github_api: FixedService,
     /// Finnhub's public API, at the address and with the key of the server's settings.
     finnhub_api: FixedService,
-    forgejo: Forgejo,
 }
 
 /// How long a card is kept: its declaration's own policy, from its key, so that two declarations of one service keep
@@ -130,19 +122,12 @@ impl ServicesState {
                     .as_ref()
                     .map(|key| key.expose().to_owned()),
             },
-            forgejo: Forgejo::new(),
         });
-        let cards = Self::cards(&reads);
-
         Arc::new(Self {
             backrest: Cards::new(&reads),
             beszel: Cards::new(&reads),
             finnhub: Cards::new(&reads),
-            forgejo: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.forgejo(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            forgejo: Cards::new(&reads),
             frigate: Cards::new(&reads),
             github: Cards::new(&reads),
             gluetun: Cards::new(&reads),
@@ -160,44 +145,6 @@ impl ServicesState {
             .source(source)
             .expire_after(DeclaredTtl)
             .max_capacity(Self::CARDS)
-    }
-
-    /// The card of the widget placed as `key` as `read` asks it, from `cards`, whose service `is` tells: kept for its
-    /// declaration's `ttl`, then served at once while it reloads behind its reader, loaded once for every reader. A key
-    /// of another service's widget is answered before the cache, and calls nothing. A declaration changed in
-    /// `hangar.yml` is another key, read anew; a removed one is never read again, and goes out with the capacity.
-    ///
-    /// # Errors
-    ///
-    /// A 404 for a key that places no widget of that service, a 502 when its load failed with no card kept.
-    async fn card<T, R>(
-        &self,
-        key: &str,
-        is: fn(&Declared<'_>) -> bool,
-        cards: &Cache<T, (WidgetKind, R)>,
-        read: R,
-    ) -> quoll::Result<T>
-    where
-        T: Clone + Send + Sync + 'static,
-        R: Clone + Eq + Hash + Send + Sync + 'static,
-    {
-        let placement = self.reads.placement(key).await?;
-
-        if !is(&Declared::of(&placement.widget.kind)) {
-            return Err(Self::unknown(key));
-        }
-
-        cards
-            .get((placement.widget.kind.clone(), read))
-            .await
-            .map_err(|error| {
-                // A load's own failure is logged by the load, which every reader of it shares.
-                if error.downcast_ref::<Arc<LoadError>>().is_some() {
-                    return Self::unavailable_code(&placement).into();
-                }
-
-                Failure::logged(Self::unavailable_code(&placement), &error)
-            })
     }
 
     /// The answer to a key that places no widget of the service asked: none at all, or one of another service.
@@ -278,66 +225,6 @@ impl Reads {
             .ok_or_else(|| LoadError::refused("the widget reads no service"))?
             .resolve()
             .await
-    }
-
-    /// What finds the service `found` reads, among the services `declared`, its calls kept for its `ttl`; `None` for
-    /// a widget that reads none.
-    fn locator(
-        &self,
-        found: &Declared<'_>,
-        declared: Option<Arc<HashSet<ServiceKey>>>,
-    ) -> Option<Locator> {
-        Some(Locator {
-            origin: self.origin(found)?,
-            fresh: found.ttl(),
-            declared,
-            resolved: Arc::new(OnceCell::new()),
-        })
-    }
-
-    /// What finds the service of a card's load. The load does not read `hangar.yml` again, which its card read before
-    /// the cache: its clients keep those of services no longer declared, until a relayed image's read drops them.
-    ///
-    /// # Errors
-    ///
-    /// When the widget reads no service.
-    fn card_locator(&self, found: &Declared<'_>) -> Result<Locator, LoadError> {
-        self.locator(found, None)
-            .ok_or_else(|| LoadError::refused("the widget reads no service"))
-    }
-
-    /// `loaded`, the card of a widget of `kind` as `read` asks it, its failure logged with the widget's type: the load
-    /// is shared by every placement of the declaration, and a reload that no reader waits for logs nothing else of the
-    /// widget's.
-    fn logged<T, R: fmt::Debug>(
-        kind: &WidgetKind,
-        read: &R,
-        loaded: Result<T, Arc<LoadError>>,
-    ) -> Result<T, Arc<LoadError>> {
-        if let Err(error) = &loaded {
-            tracing::warn!(
-                widget = kind.name(),
-                ?read,
-                error = %Failure::chain(&**error),
-                "could not load a widget's card: the one kept, if any, is served as it was"
-            );
-        }
-
-        loaded
-    }
-
-    async fn forgejo(
-        &self,
-        kind: &WidgetKind,
-        read: ForgejoRead,
-    ) -> Result<ForgejoData, Arc<LoadError>> {
-        let found = Declared::of(kind);
-        let Declared::Forgejo { owners, .. } = found else {
-            return Err(Arc::new(LoadError::refused("not a Forgejo widget")));
-        };
-        let locator = self.card_locator(&found)?;
-
-        self.forgejo.read(&locator, owners, read).await
     }
 }
 
@@ -470,9 +357,7 @@ impl<'a> Declared<'a> {
         quoll_cache::Policy::fresh(self.ttl()).stale(Self::STALE)
     }
 
-    /// Its `ttl`, else 30 minutes: how long its card is fresh, and how long the calls behind it are kept, and not past
-    /// it, so that a card reloaded once its `ttl` passes calls its service again rather than take a call as old as
-    /// itself. Two cards of one service share a call made within it.
+    /// Its `ttl`, else 30 minutes: how long its card is fresh.
     pub(crate) fn ttl(&self) -> Duration {
         let ttl = match self {
             Self::Github { ttl, .. } | Self::Finnhub { ttl, .. } => *ttl,
@@ -491,8 +376,7 @@ impl<'a> Declared<'a> {
     }
 }
 
-/// Where a store app's service is, as one declaration gives it: its app, its `url` and `link`, and its `ttl`. Two
-/// declarations that resolve to the same address share its client and its calls.
+/// Where a store app's service is, as one declaration gives it: its app, its `url` and `link`, and its `ttl`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ServiceAt<'a> {
     /// The store app, as `jellyfin`.
@@ -505,16 +389,6 @@ impl<'a> ServiceAt<'a> {
     fn new(app: &'static str, options: &'a ServiceOptions) -> Self {
         Self { app, options }
     }
-}
-
-/// Where a service is, as the server knows it without reading the store: a store app's, by its app and the address
-/// its declaration writes, `url`, else `link`, `None` for the default one under the domain; one of the server's
-/// settings, by its name and address. Two declarations of one key read one service: it keys the service's client and
-/// its calls.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct ServiceKey {
-    app: &'static str,
-    address: Option<String>,
 }
 
 /// Where a read finds its service.
@@ -533,20 +407,6 @@ pub(crate) enum Origin {
 }
 
 impl Origin {
-    /// Where the service is, read without the store.
-    fn key(&self) -> ServiceKey {
-        match self {
-            Self::App { app, options, .. } => ServiceKey {
-                app,
-                address: options.url.clone().or_else(|| options.link.clone()),
-            },
-            Self::Settings(fixed) => ServiceKey {
-                app: fixed.name,
-                address: Some(fixed.api.clone()),
-            },
-        }
-    }
-
     /// The service, with its key, resolved now.
     async fn resolve(&self) -> Result<Service, LoadError> {
         match self {
@@ -581,53 +441,6 @@ impl fmt::Debug for FixedService {
             .field("api", &self.api)
             .field("has_key", &self.key.is_some())
             .finish()
-    }
-}
-
-/// What a read takes of its service: where it is, how long its calls are kept, and the service resolved, at most once
-/// for the read, by the first of its parts that loads: on a miss or past the `ttl`, never within it.
-#[derive(Debug, Clone)]
-pub(crate) struct Locator {
-    origin: Origin,
-    /// How long its calls are kept: the widget's `ttl`.
-    fresh: Duration,
-    /// Where every declaration of `hangar.yml` says its service is, as it was read for this read; `None` for a card's
-    /// load, which does not read it again.
-    declared: Option<Arc<HashSet<ServiceKey>>>,
-    /// The service, once a part resolved it; shared by the clones the parts' loads take.
-    resolved: Arc<OnceCell<Service>>,
-}
-
-impl Locator {
-    /// Where the service is, read without the store.
-    pub(crate) fn key(&self) -> ServiceKey {
-        self.origin.key()
-    }
-
-    /// How long its calls are kept: the widget's `ttl`.
-    pub(crate) fn fresh(&self) -> Duration {
-        self.fresh
-    }
-
-    /// Whether a declaration of `hangar.yml` still names the service of `key`, as far as the read knows: for a card's
-    /// load, which knows none, every one.
-    pub(crate) fn is_declared(&self, key: &ServiceKey) -> bool {
-        self.declared
-            .as_ref()
-            .is_none_or(|declared| declared.contains(key))
-    }
-
-    /// The service, with its key: resolved by the first call of the read, then the same for the others. A failure is
-    /// not kept: the next part tries again.
-    ///
-    /// # Errors
-    ///
-    /// When the store's apps or `.env.global` cannot be read.
-    pub(crate) async fn service(&self) -> Result<Service, LoadError> {
-        self.resolved
-            .get_or_try_init(|| self.origin.resolve())
-            .await
-            .cloned()
     }
 }
 
@@ -787,16 +600,14 @@ impl fmt::Debug for Service {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
 
     use hangar_core::{Config, DataDir, Runtime, Store, WidgetKind};
     use quoll_cache::{Cache, Policy};
-    use tokio::sync::OnceCell;
 
-    use super::{Declared, FixedService, Locator, Origin, ServiceAt, ServiceKey, ServicesState};
+    use super::{Declared, FixedService, Origin, ServiceAt, ServicesState};
 
     fn config(widgets: &str) -> Config {
         Config::parse(&format!("categories: []\nwidgets:\n{widgets}"))
@@ -1031,85 +842,29 @@ mod tests {
         }
     }
 
-    fn locator(origin: Origin) -> Locator {
-        Locator {
-            origin,
-            fresh: Declared::Nothing.ttl(),
-            declared: Some(Arc::new(HashSet::new())),
-            resolved: Arc::new(OnceCell::new()),
-        }
-    }
-
-    /// A read of GitHub's API at `api`, with a token, as a declaration of `hangar.yml` names it.
-    pub(super) fn fixed_locator(api: &str) -> Locator {
-        let origin = Origin::Settings(FixedService {
-            name: "github",
-            api: api.to_owned(),
-            key: Some("token".to_owned()),
-        });
-
-        Locator {
-            declared: Some(Arc::new(HashSet::from([origin.key()]))),
-            ..locator(origin)
-        }
-    }
-
-    #[test]
-    fn keys_a_store_app_s_service_by_its_url_else_its_link_and_one_of_the_settings_by_its_address()
-    {
-        let dir = tempfile::tempdir().expect("a directory");
-        let store = store(&dir);
-        let address = |options: &str| app(options, &store).key().address;
-        let fixed = Origin::Settings(FixedService {
-            name: "github",
-            api: "https://api.github.com".to_owned(),
-            key: None,
-        });
-
-        assert_eq!(
-            address(", url: 'http://u', link: 'https://l'").as_deref(),
-            Some("http://u")
-        );
-        assert_eq!(address(", link: 'https://l'").as_deref(), Some("https://l"));
-        assert_eq!(address(""), None);
-        assert_eq!(
-            fixed.key(),
-            ServiceKey {
-                app: "github",
-                address: Some("https://api.github.com".to_owned()),
-            }
-        );
-    }
-
     #[tokio::test]
     async fn resolves_a_service_of_the_settings_as_they_give_it() {
-        let fixed = locator(Origin::Settings(FixedService {
+        let fixed = Origin::Settings(FixedService {
             name: "finnhub",
             api: "https://finnhub.io".to_owned(),
             key: Some("key".to_owned()),
-        }));
-        let service = fixed.service().await.expect("resolved");
+        });
+        let service = fixed.resolve().await.expect("resolved");
 
         assert_eq!(service.api, "https://finnhub.io");
         assert_eq!(service.key(), Some("key"));
     }
 
     #[tokio::test]
-    async fn resolves_a_store_app_s_service_once_per_read() {
+    async fn resolves_a_store_app_s_service_at_each_load() {
         let dir = tempfile::tempdir().expect("a directory");
         let store = store(&dir);
-        let read = locator(app("", &store));
-        let first = read.service().await.expect("resolved");
+        let first = app("", &store).resolve().await.expect("resolved");
 
-        // `.env.global` can no longer be read: a read that resolves the service now fails.
+        // `.env.global` can no longer be read: a load that resolves the service now fails.
         std::fs::create_dir(dir.path().join(".env.global")).expect("created");
 
         assert_eq!(first.api, "https://jellyfin.example.com");
-        assert_eq!(
-            read.clone().service().await.expect("the same").api,
-            first.api,
-            "the read's other parts take the service it resolved"
-        );
-        assert!(locator(app("", &store)).service().await.is_err());
+        assert!(app("", &store).resolve().await.is_err());
     }
 }

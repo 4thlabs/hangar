@@ -3,8 +3,6 @@
 //! that Forgejo does not have or withholds from the key, a 404, a 403 or a 451, is left out of the card; any other
 //! failure fails it, and it keeps its last value.
 
-use std::sync::Arc;
-
 use futures::future::{BoxFuture, OptionFuture};
 use futures::{FutureExt, StreamExt, TryStreamExt, stream};
 use hangar_api::{ForgejoData, ForgejoRead, ForgejoRepository, ForgejoRun};
@@ -12,19 +10,18 @@ use jiff::Timestamp;
 use quoll::client;
 use serde::Deserialize;
 
-use super::cache::Part;
-use super::clients::Clients;
+use super::card::Card;
 use super::error::{Found, LoadError, Missing, gathered};
-use super::{Locator, Service};
+use super::{Declared, Service};
 
 quoll::api! {
     /// Forgejo's API, under `/api/v1`. Its key, an access token, goes in `Authorization: Bearer ...`, which Forgejo
     /// reads as it reads `token ...`.
     #[server(none)]
-    api ForgejoApi = "/api/v1";
+    pub(super) api ForgejoApi = "/api/v1";
 
     #[auth(Bearer)]
-    group Repos {
+    pub(super) group Repos {
         GET "/repos/search?limit={limit}&page={page}" => search(limit: u32, page: u32) -> Search;
         GET "/users/{owner}/repos?limit={limit}&page={page}"
             => owned(owner: &str, limit: u32, page: u32) -> Vec<Repository>;
@@ -35,13 +32,13 @@ quoll::api! {
 }
 
 #[derive(Debug, Deserialize)]
-struct Search {
+pub(super) struct Search {
     data: Vec<Repository>,
 }
 
 /// A repository, with the fields the card reads.
-#[derive(Debug, Clone, Deserialize)]
-struct Repository {
+#[derive(Debug, Deserialize)]
+pub(super) struct Repository {
     full_name: String,
     html_url: String,
     /// Bumped by each push and each change of its settings, archiving too.
@@ -71,7 +68,7 @@ impl Repository {
 }
 
 #[derive(Debug, Deserialize)]
-struct Runs {
+pub(super) struct Runs {
     workflow_runs: Vec<Run>,
 }
 
@@ -97,39 +94,38 @@ const ACTIVE_STATUSES: [&str; 3] = ["running", "waiting", "blocked"];
 /// How many repositories are asked for their runs at once.
 const CONCURRENT_CALLS: usize = 8;
 
-/// The owners a widget covers, `None` for every repository its key sees: what keys its calls.
-type Owners = Option<Vec<String>>;
+/// Forgejo, as the widgets read it.
+pub(super) struct Forgejo;
 
-/// Forgejo, as the widgets read it: its clients, and its parts, each kept by its call.
-#[derive(Debug)]
-pub(super) struct Forgejo {
-    clients: Arc<Clients<ForgejoApiClient>>,
-    repositories: Part<Owners, Vec<Repository>>,
-    /// The runs not finished, by the repositories they are asked of, `owner/name`: a list changed since is another
-    /// call, and two declarations whose lists are the same share one.
-    runs: Part<Vec<String>, Vec<ForgejoRun>>,
-}
+impl Card for Forgejo {
+    type Read = ForgejoRead;
+    type Data = ForgejoData;
+    type Client = ForgejoApiClient;
+    /// The owners whose repositories are read; `None`, every repository the key sees.
+    type Options<'a> = Option<&'a [String]>;
 
-impl Forgejo {
-    /// No client and no part kept yet.
-    pub(super) fn new() -> Self {
-        Self {
-            clients: Clients::new(Self::client),
-            repositories: Part::new("Forgejo repositories"),
-            runs: Part::new("Forgejo active runs"),
+    const NAME: &'static str = "Forgejo";
+
+    fn options<'a>(found: Declared<'a>) -> Option<Option<&'a [String]>> {
+        match found {
+            Declared::Forgejo { owners, .. } => Some(owners),
+            _ => None,
         }
     }
 
-    /// The parts `read` asks of the Forgejo `locator` finds, for the repositories of `owners`, or every one its key
-    /// sees. The runs are asked of the repositories, which they are read for too.
-    pub(super) async fn read(
-        &self,
-        locator: &Locator,
-        owners: Option<&[String]>,
+    /// The client of the Forgejo of `service`, with its token.
+    fn client(service: &Service) -> Result<ForgejoApiClient, LoadError> {
+        service.client::<ForgejoApi>("Forgejo", service.key().map(client::bearer))
+    }
+
+    /// The parts `read` asks of Forgejo, for the repositories of `owners`, or every one its key sees, read with one
+    /// client: the repositories, then the runs of those that run Actions.
+    async fn load<'a>(
+        client: &ForgejoApiClient,
+        owners: Self::Options<'a>,
         read: ForgejoRead,
-    ) -> Result<ForgejoData, Arc<LoadError>> {
+    ) -> Result<ForgejoData, LoadError> {
         let ForgejoRead { repositories, runs } = read;
-        let owners = owners.map(<[String]>::to_vec);
 
         if !repositories && !runs {
             return Ok(ForgejoData {
@@ -138,90 +134,14 @@ impl Forgejo {
             });
         }
 
-        let listed = self.repositories(locator, &owners).await?;
-        let runs = OptionFuture::from(runs.then(|| self.runs(locator, &listed))).await;
+        let forgejo = Calls { client };
+        let listed = forgejo.repositories(owners).await?;
+        let runs = OptionFuture::from(runs.then(|| forgejo.runs(&listed))).await;
 
         Ok(ForgejoData {
             repositories: repositories.then(|| listed.iter().map(Repository::public).collect()),
             runs: runs.transpose()?,
         })
-    }
-
-    /// The client of the Forgejo of `service`, with its token.
-    fn client(service: &Service) -> Result<ForgejoApiClient, LoadError> {
-        service.client::<ForgejoApi>("Forgejo", service.key().map(client::bearer))
-    }
-
-    /// The repositories of `owners`, or every one the key sees.
-    async fn repositories(
-        &self,
-        locator: &Locator,
-        owners: &Owners,
-    ) -> Result<Vec<Repository>, Arc<LoadError>> {
-        let call = owners.clone();
-
-        self.repositories
-            .get(
-                locator,
-                &self.clients,
-                owners.clone(),
-                move |client| async move {
-                    let forgejo = Calls { client: &client };
-
-                    match call {
-                        None => forgejo.every_repository().await,
-                        Some(owners) => {
-                            let fetches = owners
-                                .iter()
-                                .map(|owner| forgejo.owned(owner).boxed())
-                                .collect();
-
-                            gather(fetches, || {
-                                format!(
-                                    "list the repositories of any of the owners on Forgejo: {}",
-                                    owners.join(", ")
-                                )
-                            })
-                            .await
-                        }
-                    }
-                },
-            )
-            .await
-    }
-
-    /// The runs that have not finished in each of `listed` that runs Actions.
-    async fn runs(
-        &self,
-        locator: &Locator,
-        listed: &[Repository],
-    ) -> Result<Vec<ForgejoRun>, Arc<LoadError>> {
-        let listed: Vec<Repository> = listed
-            .iter()
-            .filter(|repository| repository.runs_actions())
-            .cloned()
-            .collect();
-        let mut asked: Vec<String> = listed
-            .iter()
-            .map(|repository| repository.full_name.clone())
-            .collect();
-
-        asked.sort();
-
-        self.runs
-            .get(locator, &self.clients, asked, move |client| async move {
-                let forgejo = Calls { client: &client };
-                let fetches = listed
-                    .iter()
-                    .map(|repository| forgejo.active_runs(repository).boxed())
-                    .collect();
-
-                gather(fetches, || {
-                    "list the runs of any of the repositories on Forgejo".to_owned()
-                })
-                .await
-            })
-            .await
     }
 }
 
@@ -255,12 +175,45 @@ async fn gather<T>(
     Ok(gathered(items, action)?.into_iter().flatten().collect())
 }
 
-/// The calls of a part.
+/// The calls of a load, with its client.
 struct Calls<'a> {
     client: &'a ForgejoApiClient,
 }
 
 impl Calls<'_> {
+    /// The repositories of `owners`, or every one the key sees.
+    async fn repositories(&self, owners: Option<&[String]>) -> Result<Vec<Repository>, LoadError> {
+        let Some(owners) = owners else {
+            return self.every_repository().await;
+        };
+        let fetches = owners
+            .iter()
+            .map(|owner| self.owned(owner).boxed())
+            .collect();
+
+        gather(fetches, || {
+            format!(
+                "list the repositories of any of the owners on Forgejo: {}",
+                owners.join(", ")
+            )
+        })
+        .await
+    }
+
+    /// The runs that have not finished in each of `listed` that runs Actions.
+    async fn runs(&self, listed: &[Repository]) -> Result<Vec<ForgejoRun>, LoadError> {
+        let fetches = listed
+            .iter()
+            .filter(|repository| repository.runs_actions())
+            .map(|repository| self.active_runs(repository).boxed())
+            .collect();
+
+        gather(fetches, || {
+            "list the runs of any of the repositories on Forgejo".to_owned()
+        })
+        .await
+    }
+
     /// Every repository the key sees, other people's public ones too.
     async fn every_repository(&self) -> Result<Vec<Repository>, LoadError> {
         let mut repositories = Vec::new();

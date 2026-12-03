@@ -73,8 +73,8 @@ All notable changes to Hangar are written in this file. The format follows
   Finnhub does not know, and a part of a symbol Finnhub's plan refuses, its quote, its profile or its closes. A service
   that refuses every item of a card, a token whose scope is too narrow or a limit, fails it, as GitHub's rate limit, a
   429 or a 403 that says so, and a 401 do; Finnhub's refused closes give no curve on every symbol, as on the free plan.
-  A stocks card reads its symbols in one load, from one client: two cards that name one symbol each call it, and a
-  changed one is read anew at its next read (#277).
+  A card reads its service in one load, from one client, and no call is shared between cards any more: two cards
+  that name one service, repository or symbol each call it, and a changed one is read anew at its next read (#277).
 
 ### Removed
 
