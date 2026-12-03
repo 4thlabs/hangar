@@ -7,7 +7,7 @@ contract uses:
 
 ```bash
 git clone https://github.com/4thlabs/hangar.git && cd hangar
-cargo install --git https://github.com/4thlabs/quoll --tag v0.11.0 quoll-cli --locked
+cargo install --git https://github.com/4thlabs/quoll --tag v0.13.0 quoll-cli --locked
 npm ci                 # the repository's tooling: Prettier and ESLint
 npm ci --prefix web    # the page
 cp .env.example .env

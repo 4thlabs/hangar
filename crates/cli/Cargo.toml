@@ -14,6 +14,8 @@ path = "src/main.rs"
 clap = { version = "4", features = ["derive"] }
 futures.workspace = true
 hangar-core.workspace = true
+# The writer of the logs, which masks the credentials of a URL and the sensitive values.
+quoll.workspace = true
 thiserror.workspace = true
 # The password `hangar user hash` asks on the terminal, without echo.
 rpassword = "7"

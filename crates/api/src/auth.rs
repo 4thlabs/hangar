@@ -6,7 +6,7 @@ use std::fmt;
 use http::header::COOKIE;
 use http::request::Parts;
 use quoll::openapi::SecurityScheme;
-use quoll::{Error, Scheme};
+use quoll::{Error, Scheme, ServerScheme};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -83,9 +83,24 @@ impl Session {
 }
 
 impl Scheme for Session {
-    type Credential = CookieCredential;
-
     const NAME: &'static str = "Session";
+}
+
+/// The cookie a client of the contract sends, as a `Cookie` header's value. Without the feature `client` too: the
+/// contract's routes take both sides of a scheme, whatever its features.
+impl quoll::ClientScheme for Session {
+    type Secret = String;
+
+    fn write(
+        cookie: &String,
+        request: &mut quoll::auth::Outgoing<'_>,
+    ) -> Result<(), quoll::auth::Unsendable> {
+        request.header(COOKIE, cookie)
+    }
+}
+
+impl ServerScheme for Session {
+    type Credential = CookieCredential;
 
     fn read(request: &Parts) -> quoll::Result<Option<CookieCredential>> {
         CookieCredential::read(request, Self::HTTPS_COOKIE, Self::HTTP_COOKIE)
@@ -112,9 +127,24 @@ impl OidcFlow {
 }
 
 impl Scheme for OidcFlow {
-    type Credential = CookieCredential;
-
     const NAME: &'static str = "OidcFlow";
+}
+
+/// The cookie a client of the contract sends, as a `Cookie` header's value. Without the feature `client` too: the
+/// contract's routes take both sides of a scheme, whatever its features.
+impl quoll::ClientScheme for OidcFlow {
+    type Secret = String;
+
+    fn write(
+        cookie: &String,
+        request: &mut quoll::auth::Outgoing<'_>,
+    ) -> Result<(), quoll::auth::Unsendable> {
+        request.header(COOKIE, cookie)
+    }
+}
+
+impl ServerScheme for OidcFlow {
+    type Credential = CookieCredential;
 
     fn read(request: &Parts) -> quoll::Result<Option<CookieCredential>> {
         CookieCredential::read(request, Self::HTTPS_COOKIE, Self::HTTP_COOKIE)
@@ -207,7 +237,7 @@ mod tests {
     use http::Request;
 
     use super::{CookieCredential, Session};
-    use quoll::Scheme;
+    use quoll::ServerScheme;
 
     /// The credential of `Session` in a request with these `Cookie` headers.
     fn read(cookies: &[&str]) -> Option<CookieCredential> {

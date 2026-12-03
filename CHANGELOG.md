@@ -32,6 +32,9 @@ All notable changes to Hangar are written in this file. The format follows
   place, empty and transparent, and past 600 ms a loader fades in, saying what is read. What a page shows, read now or
   already, fades in over 100 ms. A widget does not fade: it keeps its frame and its title while it reads, and shows its
   content at once. Nothing fades under the reduced motion setting (#268).
+- The logs of the server and of `hangar` show `REDACTED` in place of the credentials of a URL, a sensitive value and a
+  `Bearer` token: they write through quoll's `Scrubbed`. Hangar is built on quoll v0.13.0, and `cargo quoll` is
+  installed at that tag (#275).
 
 ### Removed
 

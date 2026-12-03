@@ -34,6 +34,8 @@ openidconnect = { version = "4", default-features = false }
 percent-encoding = "2"
 # The server, and the clients of the services the dashboard's widgets read.
 quoll = { workspace = true, features = ["client", "server"] }
+# The values the server keeps in memory, loaded once for every reader, fresh then stale, reloaded by time or by event.
+quoll-cache.workspace = true
 # The credentials of a URL, taken out of a command's output before the log writes it.
 regex = "1"
 # The provider's discovery, keys and token endpoint, over rustls with the platform's roots, as quoll's client.

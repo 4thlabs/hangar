@@ -2,18 +2,18 @@
 //! bad, and serves its API and its page where `HOST` and `PORT` say until Ctrl-C or `SIGTERM`.
 
 use std::error::Error;
-use std::io::IsTerminal as _;
+use std::io::{IsTerminal as _, Write};
 use std::process::ExitCode;
 
 use hangar_core::{Docker, Environment};
 use hangar_server::{App, Settings};
+use quoll::log::Scrubbed;
+use tracing::Subscriber;
+use tracing_subscriber::util::SubscriberInitExt as _;
 
 fn main() -> ExitCode {
     // Colours on a terminal alone: `docker logs` would show their escape codes.
-    tracing_subscriber::fmt()
-        .with_ansi(std::io::stdout().is_terminal())
-        .with_target(false)
-        .init();
+    logs(std::io::stdout, std::io::stdout().is_terminal()).init();
 
     let environment = match Environment::load() {
         Ok(environment) => environment,
@@ -98,4 +98,63 @@ fn with_sources(error: &dyn Error) -> String {
     }
 
     message
+}
+
+/// The logs, written to what `out` makes, each line with its secrets masked: a URL's credentials, a sensitive value, a
+/// `Bearer` token. In colours when `ansi`.
+fn logs<W: Write + 'static>(
+    out: impl Fn() -> W + Send + Sync + 'static,
+    ansi: bool,
+) -> impl Subscriber + Send + Sync {
+    tracing_subscriber::fmt()
+        .with_writer(move || Scrubbed::new(out()))
+        .with_ansi(ansi)
+        .with_target(false)
+        .finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{self, Write};
+    use std::sync::{Arc, Mutex};
+
+    /// What the logs wrote, shared by its clones.
+    #[derive(Clone, Default)]
+    struct Written(Arc<Mutex<Vec<u8>>>);
+
+    impl Written {
+        fn text(&self) -> String {
+            let bytes = self.0.lock().expect("no write panicked").clone();
+
+            String::from_utf8(bytes).expect("the logs write UTF-8")
+        }
+    }
+
+    impl Write for Written {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("no write panicked").write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_logs_mask_the_credentials_of_a_url() {
+        let written = Written::default();
+        let out = written.clone();
+
+        tracing::subscriber::with_default(super::logs(move || out.clone(), false), || {
+            tracing::warn!("could not read https://ana:secret@forgejo.example/api");
+        });
+
+        let text = written.text();
+
+        assert!(
+            text.contains("could not read https://REDACTED:REDACTED@forgejo.example/api"),
+            "{text}"
+        );
+        assert!(!text.contains("secret"), "{text}");
+    }
 }
