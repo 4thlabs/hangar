@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use hangar_api::{
     ErrorCode, ForgejoData, ForgejoRead, FrigateData, FrigateRead, GithubData, GithubRead,
-    JellyfinData, JellyfinRead, MinifluxData, MinifluxRead, TcgCollectorData, TcgCollectorRead,
+    JellyfinData, JellyfinRead, TcgCollectorData, TcgCollectorRead,
 };
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
@@ -73,7 +73,7 @@ pub(crate) struct ServicesState {
     github: Cache<GithubData, (WidgetKind, GithubRead)>,
     gluetun: Cards<Gluetun>,
     jellyfin: Cache<JellyfinData, (WidgetKind, JellyfinRead)>,
-    miniflux: Cache<MinifluxData, (WidgetKind, MinifluxRead)>,
+    miniflux: Cards<Miniflux>,
     tcg_collector: Cache<TcgCollectorData, (WidgetKind, TcgCollectorRead)>,
 }
 
@@ -164,11 +164,7 @@ impl ServicesState {
 
                 Reads::logged(&kind, &read, loaded)
             }),
-            miniflux: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.miniflux(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            miniflux: Cards::new(&reads),
             tcg_collector: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
                 let loaded = reads.tcg_collector(&kind, read).await;
 
@@ -425,16 +421,6 @@ impl Reads {
         let locator = self.card_locator(&found)?;
 
         Ok(Jellyfin::read(&locator, user, read).await?)
-    }
-
-    async fn miniflux(
-        &self,
-        kind: &WidgetKind,
-        read: MinifluxRead,
-    ) -> Result<MinifluxData, Arc<LoadError>> {
-        let locator = self.card_locator(&Declared::of(kind))?;
-
-        Ok(Miniflux::read(&locator, read).await?)
     }
 
     async fn tcg_collector(
