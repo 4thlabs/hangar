@@ -227,6 +227,7 @@ impl Calls<'_> {
                 .await
                 .map_err(LoadError::call("search Forgejo's repositories"))?
                 .data;
+
             // An empty page is the last: a short one may not be, as Forgejo caps the limit at its `MAX_RESPONSE_ITEMS`;
             // `X-Total-Count` says it too, but a proxy may take it out.
             if found.is_empty() {
@@ -275,6 +276,7 @@ impl Calls<'_> {
                     "list page {page} of the repositories of {owner} on Forgejo"
                 )))?
             };
+
             // An empty page is the last, as for the search.
             if found.is_empty() {
                 return Ok(Ok(repositories));

@@ -122,6 +122,7 @@ impl ServicesState {
                     .map(|key| key.expose().to_owned()),
             },
         });
+
         Arc::new(Self {
             backrest: Cards::new(&reads),
             beszel: Cards::new(&reads),
@@ -168,17 +169,16 @@ impl ServicesState {
 }
 
 impl Reads {
-    /// The widget placed as `key`, as `hangar.yml` places it now: read once for a card, before its cache.
+    /// The widget placed as `key`, as `hangar.yml` places it now: read once for a card, before its cache, from the one
+    /// copy of `hangar.yml` the placements are listed from, that of the apps' value.
     async fn placement(&self, key: &str) -> quoll::Result<Placement> {
-        Self::placed(self.config().await?, key)
-    }
-
-    /// `hangar.yml`, as the store's files keep it.
-    async fn config(&self) -> quoll::Result<Arc<Config>> {
-        self.files
-            .config()
+        let apps = self
+            .files
+            .apps()
             .await
-            .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error).into())
+            .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
+
+        Self::placed(Arc::clone(&apps.config), key)
     }
 
     /// The widget `config` places as `key`.
@@ -641,6 +641,56 @@ mod tests {
             [ttl(5), ttl(30 * 60), ttl(600)],
             "the calls behind a card are kept for its ttl alone"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn finds_a_card_s_widget_in_the_hangar_yml_its_placements_are_listed_from() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let file = dir.path().join("app-store/config/hangar.yml");
+        let write = |widget: &str| {
+            std::fs::write(&file, format!("categories: []\nwidgets:\n  - {widget}\n"))
+                .expect("written");
+        };
+
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("created");
+        write("{ type: miniflux-entries, column: 1 }");
+
+        // Not watched, as on a mount that sends no event: each value is kept its 10 minutes from its own load.
+        let files = StoreFiles::unwatched(Store::new(
+            String::new(),
+            DataDir::new(dir.path()).expect("a data directory"),
+            Runtime::new(),
+        ));
+        let reads = super::Reads {
+            files: files.clone(),
+            domain: "example.com".into(),
+            github_api: FixedService {
+                name: "github",
+                api: "https://api.github.com".to_owned(),
+                key: None,
+            },
+            finnhub_api: FixedService {
+                name: "finnhub",
+                api: "https://finnhub.io".to_owned(),
+                key: None,
+            },
+        };
+
+        files.config().await.expect("read");
+        write("{ type: github-releases, column: 1, repositories: [a/b] }");
+        tokio::time::advance(Duration::from_secs(5 * 60)).await;
+
+        let listed = files.apps().await.expect("read");
+
+        // Past the 10 minutes of the value of `hangar.yml`, within those of the apps'.
+        tokio::time::advance(Duration::from_secs(6 * 60)).await;
+
+        for placement in super::Placement::all(listed.config.widgets.clone()) {
+            assert!(
+                reads.placement(&placement.key).await.is_ok(),
+                "a widget listed is the one its card finds"
+            );
+        }
     }
 
     /// A service that counts its loads, each giving its number, or failing while `fails` says.

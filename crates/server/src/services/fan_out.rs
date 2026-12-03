@@ -1,4 +1,5 @@
-//! The calls of a card's load to its service, one per item it reads: a repository, a symbol, a card, an owner.
+//! The calls of a card's load to its service: its parts, and a call per item a part reads, a repository, a symbol, a
+//! card, an owner.
 
 use futures::future;
 use tokio::sync::Semaphore;
@@ -46,5 +47,20 @@ impl FanOut {
             call.await
         }))
         .await
+    }
+}
+
+/// What a part of a card gives, `None` when the read does not ask it: the parts of a load go together through
+/// `tokio::try_join!`, so that the first that fails drops the others, and their calls.
+///
+/// # Errors
+///
+/// The part's own.
+pub(crate) async fn part<T>(
+    asked: Option<impl Future<Output = Result<T, LoadError>>>,
+) -> Result<Option<T>, LoadError> {
+    match asked {
+        Some(part) => part.await.map(Some),
+        None => Ok(None),
     }
 }

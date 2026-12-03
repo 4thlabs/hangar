@@ -448,8 +448,9 @@ and stops what `hangar.yml` declares now; the crons of the backups, read from `h
 minutes at the latest, so that a schedule edited by hand starts with no watcher; the update of the apps, which lists and
 orders the apps it updates; and an install or an uninstall, which reads the app's link as it is now, before it acts and
 to check what it did. The core reads the disk for the writes it makes. A reader of both `hangar.yml` and the apps, as
-the projects' page or the check of the updates, takes them from the one value of the apps, which keeps the `hangar.yml`
-it was read with: an event between two reads never gives it one newer than the other.
+the projects' page, the check of the updates, the placements of the widgets and a card's route, which finds its widget
+there, takes them from the one value of the apps, which reads `hangar.yml` from the disk and keeps it: an event between
+two reads, or two values loaded at different times with no event, never give it one newer than the other.
 
 Behind a card there is nothing else kept but its service's client: no call. Two cards that name one service, one
 repository or one symbol each call it in their own load, and a card asking another limit is another card. A service that

@@ -64,6 +64,11 @@ impl Backups {
             .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))
     }
 
+    /// Whether the store is cloned, its `hangar.yml` there to read.
+    pub(crate) async fn is_store_installed(&self) -> bool {
+        self.files.is_installed().await
+    }
+
     /// `hangar.yml` as it is on the disk now, not kept.
     ///
     /// # Errors

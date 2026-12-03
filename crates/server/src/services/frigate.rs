@@ -1,6 +1,5 @@
 //! Frigate: how its detection runs, and its latest events, and the thumbnail of each event, relayed.
 
-use futures::future::OptionFuture;
 use hangar_api::{FrigateData, FrigateDetector, FrigateEvent, FrigateRead, FrigateStats, Limit};
 use quoll::{Bytes, client};
 use serde::de::{MapAccess, Visitor};
@@ -11,6 +10,7 @@ use std::marker::PhantomData;
 
 use super::card::Card;
 use super::error::{Found, LoadError};
+use super::fan_out::part;
 use super::{Declared, Image, Moment, Service};
 
 quoll::api! {
@@ -139,15 +139,12 @@ impl Card for Frigate {
         read: FrigateRead,
     ) -> Result<FrigateData, LoadError> {
         let FrigateRead { stats, events } = read;
-        let (stats, events) = tokio::join!(
-            OptionFuture::from(stats.then(|| Self::stats(client))),
-            OptionFuture::from(events.map(|limit| Self::events(client, limit))),
-        );
+        let (stats, events) = tokio::try_join!(
+            part(stats.then(|| Self::stats(client))),
+            part(events.map(|limit| Self::events(client, limit))),
+        )?;
 
-        Ok(FrigateData {
-            stats: stats.transpose()?,
-            events: events.transpose()?,
-        })
+        Ok(FrigateData { stats, events })
     }
 }
 
