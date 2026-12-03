@@ -3,8 +3,8 @@
 //! that Forgejo does not have or withholds from the key, a 404, a 403 or a 451, is left out of the card; any other
 //! failure fails it, and it keeps its last value.
 
-use futures::future::{BoxFuture, OptionFuture};
-use futures::{FutureExt, StreamExt, TryStreamExt, stream};
+use futures::future::OptionFuture;
+use futures::{StreamExt, TryStreamExt, stream};
 use hangar_api::{ForgejoData, ForgejoRead, ForgejoRepository, ForgejoRun};
 use jiff::Timestamp;
 use quoll::client;
@@ -157,17 +157,15 @@ fn rfc3339(text: &str) -> String {
         .map_or_else(|_| text.to_owned(), |time| format!("{time:.3}"))
 }
 
-/// One call of a fan-out: what its item gives, or why it is missing.
-type Fetch<'a, T> = BoxFuture<'a, Result<Result<Vec<T>, Missing>, LoadError>>;
-
-/// What each of `fetches` gives, merged, at most [`CONCURRENT_CALLS`] at once, the items missing left out. The first
-/// call that fails fails the part, and the card keeps its last value: a call that fails is no fact of the data. So does
-/// a fan-out whose every item is withheld from the key, the error to `action`.
-async fn gather<T>(
-    fetches: Vec<Fetch<'_, T>>,
-    action: impl FnOnce() -> String,
-) -> Result<Vec<T>, LoadError> {
-    let items: Vec<Result<Vec<T>, Missing>> = stream::iter(fetches)
+/// What each of `calls` gives, merged, at most [`CONCURRENT_CALLS`] at once, the items missing left out: each call
+/// gives what its item has, or why it is missing. The first call that fails fails the part, and the card keeps its last
+/// value: a call that fails is no fact of the data. So does a fan-out whose every item is withheld from the key, the
+/// error to `action`.
+async fn gather<T, F>(calls: Vec<F>, action: impl FnOnce() -> String) -> Result<Vec<T>, LoadError>
+where
+    F: Future<Output = Result<Result<Vec<T>, Missing>, LoadError>>,
+{
+    let items: Vec<Result<Vec<T>, Missing>> = stream::iter(calls)
         .buffer_unordered(CONCURRENT_CALLS)
         .try_collect()
         .await?;
@@ -186,12 +184,9 @@ impl Calls<'_> {
         let Some(owners) = owners else {
             return self.every_repository().await;
         };
-        let fetches = owners
-            .iter()
-            .map(|owner| self.owned(owner).boxed())
-            .collect();
+        let calls: Vec<_> = owners.iter().map(|owner| self.owned(owner)).collect();
 
-        gather(fetches, || {
+        gather(calls, || {
             format!(
                 "list the repositories of any of the owners on Forgejo: {}",
                 owners.join(", ")
@@ -202,13 +197,13 @@ impl Calls<'_> {
 
     /// The runs that have not finished in each of `listed` that runs Actions.
     async fn runs(&self, listed: &[Repository]) -> Result<Vec<ForgejoRun>, LoadError> {
-        let fetches = listed
+        let calls: Vec<_> = listed
             .iter()
             .filter(|repository| repository.runs_actions())
-            .map(|repository| self.active_runs(repository).boxed())
+            .map(|repository| self.active_runs(repository))
             .collect();
 
-        gather(fetches, || {
+        gather(calls, || {
             "list the runs of any of the repositories on Forgejo".to_owned()
         })
         .await
@@ -226,14 +221,13 @@ impl Calls<'_> {
                 .await
                 .map_err(LoadError::call("search Forgejo's repositories"))?
                 .data;
-            // A short page is the last: `X-Total-Count` says it too, but a proxy may take it out.
-            let is_last = found.len() < PAGE_SIZE as usize;
-
-            repositories.extend(found);
-
-            if is_last {
+            // An empty page is the last: a short one may not be, as Forgejo caps the limit at its `MAX_RESPONSE_ITEMS`;
+            // `X-Total-Count` says it too, but a proxy may take it out.
+            if found.is_empty() {
                 break;
             }
+
+            repositories.extend(found);
         }
 
         Ok(repositories)
@@ -268,13 +262,12 @@ impl Calls<'_> {
                     "list page {page} of the repositories of {owner} on Forgejo"
                 )))?
             };
-            let is_last = found.len() < PAGE_SIZE as usize;
-
-            repositories.extend(found);
-
-            if is_last {
+            // An empty page is the last, as for the search.
+            if found.is_empty() {
                 break;
             }
+
+            repositories.extend(found);
         }
 
         Ok(Ok(repositories))

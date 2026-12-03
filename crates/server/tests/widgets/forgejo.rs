@@ -54,8 +54,8 @@ fn repository(
 /// Actions, one archived, one without Actions and one empty; `ben` is none it has, a 404; `dan` owns one whose runs
 /// fail, a 500; `eve`'s repositories fail, a 500; `fay` owns one that runs nothing now; `gil` is withheld from the key,
 /// a 403, and `hal`, a 451; `ivy` owns two whose runs are withheld, a 403 and a 451; `jo` and `kim` own a full first
-/// page, whose second answers 404 and 403. The search finds a fifth, of `cleo`, whose runs Forgejo does not have, a
-/// 404. Its URL.
+/// page, whose second answers 404 and 403; `lu` owns 45, which a Forgejo capped at 30 a page gives in two pages. A
+/// page past the last is empty. The search finds a fifth, of `cleo`, whose runs Forgejo does not have, a 404. Its URL.
 async fn forgejo(asked: Asked) -> String {
     forgejo_down(asked, Down::default()).await
 }
@@ -104,10 +104,11 @@ async fn search(headers: HeaderMap, Query(query): Query<HashMap<String, String>>
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
-    assert_eq!(
-        (query["limit"].as_str(), query["page"].as_str()),
-        ("50", "1")
-    );
+    assert_eq!(query["limit"], "50");
+
+    if query["page"] != "1" {
+        return Json(json!({ "ok": true, "data": [] })).into_response();
+    }
 
     let mut found = ana();
 
@@ -130,6 +131,28 @@ async fn owned(
 ) -> Response {
     if refused(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+
+    if owner == "lu" {
+        assert_eq!(query["limit"], "50");
+
+        // Capped at 30 a page, as Forgejo's `MAX_RESPONSE_ITEMS` may: 30, then 15, then none.
+        let page: usize = query["page"].parse().expect("a page");
+        let found: Vec<Value> = (0..45)
+            .skip((page - 1) * 30)
+            .take(30)
+            .map(|n| {
+                repository(
+                    &format!("lu/r{n}"),
+                    "2026-10-01T10:00:00Z",
+                    false,
+                    false,
+                    false,
+                )
+            })
+            .collect();
+
+        return Json(found).into_response();
     }
 
     if matches!(owner.as_str(), "jo" | "kim") {
@@ -155,6 +178,11 @@ async fn owned(
 
     if matches!(owner.as_str(), "ana" | "fay") && withheld.fails() {
         return StatusCode::FORBIDDEN.into_response();
+    }
+
+    // Past the last page, an owner Forgejo lists has no more.
+    if query["page"] != "1" && matches!(owner.as_str(), "ana" | "dan" | "fay" | "ivy") {
+        return Json(Vec::<Value>::new()).into_response();
     }
 
     match owner.as_str() {
@@ -417,6 +445,27 @@ async fn fails_a_card_whose_owner_or_runs_fail_rather_than_leave_them_out() {
 
         assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY), "{owners}");
     }
+}
+
+#[tokio::test]
+async fn reads_every_page_of_an_owner_from_a_forgejo_that_caps_its_pages() -> quoll::Result<()> {
+    let url = forgejo(Asked::default()).await;
+    let data = ci(
+        &url,
+        Some("[lu]"),
+        ForgejoRead {
+            repositories: true,
+            runs: false,
+        },
+    )
+    .await?;
+
+    assert_eq!(
+        data.repositories.expect("the repositories").len(),
+        45,
+        "a page of 30 is not the last: an empty one is"
+    );
+    Ok(())
 }
 
 #[tokio::test]
