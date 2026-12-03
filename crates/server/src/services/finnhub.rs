@@ -9,14 +9,13 @@ use std::time::Duration;
 
 use futures::future::{self, OptionFuture};
 use hangar_api::{FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead};
-use http::StatusCode;
 use jiff::Timestamp;
 use quoll::client;
 use serde::Deserialize;
 
 use super::cache::Part;
 use super::clients::Clients;
-use super::error::{LoadError, is_withheld};
+use super::error::{LoadError, Missing, gathered, is_withheld};
 use super::{Locator, Service};
 use crate::failure::Failure;
 
@@ -73,9 +72,10 @@ struct Candles {
 #[derive(Debug)]
 pub(super) struct Finnhub {
     clients: Arc<Clients<FinnhubApiClient>>,
-    /// The quote of each symbol, `None` for one Finnhub cannot quote, kept as any answer is.
-    quotes: Part<String, Option<FinnhubQuote>>,
-    profiles: Part<String, FinnhubProfile>,
+    /// The quote of each symbol, or why Finnhub gave none, kept as any answer is.
+    quotes: Part<String, Result<FinnhubQuote, Missing>>,
+    /// The profile of each symbol, or the refusal of its plan.
+    profiles: Part<String, Result<FinnhubProfile, Missing>>,
     closes: Part<String, Vec<f64>>,
 }
 
@@ -138,25 +138,38 @@ impl Finnhub {
     ) -> Result<Vec<FinnhubQuote>, Arc<LoadError>> {
         let quotes =
             future::try_join_all(symbols.iter().map(|symbol| self.quote(locator, symbol))).await?;
-        let quoted: Vec<_> = quotes.into_iter().flatten().collect();
+        let mut quoted = Vec::with_capacity(quotes.len());
+        let mut refused = None;
 
-        if quoted.is_empty() && !symbols.is_empty() {
-            return Err(Arc::new(LoadError::refused(format!(
-                "Finnhub quoted none of the symbols: {}",
-                symbols.join(", ")
-            ))));
+        for quote in quotes {
+            match quote {
+                Ok(quote) => quoted.push(quote),
+                Err(Missing::Withheld(error)) => refused = Some(error),
+                Err(Missing::Absent) => {}
+            }
         }
 
-        Ok(quoted)
+        if !quoted.is_empty() || symbols.is_empty() {
+            return Ok(quoted);
+        }
+
+        let joined = symbols.join(", ");
+
+        Err(Arc::new(match refused {
+            Some(error) => {
+                LoadError::call(format!("quote any of the symbols on Finnhub: {joined}"))(error)
+            }
+            None => LoadError::refused(format!("Finnhub knows none of the symbols: {joined}")),
+        }))
     }
 
-    /// The quote of `symbol`; `None` for a symbol Finnhub does not know, which it quotes at 0, and for one its plan
-    /// does not quote, as some markets' on the free plan.
+    /// The quote of `symbol`, or why Finnhub gave none: a symbol it does not know, which it quotes at 0, or one its
+    /// plan does not quote, as some markets' on the free plan.
     async fn quote(
         &self,
         locator: &Locator,
         symbol: &str,
-    ) -> Result<Option<FinnhubQuote>, Arc<LoadError>> {
+    ) -> Result<Result<FinnhubQuote, Missing>, Arc<LoadError>> {
         let owned = symbol.to_owned();
 
         self.quotes
@@ -167,8 +180,9 @@ impl Finnhub {
                 move |client| async move {
                     let quote = Self::granted(client.quotes().quote(&owned).await, &owned, "quote")
                         .map_err(LoadError::call(format!("quote {owned} on Finnhub")))?;
-                    let Some(quote) = quote else {
-                        return Ok(None);
+                    let quote = match quote {
+                        Ok(quote) => quote,
+                        Err(refused) => return Ok(Err(refused)),
                     };
                     let Some(change_percent) = quote.dp else {
                         tracing::warn!(
@@ -176,10 +190,10 @@ impl Finnhub {
                             "leaving a symbol Finnhub does not know out of its quotes"
                         );
 
-                        return Ok(None);
+                        return Ok(Err(Missing::Absent));
                     };
 
-                    Ok(Some(FinnhubQuote {
+                    Ok(Ok(FinnhubQuote {
                         symbol: owned,
                         price: quote.c,
                         change_percent,
@@ -193,22 +207,49 @@ impl Finnhub {
     }
 
     /// The profile of each of `symbols`, in their order. Finnhub answers an empty one for a symbol it has none of, and
-    /// one its plan refuses is empty too: its stock shows with no name and a bare price. Any other failure fails the
-    /// card, which keeps its last value.
+    /// one its plan refuses is empty too, on some of the symbols: its stock shows with no name and a bare price. Any
+    /// other failure fails the card, which keeps its last value, and so does a refusal of every symbol's, of the key
+    /// rather than of the data.
     async fn profiles(
         &self,
         locator: &Locator,
         symbols: &[String],
     ) -> Result<Vec<FinnhubProfile>, Arc<LoadError>> {
-        future::try_join_all(symbols.iter().map(|symbol| self.profile(locator, symbol))).await
+        let profiles =
+            future::try_join_all(symbols.iter().map(|symbol| self.profile(locator, symbol)))
+                .await?;
+
+        gathered(
+            profiles
+                .iter()
+                .map(|profile| profile.as_ref().map(|_| ()).map_err(Missing::clone)),
+            || {
+                format!(
+                    "read the profile of any of the symbols on Finnhub: {}",
+                    symbols.join(", ")
+                )
+            },
+        )?;
+
+        Ok(profiles
+            .into_iter()
+            .zip(symbols)
+            .map(|(profile, symbol)| {
+                profile.unwrap_or_else(|_| FinnhubProfile {
+                    symbol: symbol.clone(),
+                    name: None,
+                    currency: None,
+                })
+            })
+            .collect())
     }
 
-    /// The profile of `symbol`, a field Finnhub leaves empty as `None`.
+    /// The profile of `symbol`, a field Finnhub leaves empty as `None`, or the refusal of its plan.
     async fn profile(
         &self,
         locator: &Locator,
         symbol: &str,
-    ) -> Result<FinnhubProfile, Arc<LoadError>> {
+    ) -> Result<Result<FinnhubProfile, Missing>, Arc<LoadError>> {
         let owned = symbol.to_owned();
 
         self.profiles
@@ -221,22 +262,21 @@ impl Finnhub {
                         Self::granted(client.quotes().profile(&owned).await, &owned, "profile")
                             .map_err(LoadError::call(format!(
                                 "read the profile of {owned} on Finnhub"
-                            )))?
-                            .unwrap_or_default();
+                            )))?;
 
-                    Ok(FinnhubProfile {
+                    Ok(profile.map(|profile| FinnhubProfile {
                         name: Self::given(profile.name),
                         currency: Self::given(profile.currency),
                         symbol: owned,
-                    })
+                    }))
                 },
             )
             .await
     }
 
-    /// What a call of `symbol`'s `part` gave, `None` when Finnhub's plan refuses it, a 401 or a 403, as the free plan
-    /// refuses some markets' quotes and every symbol's closes, or withholds the symbol, a 451: a fact of the data,
-    /// logged, which the card shows without.
+    /// What a call of `symbol`'s `part` gave, or the refusal Finnhub answered, when its plan refuses the part, a 403,
+    /// as the free plan refuses some markets' quotes and every symbol's closes, or it withholds the symbol, a 451: a
+    /// fact of the data, logged, which the card shows without. A 401, a key Finnhub refuses, is no fact: it fails.
     ///
     /// # Errors
     ///
@@ -245,14 +285,10 @@ impl Finnhub {
         answer: Result<T, quoll::Error>,
         symbol: &str,
         part: &str,
-    ) -> Result<Option<T>, quoll::Error> {
+    ) -> Result<Result<T, Missing>, quoll::Error> {
         match answer {
-            Ok(value) => Ok(Some(value)),
-            Err(error)
-                if error.status().is_some_and(|status| {
-                    status == StatusCode::UNAUTHORIZED || is_withheld(status)
-                }) =>
-            {
+            Ok(value) => Ok(Ok(value)),
+            Err(error) if error.status().is_some_and(is_withheld) => {
                 tracing::warn!(
                     symbol,
                     part,
@@ -260,7 +296,7 @@ impl Finnhub {
                     "Finnhub's plan refuses a part of a symbol: the card shows the symbol without it"
                 );
 
-                Ok(None)
+                Ok(Err(Missing::Withheld(Arc::new(error))))
             }
             Err(error) => Err(error),
         }
@@ -309,12 +345,103 @@ impl Finnhub {
                         LoadError::call(format!("read the closes of {owned} on Finnhub")),
                     )?;
 
+                    // No curve for a range with no day of trading, nor for closes the plan refuses.
                     match candles {
-                        Some(candles) if candles.s == "ok" => Ok(candles.c),
-                        Some(_) | None => Ok(Vec::new()),
+                        Ok(candles) if candles.s == "ok" => Ok(candles.c),
+                        _ => Ok(Vec::new()),
                     }
                 },
             )
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::Json;
+    use axum::extract::Query;
+    use axum::response::{IntoResponse, Response};
+    use axum::routing::get;
+    use http::StatusCode;
+    use serde_json::json;
+    use std::collections::HashMap;
+
+    use super::Finnhub;
+    use crate::failure::Failure;
+    use crate::services::tests::fixed_locator;
+
+    /// A Finnhub on port 0 whose plan quotes no `SAN.MC`, a 403, that knows no `NOPE`, and that refuses the key for
+    /// `REVOKED`, a 401. Its URL.
+    async fn finnhub() -> String {
+        async fn quote(Query(query): Query<HashMap<String, String>>) -> Response {
+            match query["symbol"].as_str() {
+                "SAN.MC" => (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "error": "You don't have access to this resource." })),
+                )
+                    .into_response(),
+                "REVOKED" => (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({ "error": "Invalid API key" })),
+                )
+                    .into_response(),
+                _ => Json(json!({ "c": 0, "dp": null, "h": 0, "l": 0, "o": 0 })).into_response(),
+            }
+        }
+
+        quoll::test::spawn(axum::Router::new().route("/api/v1/quote", get(quote))).await
+    }
+
+    #[tokio::test]
+    async fn fails_a_card_quoted_for_none_of_its_symbols_with_the_refusal_as_its_cause() {
+        let url = finnhub().await;
+        let symbols = |symbols: &[&str]| {
+            symbols
+                .iter()
+                .map(|&symbol| symbol.to_owned())
+                .collect::<Vec<_>>()
+        };
+        let failure = |symbols: Vec<String>| {
+            let url = url.clone();
+
+            async move {
+                let error = Finnhub::new()
+                    .quotes(&fixed_locator(&url), &symbols)
+                    .await
+                    .expect_err("no symbol quoted");
+
+                Failure::chain(&*error)
+            }
+        };
+
+        let refused = failure(symbols(&["NOPE", "SAN.MC"])).await;
+
+        assert!(
+            refused.starts_with("could not quote any of the symbols on Finnhub: NOPE, SAN.MC: ")
+                && refused.contains("403"),
+            "{refused}"
+        );
+        assert_eq!(
+            failure(symbols(&["NOPE"])).await,
+            "Finnhub knows none of the symbols: NOPE"
+        );
+    }
+
+    #[tokio::test]
+    async fn fails_a_card_whose_key_finnhub_refuses_with_the_refusal_as_its_cause() {
+        let url = finnhub().await;
+        let error = Finnhub::new()
+            .quotes(
+                &fixed_locator(&url),
+                &["AAPL".to_owned(), "REVOKED".to_owned()],
+            )
+            .await
+            .expect_err("a 401 is no refusal of the plan");
+        let chain = Failure::chain(&*error);
+
+        assert!(
+            chain.starts_with("could not quote REVOKED on Finnhub: ") && chain.contains("401"),
+            "{chain}"
+        );
     }
 }

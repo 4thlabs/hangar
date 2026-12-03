@@ -241,8 +241,8 @@ impl Calls {
     }
 }
 
-/// Whether a fake service is down, as a test sets it, and how many calls it failed since: a fake asks it for one call
-/// alone in each read of a card, so that each reload fails once.
+/// Whether a fake service is down, as a test sets it, and how many calls it failed since: a fake asks it for the same
+/// calls in each read of a card, so that each reload fails as many.
 #[derive(Debug, Clone, Default)]
 struct Down {
     is_down: Arc<AtomicBool>,
@@ -280,11 +280,16 @@ async fn advance(by: Duration) {
     tokio::time::resume();
 }
 
-/// Reads a card past its `ttl`, `read`, once `down` makes one call of each reload fail, and checks each read gives
-/// `card`, until the service is called by a second reload. The cache starts no load while one runs, and none within
-/// the `ttl` of a load that passed: the second reload proves the first ended, and failed.
-async fn keeps_through_a_failed_reload<T, F, Fut>(down: &Down, ttl: Duration, card: &T, read: F)
-where
+/// Reads a card past its `ttl`, `read`, once `down` makes `per_reload` calls of each reload fail, and checks each read
+/// gives `card`, until the service is called by a second reload. The cache starts no load while one runs, and none
+/// within the `ttl` of a load that passed: the second reload proves the first ended, and failed.
+async fn keeps_through_a_failed_reload<T, F, Fut>(
+    down: &Down,
+    per_reload: usize,
+    ttl: Duration,
+    card: &T,
+    read: F,
+) where
     T: PartialEq + std::fmt::Debug,
     F: Fn() -> Fut,
     Fut: Future<Output = quoll::Result<T>>,
@@ -298,7 +303,7 @@ where
         card,
         "past its ttl, at once"
     );
-    failed(1, Duration::from_secs(5))
+    failed(per_reload, Duration::from_secs(5))
         .await
         .expect("the reload calls the service");
 
@@ -312,7 +317,10 @@ where
             "kept whole through the failed reload"
         );
 
-        if failed(2, Duration::from_millis(100)).await.is_ok() {
+        if failed(2 * per_reload, Duration::from_millis(100))
+            .await
+            .is_ok()
+        {
             return;
         }
     }

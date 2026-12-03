@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use super::cache::Part;
 use super::clients::Clients;
-use super::error::{Found, LoadError};
+use super::error::{Found, LoadError, Missing, gathered};
 use super::{Locator, Service};
 
 quoll::api! {
@@ -176,7 +176,13 @@ impl Forgejo {
                                 .map(|owner| forgejo.owned(owner).boxed())
                                 .collect();
 
-                            gather(fetches).await
+                            gather(fetches, || {
+                                format!(
+                                    "list the repositories of any of the owners on Forgejo: {}",
+                                    owners.join(", ")
+                                )
+                            })
+                            .await
                         }
                     }
                 },
@@ -210,7 +216,10 @@ impl Forgejo {
                     .map(|repository| forgejo.active_runs(repository).boxed())
                     .collect();
 
-                gather(fetches).await
+                gather(fetches, || {
+                    "list the runs of any of the repositories on Forgejo".to_owned()
+                })
+                .await
             })
             .await
     }
@@ -228,18 +237,22 @@ fn rfc3339(text: &str) -> String {
         .map_or_else(|_| text.to_owned(), |time| format!("{time:.3}"))
 }
 
-/// One call of a fan-out.
-type Fetch<'a, T> = BoxFuture<'a, Result<Vec<T>, LoadError>>;
+/// One call of a fan-out: what its item gives, or why it is missing.
+type Fetch<'a, T> = BoxFuture<'a, Result<Result<Vec<T>, Missing>, LoadError>>;
 
-/// What each of `fetches` gives, merged, at most [`CONCURRENT_CALLS`] at once. The first that fails fails the part, and
-/// the card keeps its last value: a call that fails is no fact of the data, which each call leaves out itself.
-async fn gather<T>(fetches: Vec<Fetch<'_, T>>) -> Result<Vec<T>, LoadError> {
-    let gathered: Vec<Vec<T>> = stream::iter(fetches)
+/// What each of `fetches` gives, merged, at most [`CONCURRENT_CALLS`] at once, the items missing left out. The first
+/// call that fails fails the part, and the card keeps its last value: a call that fails is no fact of the data. So does
+/// a fan-out whose every item is withheld from the key, the error to `action`.
+async fn gather<T>(
+    fetches: Vec<Fetch<'_, T>>,
+    action: impl FnOnce() -> String,
+) -> Result<Vec<T>, LoadError> {
+    let items: Vec<Result<Vec<T>, Missing>> = stream::iter(fetches)
         .buffer_unordered(CONCURRENT_CALLS)
         .try_collect()
         .await?;
 
-    Ok(gathered.into_iter().flatten().collect())
+    Ok(gathered(items, action)?.into_iter().flatten().collect())
 }
 
 /// The calls of a part.
@@ -273,9 +286,9 @@ impl Calls<'_> {
         Ok(repositories)
     }
 
-    /// Every repository of the user or organization `owner` that the key sees; none for an owner Forgejo does not
-    /// have, a 404, which is logged.
-    async fn owned(&self, owner: &str) -> Result<Vec<Repository>, LoadError> {
+    /// Every repository of the user or organization `owner` that the key sees, or why the owner is missing, which is
+    /// logged: one Forgejo does not have, or does not show the key.
+    async fn owned(&self, owner: &str) -> Result<Result<Vec<Repository>, Missing>, LoadError> {
         let mut repositories = Vec::new();
 
         for page in 1.. {
@@ -288,13 +301,20 @@ impl Calls<'_> {
                 .map_err(LoadError::call(format!(
                     "list the repositories of {owner} on Forgejo"
                 )))?;
-            let Some(found) = found else {
-                tracing::warn!(
-                    owner,
-                    "leaving an owner Forgejo does not have, or does not show the key, out of the card"
-                );
+            let found = match found {
+                Ok(found) => found,
+                Err(missing) => {
+                    tracing::warn!(
+                        owner,
+                        "leaving an owner Forgejo does not have, or does not show the key, out of the card"
+                    );
 
-                break;
+                    if repositories.is_empty() {
+                        return Ok(Err(missing));
+                    }
+
+                    break;
+                }
             };
             let is_last = found.len() < PAGE_SIZE as usize;
 
@@ -305,11 +325,15 @@ impl Calls<'_> {
             }
         }
 
-        Ok(repositories)
+        Ok(Ok(repositories))
     }
 
-    /// The runs of `repository` that have not finished; none when Forgejo has no runs of it, a 404, which is logged.
-    async fn active_runs(&self, repository: &Repository) -> Result<Vec<ForgejoRun>, LoadError> {
+    /// The runs of `repository` that have not finished, or why they are missing, which is logged: Forgejo has none of
+    /// it, or does not show the key.
+    async fn active_runs(
+        &self,
+        repository: &Repository,
+    ) -> Result<Result<Vec<ForgejoRun>, Missing>, LoadError> {
         let Some((owner, name)) = repository.full_name.split_once('/') else {
             return Err(LoadError::refused(format!(
                 "Forgejo names a repository {}, with no owner",
@@ -326,16 +350,19 @@ impl Calls<'_> {
                 "list the runs of {} on Forgejo",
                 repository.full_name
             )))?;
-        let Some(runs) = runs else {
-            tracing::warn!(
-                repository = repository.full_name,
-                "leaving the runs Forgejo does not have, or does not show the key, of a repository out of the card"
-            );
+        let runs = match runs {
+            Ok(runs) => runs,
+            Err(missing) => {
+                tracing::warn!(
+                    repository = repository.full_name,
+                    "leaving the runs Forgejo does not have, or does not show the key, of a repository out of the card"
+                );
 
-            return Ok(Vec::new());
+                return Ok(Err(missing));
+            }
         };
 
-        Ok(runs
+        Ok(Ok(runs
             .workflow_runs
             .into_iter()
             .map(|run| ForgejoRun {
@@ -350,6 +377,6 @@ impl Calls<'_> {
                 reference: run.prettyref,
                 url: run.html_url,
             })
-            .collect())
+            .collect()))
     }
 }

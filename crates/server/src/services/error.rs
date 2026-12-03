@@ -1,6 +1,7 @@
 //! Why a widget loaded nothing, which the log says whole and the page as `widgets.unavailable`.
 
 use std::error::Error as StdError;
+use std::sync::Arc;
 
 use http::StatusCode;
 
@@ -64,16 +65,20 @@ pub(crate) trait Found<T, E> {
     /// The call's error, when it is not a 404.
     fn found(self) -> Result<Option<T>, quoll::Error<E>>;
 
-    /// The value of one item of a fan-out, a repository, an owner or a symbol: `None` for a 404, and for a 403 or a 451,
-    /// [`is_withheld`], an item the service does not show the key, as a private account or a repository blocked.
+    /// The value of one item of a fan-out, a repository, an owner or a symbol, or why it is [`Missing`]: a 404, or a
+    /// 403 or a 451, [`is_withheld`], an item the service does not show the key, as a private account or a repository
+    /// blocked. [`gathered`] leaves them out, unless every item is withheld.
     ///
     /// # Errors
     ///
     /// The call's error, when it is none of these.
-    fn item(self) -> Result<Option<T>, quoll::Error<E>>;
+    fn item(self) -> Result<Result<T, Missing>, quoll::Error<E>>;
 }
 
-impl<T, E> Found<T, E> for Result<T, quoll::Error<E>> {
+impl<T, E> Found<T, E> for Result<T, quoll::Error<E>>
+where
+    quoll::Error<E>: StdError + Send + Sync + 'static,
+{
     fn found(self) -> Result<Option<T>, quoll::Error<E>> {
         match self {
             Ok(value) => Ok(Some(value)),
@@ -82,11 +87,56 @@ impl<T, E> Found<T, E> for Result<T, quoll::Error<E>> {
         }
     }
 
-    fn item(self) -> Result<Option<T>, quoll::Error<E>> {
-        match self.found() {
-            Err(error) if error.status().is_some_and(is_withheld) => Ok(None),
-            found => found,
+    fn item(self) -> Result<Result<T, Missing>, quoll::Error<E>> {
+        match self {
+            Ok(value) => Ok(Ok(value)),
+            Err(error) if error.status() == Some(StatusCode::NOT_FOUND) => Ok(Err(Missing::Absent)),
+            Err(error) if error.status().is_some_and(is_withheld) => {
+                Ok(Err(Missing::Withheld(Arc::new(error))))
+            }
+            Err(error) => Err(error),
         }
+    }
+}
+
+/// Why one item of a fan-out gave nothing, which the card leaves out.
+#[derive(Debug, Clone)]
+pub(crate) enum Missing {
+    /// A fact of the data: the service does not have the item, a 404, or says it knows nothing of it.
+    Absent,
+    /// The service withholds the item from the key, a 403 or a 451: its answer. On some items, a fact of the data; on
+    /// every item of the fan-out, a refusal of the key or a limit, which fails the card.
+    Withheld(Arc<dyn StdError + Send + Sync>),
+}
+
+/// The items of one fan-out, those [`Missing`] left out.
+///
+/// # Errors
+///
+/// When every item is withheld: the key is refused or a limit reached, not a fact of the data. The error is to
+/// `action`, the last refusal its cause.
+pub(crate) fn gathered<T>(
+    items: impl IntoIterator<Item = Result<T, Missing>>,
+    action: impl FnOnce() -> String,
+) -> Result<Vec<T>, LoadError> {
+    let mut found = Vec::new();
+    let mut withheld = None;
+    let mut every_withheld = true;
+
+    for item in items {
+        match item {
+            Ok(value) => {
+                found.push(value);
+                every_withheld = false;
+            }
+            Err(Missing::Absent) => every_withheld = false,
+            Err(Missing::Withheld(refusal)) => withheld = Some(refusal),
+        }
+    }
+
+    match withheld {
+        Some(refusal) if every_withheld => Err(LoadError::call(action())(refusal)),
+        _ => Ok(found),
     }
 }
 

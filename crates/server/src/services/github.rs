@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use super::cache::Part;
 use super::clients::Clients;
-use super::error::{Found, LoadError};
+use super::error::{Found, LoadError, Missing, gathered};
 use super::{Locator, Service};
 
 /// The version of GitHub's REST API the contract follows.
@@ -60,7 +60,7 @@ struct Release {
 pub(super) struct Github {
     clients: Arc<Clients<GithubApiClient>>,
     /// The latest release of each repository, `None` for one GitHub shows none of, kept as any answer is.
-    release: Part<String, Option<GithubRelease>>,
+    release: Part<String, Result<GithubRelease, Missing>>,
 }
 
 impl Github {
@@ -108,7 +108,13 @@ impl Github {
         )
         .await?;
 
-        Ok(releases.into_iter().flatten().collect())
+        gathered(releases, || {
+            format!(
+                "read the latest release of any of the repositories on GitHub: {}",
+                repositories.join(", ")
+            )
+        })
+        .map_err(Arc::new)
     }
 
     /// Whether `error` is GitHub's rate limit: a 429, or a 403 that says so in its headers, no call left
@@ -135,7 +141,7 @@ impl Github {
         &self,
         locator: &Locator,
         repository: &str,
-    ) -> Result<Option<GithubRelease>, Arc<LoadError>> {
+    ) -> Result<Result<GithubRelease, Missing>, Arc<LoadError>> {
         let owned = repository.to_owned();
 
         self.release
@@ -150,7 +156,7 @@ impl Github {
                             "leaving a name that is not a repository, owner/repo, out of GitHub's releases"
                         );
 
-                        return Ok(None);
+                        return Ok(Err(Missing::Absent));
                     };
                     let release = match client.releases().latest(owner, repo).await {
                         Err(error) if Self::is_rate_limited(&error) => Err(error),
@@ -159,16 +165,19 @@ impl Github {
                     .map_err(LoadError::call(format!(
                         "read the latest release of {owned} on GitHub"
                     )))?;
-                    let Some(release) = release else {
-                        tracing::warn!(
-                            repository = owned,
-                            "GitHub has no release of a repository, or does not show the key one"
-                        );
+                    let release = match release {
+                        Ok(release) => release,
+                        Err(missing) => {
+                            tracing::warn!(
+                                repository = owned,
+                                "GitHub has no release of a repository, or does not show the key one"
+                            );
 
-                        return Ok(None);
+                            return Ok(Err(missing));
+                        }
                     };
 
-                    Ok(Some(GithubRelease {
+                    Ok(Ok(GithubRelease {
                         repository: owned.clone(),
                         tag: release.tag_name,
                         url: release.html_url,

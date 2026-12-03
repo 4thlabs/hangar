@@ -62,11 +62,17 @@ async fn forgejo(asked: Asked) -> String {
 /// The Forgejo of [`forgejo`], whose list of `ana`'s repositories answers 500 once `down` is set: an outage of part
 /// of the card. Its URL.
 async fn forgejo_down(asked: Asked, down: Down) -> String {
+    forgejo_faults(asked, down, Down::default()).await
+}
+
+/// The Forgejo of [`forgejo_down`], whose lists of `ana`'s and `fay`'s repositories answer 403 once `refused` is set:
+/// a token Forgejo refuses every owner to. Its URL.
+async fn forgejo_faults(asked: Asked, down: Down, refused: Down) -> String {
     let router = axum::Router::new()
         .route("/api/v1/repos/search", get(search))
         .route("/api/v1/users/{owner}/repos", get(owned))
         .route("/api/v1/repos/{owner}/{name}/actions/runs", get(runs))
-        .with_state((asked, down));
+        .with_state((asked, down, refused));
 
     quoll::test::spawn(router).await
 }
@@ -116,12 +122,16 @@ async fn search(headers: HeaderMap, Query(query): Query<HashMap<String, String>>
 }
 
 async fn owned(
-    State((_, down)): State<(Asked, Down)>,
+    State((_, down, withheld)): State<(Asked, Down, Down)>,
     Path(owner): Path<String>,
     headers: HeaderMap,
 ) -> Response {
     if refused(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+
+    if matches!(owner.as_str(), "ana" | "fay") && withheld.fails() {
+        return StatusCode::FORBIDDEN.into_response();
     }
 
     match owner.as_str() {
@@ -156,7 +166,7 @@ async fn owned(
 }
 
 async fn runs(
-    State((asked, _)): State<(Asked, Down)>,
+    State((asked, _, _)): State<(Asked, Down, Down)>,
     Path((owner, name)): Path<(String, String)>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
@@ -400,7 +410,7 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
     let key = server.key("forgejo-ci").await;
     let card = server.api().services().forgejo(&key, BOTH).await?;
 
-    keeps_through_a_failed_reload(&down, Duration::from_secs(60), &card, || async {
+    keeps_through_a_failed_reload(&down, 1, Duration::from_secs(60), &card, || async {
         server.api().services().forgejo(&key, BOTH).await
     })
     .await;
@@ -467,5 +477,40 @@ async fn leaves_out_an_owner_or_runs_forgejo_withholds_from_the_key() -> quoll::
         ["ana/hangar", "ivy/blocked", "ivy/private"],
         "the runs of every repository of the owners it shows"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn fails_a_card_whose_every_owner_or_every_runs_forgejo_withholds_rather_than_load_it_empty()
+{
+    let url = forgejo(Asked::default()).await;
+
+    for owners in ["[gil, hal]", "[ivy]"] {
+        let error = ci(&url, Some(owners), BOTH)
+            .await
+            .expect_err("a refusal of every item is the key's, not a fact of the data");
+
+        assert_eq!(error.status(), Some(StatusCode::BAD_GATEWAY), "{owners}");
+    }
+}
+
+#[tokio::test]
+async fn keeps_a_card_whole_through_a_reload_whose_every_owner_is_refused() -> quoll::Result<()> {
+    let refused = Down::default();
+    let url = forgejo_faults(Asked::default(), Down::default(), refused.clone()).await;
+    let fixture = Fixture::new(&format!(
+        "  - {{ type: forgejo-ci, column: 2, url: '{url}', ttl: 60, owners: [ana, fay] }}\n"
+    ));
+
+    fixture.env("FORGEJO_API_KEY=forgejo-token\n");
+
+    let server = fixture.serve().await;
+    let key = server.key("forgejo-ci").await;
+    let card = server.api().services().forgejo(&key, BOTH).await?;
+
+    keeps_through_a_failed_reload(&refused, 2, Duration::from_secs(60), &card, || async {
+        server.api().services().forgejo(&key, BOTH).await
+    })
+    .await;
     Ok(())
 }

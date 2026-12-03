@@ -70,8 +70,10 @@ All notable changes to Hangar are written in this file. The format follows
   rather than leave out what it did not get: a GitHub outage no longer empties the releases card, nor a Forgejo or
   Finnhub one leaves repositories, runs or profiles out of theirs. Only what a service says it has not, or withholds
   from the key, is left out: a repository, an owner, runs or a symbol of a card that answers 404, 403 or 451, a symbol
-  Finnhub does not know, and a part of a symbol Finnhub's plan refuses, its quote, its profile or its closes. GitHub's
-  rate limit, a 429 or a 403 that says so, fails the card (#277).
+  Finnhub does not know, and a part of a symbol Finnhub's plan refuses, its quote, its profile or its closes. A service
+  that refuses every item of a card, a token whose scope is too narrow or a limit, fails it, as GitHub's rate limit, a
+  429 or a 403 that says so, and a 401 do; Finnhub's refused closes give no curve on every symbol, as on the free plan
+  (#277).
 
 ### Removed
 

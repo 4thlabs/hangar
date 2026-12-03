@@ -339,7 +339,7 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
     };
     let card = server.api().services().finnhub(&key, read).await?;
 
-    keeps_through_a_failed_reload(&down, Duration::from_secs(60), &card, || async {
+    keeps_through_a_failed_reload(&down, 1, Duration::from_secs(60), &card, || async {
         server.api().services().finnhub(&key, read).await
     })
     .await;
@@ -395,4 +395,31 @@ async fn leaves_out_each_part_of_a_symbol_its_plan_refuses_or_finnhub_withholds(
     );
     assert!(curves.contains(&("AAPL".to_owned(), 3)));
     Ok(())
+}
+
+#[tokio::test]
+async fn fails_a_card_whose_every_profile_finnhub_refuses() {
+    let url = finnhub().await;
+    let fixture = Fixture::new("  - { type: stock-prices, column: 3, tickers: [PRIV, LGL] }\n");
+    let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
+    let key = server.key("stock-prices").await;
+
+    assert_eq!(
+        server
+            .problem(&format!("/api/services/finnhub/{key}?profiles=true"))
+            .await,
+        (
+            StatusCode::BAD_GATEWAY,
+            Some("widgets.unavailable".to_owned())
+        ),
+        "a 403 and a 451 on every profile"
+    );
+    assert_eq!(
+        server
+            .problem(&format!("/api/services/finnhub/{key}?closes=true"))
+            .await
+            .0,
+        StatusCode::OK,
+        "every closes refused is the free plan: no curve"
+    );
 }

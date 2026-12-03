@@ -47,7 +47,8 @@ again: until then, the page shows the new card at its next focus or mount.
 When a service cannot be reached, or fails one of the calls a card needs, the card keeps its last
 good answer whole for as long as Hangar runs. A card never shows part of an answer in place of a
 good one: only what the service says it has not, as a repository with no release, or withholds
-from the key, as a private repository, is left out.
+from the key, as a private repository, is left out. A service that withholds every item of a card,
+or refuses its key, fails it: that is a token too narrow or a limit, not the data.
 After a failed read, Hangar asks the service again no sooner than 2 seconds later, then waits twice
 as long after each failure, up to the `ttl`. Nothing calls a service while no page reads its card.
 A card Hangar does not hold waits for its service, and shows the error when the service does not
@@ -107,7 +108,7 @@ card, which keeps its last answer, and the logs name the repository.
 `owners` limits the card to the repositories of these users and organizations. Without it, the
 card covers every repository the key can see, other people's public ones included. An owner
 Forgejo does not have or does not show the key is skipped and logged; one whose repositories fail
-otherwise fails the card.
+otherwise fails the card, and so does a key Forgejo shows no owner, or no repository's runs.
 
 Key: a Forgejo access token in `FORGEJO_API_KEY`, sent as `Authorization: token …`, with the
 `read:repository` scope. Without one, only public repositories are counted and listed.
@@ -183,9 +184,9 @@ The latest release of each repository, newest first.
 `repositories` is **required**, at least one, each written `owner/repo`. A repository with no
 release, renamed, private or blocked is left out of the card and named in the logs. GitHub limits
 calls, 60 an hour without a token: each repository is asked once per `ttl`, and a longer `ttl` keeps
-the card under it. Past the limit the card keeps its last answer. Set `GITHUB_TOKEN` in Hangar's own
-environment to lift the limit, or `GITHUB_TOKEN_FILE` for a token in a
-[Docker secret](getting-started.md#secrets-in-files).
+the card under it. Past the limit, or when GitHub shows the key none of the repositories, the card
+keeps its last answer. Set `GITHUB_TOKEN` in Hangar's own environment to lift the limit, or
+`GITHUB_TOKEN_FILE` for a token in a [Docker secret](getting-started.md#secrets-in-files).
 
 ### `stock-prices`
 
@@ -205,7 +206,8 @@ that mixes `AAPL` and `AIR.PA` shows dollars next to euros.
 A listing outside the US carries its exchange suffix (`AIR.PA` for Paris, `SHOP.TO` for Toronto).
 A symbol Finnhub does not know, or that the plan does not quote, is left out of the card and named
 in the logs; the other stocks still show. A stock whose company the plan refuses shows with no
-name. Any other failure of Finnhub's fails the card, which keeps its last answer.
+name. A key Finnhub refuses, a plan that quotes none of the symbols or gives none of their
+companies, and any other failure of Finnhub's fail the card, which keeps its last answer.
 
 The widget reads the public Finnhub API, not a store app: no `url` or `link`. Set
 `FINNHUB_API_KEY` in Hangar's own environment, a key from a free Finnhub account, or `FINNHUB_API_KEY_FILE` for a

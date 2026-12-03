@@ -148,7 +148,7 @@ impl ServicesState {
             return Err(unknown().into());
         }
 
-        let locator = reads.locator(&found, declared).ok_or_else(unknown)?;
+        let locator = reads.locator(&found, Some(declared)).ok_or_else(unknown)?;
         let fetched = match &image {
             Image::JellyfinPoster(item) => reads.jellyfin.poster(&locator, item).await,
             Image::FrigateThumbnail(event) => reads.frigate.thumbnail(&locator, event).await,
