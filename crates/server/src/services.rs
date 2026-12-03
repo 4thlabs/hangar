@@ -30,8 +30,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hangar_api::{
-    ErrorCode, ForgejoData, ForgejoRead, GithubData, GithubRead, JellyfinData, JellyfinRead,
-    TcgCollectorData, TcgCollectorRead,
+    ErrorCode, ForgejoData, ForgejoRead, GithubData, GithubRead, TcgCollectorData, TcgCollectorRead,
 };
 use hangar_core::{Config, FollowedCard, Runtime, ServiceOptions, Store, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
@@ -72,7 +71,7 @@ pub(crate) struct ServicesState {
     frigate: Cards<Frigate>,
     github: Cache<GithubData, (WidgetKind, GithubRead)>,
     gluetun: Cards<Gluetun>,
-    jellyfin: Cache<JellyfinData, (WidgetKind, JellyfinRead)>,
+    jellyfin: Cards<Jellyfin>,
     miniflux: Cards<Miniflux>,
     tcg_collector: Cache<TcgCollectorData, (WidgetKind, TcgCollectorRead)>,
 }
@@ -155,11 +154,7 @@ impl ServicesState {
                 Reads::logged(&kind, &read, loaded)
             }),
             gluetun: Cards::new(&reads),
-            jellyfin: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
-                let loaded = reads.jellyfin(&kind, read).await;
-
-                Reads::logged(&kind, &read, loaded)
-            }),
+            jellyfin: Cards::new(&reads),
             miniflux: Cards::new(&reads),
             tcg_collector: cards.build(|reads: Arc<Reads>, (kind, read)| async move {
                 let loaded = reads.tcg_collector(&kind, read).await;
@@ -369,20 +364,6 @@ impl Reads {
         let locator = self.card_locator(&found)?;
 
         self.github.read(&locator, repositories, read).await
-    }
-
-    async fn jellyfin(
-        &self,
-        kind: &WidgetKind,
-        read: JellyfinRead,
-    ) -> Result<JellyfinData, Arc<LoadError>> {
-        let found = Declared::of(kind);
-        let Declared::Jellyfin { user, .. } = found else {
-            return Err(Arc::new(LoadError::refused("not a Jellyfin widget")));
-        };
-        let locator = self.card_locator(&found)?;
-
-        Ok(Jellyfin::read(&locator, user, read).await?)
     }
 
     async fn tcg_collector(

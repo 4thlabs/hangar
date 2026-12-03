@@ -101,11 +101,9 @@ impl ServicesServer for App {
         widget: String,
         read: JellyfinRead,
     ) -> Result<Response<JellyfinData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::Jellyfin { .. });
-        let card = services.card(&widget, is, &services.jellyfin, read).await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.jellyfin.get(&widget, read).await?,
+        ))
     }
 
     async fn miniflux(

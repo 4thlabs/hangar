@@ -7,16 +7,17 @@ use hangar_api::{JellyfinCounts, JellyfinData, JellyfinItem, JellyfinRead, Limit
 use quoll::Bytes;
 use serde::Deserialize;
 
+use super::card::Card;
 use super::error::{Found, LoadError};
-use super::{Image, Locator, Service};
+use super::{Declared, Image, Service};
 
 quoll::api! {
     /// Jellyfin's API, at the root. Its key goes in `Authorization: MediaBrowser Token="..."`, the one form Jellyfin
     /// takes since 10.11 turned its legacy headers off: the client adds it to each of its calls.
     #[server(none)]
-    api JellyfinApi = "";
+    pub(super) api JellyfinApi = "";
 
-    group Items {
+    pub(super) group Items {
         GET "/Items/Counts" => counts() -> Counts;
         GET "/Users" => users() -> Vec<User>;
         GET "/Items/Latest?userId={user}&limit={limit}&includeItemTypes={types}&groupItems={grouped}&enableImageTypes={images}"
@@ -27,7 +28,7 @@ quoll::api! {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
-struct Counts {
+pub(super) struct Counts {
     movie_count: u64,
     series_count: u64,
     episode_count: u64,
@@ -36,7 +37,7 @@ struct Counts {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct User {
+pub(super) struct User {
     id: String,
     name: String,
 }
@@ -44,7 +45,7 @@ struct User {
 /// An item, with the fields a card may read.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Item {
+pub(super) struct Item {
     id: String,
     name: String,
     #[serde(rename = "Type")]
@@ -85,40 +86,20 @@ impl From<Item> for JellyfinItem {
 /// Jellyfin, as the widgets read it.
 pub(super) struct Jellyfin;
 
-impl Jellyfin {
-    /// What "latest" mixes, as Glance's widget does.
-    const TYPES: &str = "Movie,Episode,MusicAlbum";
+impl Card for Jellyfin {
+    type Read = JellyfinRead;
+    type Data = JellyfinData;
+    type Client = JellyfinApiClient;
+    /// The user whose latest items are read.
+    type Options<'a> = &'a str;
 
-    /// The parts `read` asks of the Jellyfin `locator` finds, the latest items those `user` may see. A part that fails
-    /// fails the card.
-    pub(super) async fn read(
-        locator: &Locator,
-        user: &str,
-        read: JellyfinRead,
-    ) -> Result<JellyfinData, LoadError> {
-        // Destructured whole, built whole: a part added to the read is a compile error here.
-        let JellyfinRead { counts, latest } = read;
-        let client = &Self::client(&locator.service().await?)?;
-        let (counts, latest) = tokio::join!(
-            OptionFuture::from(counts.then(|| Self::counts(client))),
-            OptionFuture::from(latest.map(|limit| Self::latest(client, user, limit))),
-        );
+    const NAME: &'static str = "Jellyfin";
 
-        Ok(JellyfinData {
-            counts: counts.transpose()?,
-            latest: latest.transpose()?,
-        })
-    }
-
-    /// The poster of the item `id`, `None` when Jellyfin has none, from a client built for it: an image is not kept,
-    /// the browser keeps it a day.
-    pub(super) async fn poster(service: &Service, id: &str) -> Result<Option<Bytes>, LoadError> {
-        Self::client(service)?
-            .items()
-            .poster(id)
-            .await
-            .found()
-            .map_err(LoadError::call("fetch a poster of Jellyfin's"))
+    fn options<'a>(found: Declared<'a>) -> Option<&'a str> {
+        match found {
+            Declared::Jellyfin { user, .. } => Some(user),
+            _ => None,
+        }
     }
 
     /// The client of `service`, which sends its key as `MediaBrowser Token="..."`, written by hand: quoll's header
@@ -135,6 +116,41 @@ impl Jellyfin {
             Service::authorization(&format!("MediaBrowser Token=\"{key}\""), "Jellyfin")?;
 
         service.client::<JellyfinApi>("Jellyfin", Some(credential))
+    }
+
+    /// The parts `read` asks of Jellyfin, the latest items those `user` may see. A part that fails fails the card.
+    async fn load<'a>(
+        client: &JellyfinApiClient,
+        user: Self::Options<'a>,
+        read: JellyfinRead,
+    ) -> Result<JellyfinData, LoadError> {
+        // Destructured whole, built whole: a part added to the read is a compile error here.
+        let JellyfinRead { counts, latest } = read;
+        let (counts, latest) = tokio::join!(
+            OptionFuture::from(counts.then(|| Self::counts(client))),
+            OptionFuture::from(latest.map(|limit| Self::latest(client, user, limit))),
+        );
+
+        Ok(JellyfinData {
+            counts: counts.transpose()?,
+            latest: latest.transpose()?,
+        })
+    }
+}
+
+impl Jellyfin {
+    /// What "latest" mixes, as Glance's widget does.
+    const TYPES: &str = "Movie,Episode,MusicAlbum";
+
+    /// The poster of the item `id`, `None` when Jellyfin has none, from a client built for it: an image is not kept,
+    /// the browser keeps it a day.
+    pub(super) async fn poster(service: &Service, id: &str) -> Result<Option<Bytes>, LoadError> {
+        Self::client(service)?
+            .items()
+            .poster(id)
+            .await
+            .found()
+            .map_err(LoadError::call("fetch a poster of Jellyfin's"))
     }
 
     /// What the Jellyfin holds.
