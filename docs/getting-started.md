@@ -197,8 +197,8 @@ removes the link. The store clone itself is never touched by an install.
    ```
 
    It clones `HANGAR_STORE_URL`, links every app `hangar.yml` lists, and creates `.env.global`. Later, **Settings →
-   Store → Update** pulls the store's latest commit and does the same. The backups `hangar.yml` schedules start on
-   their crons once Hangar restarts, or once the store is updated from the page: the CLI runs apart from the server.
+   Store → Update** pulls the store's latest commit and does the same. Hangar watches the store's files, so the
+   users and the backups `hangar.yml` schedules are read within moments of the install, with no restart.
 
 4. **Sign in.** Open the address you put in `HANGAR_URL`, and sign in with a user's email and password. Hangar
    refuses a sign-in from any other origin, so `HANGAR_URL` must be that exact origin: `http://<host>:3010` without a

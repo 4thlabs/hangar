@@ -154,10 +154,9 @@ impl StoreState {
         let finished_at = Timestamp::now();
 
         // A sync links the apps `hangar.yml` lists, even one that failed past its clone or pull, and may pull another:
-        // what the server keeps of them is dropped before the end is published, so that a page told of it reads them
-        // anew.
+        // what the server keeps of them is dropped, and the crons of the backups told, before the end is published, so
+        // that a page told of it reads them anew.
         self.installed_changed();
-        self.config_changed();
         self.gate.end_sync(|| {
             self.sync.send_modify(|latest| {
                 if let Some(sync) = latest {

@@ -47,8 +47,6 @@ pub(crate) struct StoreState {
     locks: Arc<AppLocks>,
     /// Told when what is installed may have changed, for the Docker pages, which list the installed apps.
     docker_changes: DockerChanges,
-    /// Told when `hangar.yml` may have changed: saved, or pulled with the store.
-    config_changes: watch::Sender<()>,
     /// The domain the apps are served under, `<container>.<DOMAIN>`.
     domain: String,
 }
@@ -81,7 +79,6 @@ impl StoreState {
             notifier,
             locks,
             docker_changes,
-            config_changes: watch::Sender::new(()),
             domain: settings.domain.clone(),
         })
     }
@@ -100,26 +97,20 @@ impl StoreState {
             .ok_or_else(|| ErrorCode::SyncRunning.into())
     }
 
-    /// Tells the followers of `hangar.yml`, the crons of the backups, that it may have changed: they read it again,
-    /// once what the server keeps of it is dropped.
-    pub(crate) fn config_changed(&self) {
-        self.files.changed();
-        self.config_changes.send_replace(());
-    }
-
-    /// Drops what the server keeps of the store's files, which a save of `.env.global` or the editor may have
-    /// written: the next read sees the write without waiting for the watcher.
+    /// Says that the server wrote a file of the store, a save of `.env.global` or the editor's: the store's files are
+    /// read again, and their followers told, the crons of the backups, as for a change the watcher sees.
     pub(crate) fn files_changed(&self) {
         self.files.changed();
     }
 
-    /// What tells each time `hangar.yml` may have changed, from now on.
+    /// What tells each time the store's files may have changed, from now on: saved, pulled, or written outside the
+    /// server.
     pub(crate) fn config_changes(&self) -> watch::Receiver<()> {
-        self.config_changes.subscribe()
+        self.files.changes()
     }
 
     /// Tells the stats feed that the installed apps may have changed: it reads their containers again, and the server
-    /// the store's apps and `.env.global`.
+    /// the store's files, their followers told.
     pub(crate) fn installed_changed(&self) {
         // An install, a sync and a save of `hangar.yml` seed the variables the apps reference too.
         self.files.changed();
