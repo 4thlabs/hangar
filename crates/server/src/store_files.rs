@@ -359,6 +359,9 @@ impl Watch {
             return Self::not_watched(&error);
         }
 
+        // What was written before the watch was in place, as `.env.global`, is read again.
+        values.changed();
+
         // Not there yet, each is watched once it appears, which the watch of the data directory sees.
         for folder in [&folders.store, &folders.installed] {
             Self::appeared(&mut watcher, folders, values, folder);

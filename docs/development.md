@@ -433,7 +433,8 @@ event, an error or a rescan drops the values, with no debounce, as a load that r
 folder of the store that appears, `app-store/` or `app-installed/`, created, as by a new clone after a `rm -rf`, or
 renamed into place, as by `mv app-store.bak app-store`, is watched, then the values dropped again, so that what was
 written in it before its watch is read. A folder not there is watched once it appears; a watch that fails otherwise,
-as past inotify's `max_user_watches`, logs a `WARN`. A data directory not there at the start is made. The thread stops
+as past inotify's `max_user_watches`, logs a `WARN`. A data directory not there at the start is made, and its watch,
+once in place, drops the values too, for a `.env.global` written meanwhile. The thread stops
 once the last `StoreFiles` is dropped. As a net for an event lost or a watcher that does not start, which logs one
 `WARN`, each value is fresh for 10 minutes, then loaded again at its next read. A read that fails is not kept, nor a
 `.env.global` not there yet: the next one reads the file again. A decision that acts reads the disk, not what is
