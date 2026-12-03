@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use futures::{Stream, StreamExt, try_join};
 
-use super::super::engine::{Nodes as _, ServiceLogs, Services as _, Tasks as _};
+use super::super::engine::{NO_FILTER, Nodes as _, ServiceLogs, Services as _, Tasks as _};
 use super::super::{Docker, DockerError};
 use super::{SwarmError, hostnames, rejected, service_name, stack_name, task_filters, task_name};
 
@@ -75,7 +75,12 @@ impl Docker {
         service: &str,
     ) -> Result<impl Stream<Item = Result<String, DockerError>> + Send + 'static, SwarmError> {
         let listing = |error| rejected(FOLLOWING, error);
-        let services = self.engine.services().list(false).await.map_err(listing)?;
+        let services = self
+            .engine
+            .services()
+            .list(false, NO_FILTER)
+            .await
+            .map_err(listing)?;
         let Some(target) = services
             .iter()
             .find(|candidate| stack_name(candidate) == stack && service_name(candidate) == service)

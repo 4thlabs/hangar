@@ -79,7 +79,7 @@ impl DockerState {
 
     /// How long a settle waits for its load: a daemon that hangs holds a command's next step that long at most, well
     /// under the client's deadline of 30 s, and the page reads what is kept until the load ends.
-    pub(crate) const SETTLE: Duration = Duration::from_secs(5);
+    const SETTLE: Duration = Duration::from_secs(5);
 
     /// How long the events of the containers, the images and the swarm gather before one reload: the first opens the
     /// window, which the others join, so that a steady trickle cannot put the reload off as a debounce would.
@@ -210,14 +210,24 @@ impl DockerState {
             return BTreeSet::new();
         }
 
-        let digests = match self.images.get().await {
-            Ok(digests) => digests,
-            Err(error) => {
-                // At debug, as a page reads it every few seconds: the cache logs the failures of its own reloads.
+        // Bounded, as the images may never have been loaded: a page's read is not held by a load until the deadline.
+        let digests = match tokio::time::timeout(Self::SETTLE, self.images.get()).await {
+            Ok(Ok(digests)) => digests,
+            // At debug, as a page reads it every few seconds: the cache logs the failures of its own reloads.
+            Ok(Err(error)) => {
                 tracing::debug!(
                     value = "images",
                     error = %Failure::chain(&error),
                     "the images could not be read: no app shows an update"
+                );
+
+                return BTreeSet::new();
+            }
+            Err(_) => {
+                tracing::debug!(
+                    value = "images",
+                    wait = ?Self::SETTLE,
+                    "the images were not read in time: no app shows an update until they load"
                 );
 
                 return BTreeSet::new();
@@ -493,6 +503,8 @@ mod tests {
                 "/v1.44/containers/{id}/json",
                 get(|| async { Json(json!({ "RestartCount": 0 })) }),
             )
+            // A daemon that never lists its images.
+            .route("/v1.44/images/json", get(std::future::pending::<()>))
             .with_state(Arc::clone(containers));
         let url = quoll::test::spawn(router).await;
         let docker = Docker::with_host(&url.replace("http://", "tcp://")).expect("a client");
@@ -569,6 +581,34 @@ mod tests {
         // The client's deadline, 30 s, fails a load that hangs: each settle would wait for one.
         assert!(
             started.elapsed() <= 3 * DockerState::SETTLE,
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shows_no_update_within_a_settle_s_wait_while_the_images_hang() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let containers = Arc::new(Mutex::new(alpha("running")));
+        let state = state(&dir, &containers).await;
+        let kept = state.containers().await.expect("the containers");
+
+        state.keep_registry_digests(
+            [("nginx:alpine".to_owned(), "sha256:new".to_owned())]
+                .into_iter()
+                .collect(),
+        );
+
+        let started = tokio::time::Instant::now();
+
+        // As a page's projects() and project() read it, twice: the images' load runs on behind.
+        for _ in 0..2 {
+            assert!(state.outdated(&kept, &[]).await.is_empty());
+        }
+
+        // The client's deadline, 30 s, would fail the load that hangs: each read would wait for it.
+        assert!(
+            started.elapsed() <= 2 * DockerState::SETTLE,
             "{:?}",
             started.elapsed()
         );

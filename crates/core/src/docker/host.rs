@@ -22,7 +22,7 @@ const DEFAULT_PORT: u16 = 2375;
 
 /// The deadline of a call, for the head of the answer alone on a stream: a daemon that hangs fails a read rather
 /// than holding it forever, and a followed log or the events are not cut.
-const DEADLINE: Duration = Duration::from_secs(30);
+pub(crate) const DEADLINE: Duration = Duration::from_secs(30);
 
 /// How many times a read is tried again after a failure that may pass.
 const RETRIES: u32 = 2;

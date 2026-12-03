@@ -5012,6 +5012,32 @@
             "type": "object"
           },
           {
+            "description": "An app was uninstalled, but whether its stack runs could not be read from the daemon: it may be left in the\nswarm, which `docker stack ls` on a manager tells, and the server's log says why.",
+            "properties": {
+              "key": {
+                "const": "stackMaybeLeft",
+                "type": "string"
+              },
+              "params": {
+                "properties": {
+                  "stack": {
+                    "description": "The stack, the app's id.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "key",
+              "params"
+            ],
+            "type": "object"
+          },
+          {
             "description": "The services a backup stopped did not start again: the app is left down.",
             "properties": {
               "key": {

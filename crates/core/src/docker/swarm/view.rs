@@ -7,10 +7,11 @@ use futures::try_join;
 
 use super::super::Docker;
 use super::super::engine::{
-    NodeInfo, Nodes as _, ServiceInfo, Services as _, SwarmInfo, TaskInfo, Tasks as _, Usage as _,
+    NO_FILTER, NodeInfo, Nodes as _, ServiceInfo, Services as _, SwarmInfo, TaskInfo, Tasks as _,
+    Usage as _,
 };
 use super::rules::{NodeAction, NodeRole, NodeState};
-use super::{SwarmError, hostname, rejected, stack_name, task_filters};
+use super::{STACK_LABEL, SwarmError, hostname, rejected, stack_name, task_filters};
 
 /// What this node's daemon says of its place in a swarm, outside a working membership.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -314,6 +315,39 @@ impl SwarmView {
 }
 
 impl Docker {
+    /// Whether this node is a manager of a swarm that runs the stack `stack`, as the daemon tells it now: its info,
+    /// then the services that carry the stack's label, and nothing else of the cluster. A node outside a swarm, or a
+    /// worker, runs none it could remove: only a manager can.
+    ///
+    /// # Errors
+    ///
+    /// [`SwarmError::Rejected`] when the daemon answers an error of its own, as a manager that lost its quorum, with
+    /// its status and its message, and [`SwarmError::Docker`] when it cannot be reached.
+    pub async fn runs_stack(&self, stack: &str) -> Result<bool, SwarmError> {
+        let info = self
+            .engine
+            .usage()
+            .info()
+            .await
+            .map_err(|error| rejected("read the swarm", error))?;
+
+        if SwarmView::outside_or_worker(&info.swarm).is_some() {
+            return Ok(false);
+        }
+
+        let filters =
+            serde_json::json!({ "label": [format!("{STACK_LABEL}={stack}")] }).to_string();
+        let services = self
+            .engine
+            .services()
+            .list(false, &filters)
+            .await
+            .map_err(|error| rejected("list the services of a stack", error))?;
+
+        // What the daemon answered is checked against the label, not taken as filtered.
+        Ok(services.iter().any(|service| stack_name(service) == stack))
+    }
+
     /// The swarm as this node's daemon sees it: on a manager, the whole cluster, its nodes and its stacks; on a
     /// worker, the managers' addresses; outside a swarm, its state. `GET /info` comes first: the cluster-wide calls
     /// answer 503 on a worker, so they are made on a manager alone.
@@ -339,7 +373,7 @@ impl Docker {
         let running_tasks = task_filters([], Some("running"));
         let (nodes, services, tasks) = try_join!(
             async { self.engine.nodes().list().await },
-            async { self.engine.services().list(true).await },
+            async { self.engine.services().list(true, NO_FILTER).await },
             async { self.engine.tasks().list(&running_tasks).await },
         )
         .map_err(|error| rejected("read the swarm's nodes and services", error))?;

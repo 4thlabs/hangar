@@ -96,6 +96,12 @@ pub enum NotificationMessage {
         /// The stack, the app's id.
         stack: String,
     },
+    /// An app was uninstalled, but whether its stack runs could not be read from the daemon: it may be left in the
+    /// swarm, which `docker stack ls` on a manager tells, and the server's log says why.
+    StackMaybeLeft {
+        /// The stack, the app's id.
+        stack: String,
+    },
     /// The services a backup stopped did not start again: the app is left down.
     BackupRestartFailed {
         /// The app.

@@ -75,8 +75,10 @@ quoll::api! {
     }
 
     pub(crate) group Services {
-        /// With `status`, each service carries its counts of running and desired tasks.
-        GET "/services?status={status}" => list(status: bool) -> Vec<ServiceInfo>;
+        /// With `status`, each service carries its counts of running and desired tasks. `filters` is written as for
+        /// the containers, as `{"label":["com.docker.stack.namespace=miniflux"]}` for the services of one stack, or
+        /// [`NO_FILTER`] for every service.
+        GET "/services?status={status}&filters={filters}" => list(status: bool, filters: &str) -> Vec<ServiceInfo>;
         /// As a container's logs, framed unless the service has a TTY, as the content type says.
         GET "/services/{id}/logs" => logs(id: &str, query options: &ServiceLogs) -> ByteStream;
     }
@@ -93,6 +95,9 @@ quoll::api! {
         GET "/distribution/{reference}/json" => distribution(reference: &str) -> DistributionInspection;
     }
 }
+
+/// The `filters` of a list that filters nothing.
+pub(crate) const NO_FILTER: &str = "{}";
 
 /// A field that Docker may send as `null` where it means empty, as the `Attributes` of an event or the `Labels` of
 /// a container: read as its default, rather than failing the whole value.
