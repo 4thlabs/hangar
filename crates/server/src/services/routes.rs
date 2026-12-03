@@ -77,11 +77,9 @@ impl ServicesServer for App {
         widget: String,
         read: GithubRead,
     ) -> Result<Response<GithubData>> {
-        let services = &self.services;
-        let is = |found: &Declared<'_>| matches!(found, Declared::Github { .. });
-        let card = services.card(&widget, is, &services.github, read).await?;
-
-        Ok(Response::new(card))
+        Ok(Response::new(
+            self.services.github.get(&widget, read).await?,
+        ))
     }
 
     async fn gluetun(

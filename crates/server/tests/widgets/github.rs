@@ -169,8 +169,8 @@ async fn reads_the_latest_release_of_each_repository_in_its_order_and_leaves_one
     );
     assert_eq!(
         calls.get(),
-        3,
-        "the second placement reads glance's release the first kept"
+        4,
+        "each card asks its repositories: glance's release is asked by both"
     );
 
     server
@@ -181,8 +181,8 @@ async fn reads_the_latest_release_of_each_repository_in_its_order_and_leaves_one
 
     assert_eq!(
         calls.get(),
-        3,
-        "the repository with no release is not asked again before its ttl, as the others"
+        4,
+        "a card read again within its ttl asks nothing, the repository with no release neither"
     );
     Ok(())
 }
