@@ -153,6 +153,11 @@ impl StoreState {
         };
         let finished_at = Timestamp::now();
 
+        // A sync links the apps `hangar.yml` lists, even one that failed past its clone or pull, and may pull another:
+        // what the server keeps of them is dropped before the end is published, so that a page told of it reads them
+        // anew.
+        self.installed_changed();
+        self.config_changed();
         self.gate.end_sync(|| {
             self.sync.send_modify(|latest| {
                 if let Some(sync) = latest {
@@ -162,9 +167,6 @@ impl StoreState {
                 }
             });
         });
-        // A sync links the apps `hangar.yml` lists, even one that failed past its clone or pull, and may pull another.
-        self.installed_changed();
-        self.config_changed();
         self.notifier.notify(Notification {
             level,
             message,
@@ -367,6 +369,44 @@ mod tests {
                     Some("/settings".to_owned())
                 )
             ]
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_page_woken_by_the_end_of_a_sync_reads_the_apps_it_installed() {
+        let fixture = Fixture::new();
+        let state = fixture
+            .state(fixture.remote.to_str().expect("UTF-8"), Runtime::new())
+            .await;
+
+        // Kept before the store is cloned: none.
+        assert!(state.files.apps().await.expect("the apps").is_empty());
+
+        let mut ended = state.sync.subscribe();
+        let page = tokio::spawn({
+            let state = std::sync::Arc::clone(&state);
+
+            async move {
+                ended
+                    .wait_for(|sync| {
+                        sync.as_ref()
+                            .is_some_and(|sync| sync.state != SyncState::Running)
+                    })
+                    .await
+                    .expect("the state holds the sender");
+
+                state.files.installed_apps().await.expect("the apps")
+            }
+        });
+
+        state.start_sync().await.expect("no batch runs");
+
+        let apps = page.await.expect("the page reads");
+
+        assert_eq!(
+            apps.iter().map(|app| app.id.as_str()).collect::<Vec<_>>(),
+            ["alpha"],
+            "the end is published once the kept apps are dropped"
         );
     }
 
