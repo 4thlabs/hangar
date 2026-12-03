@@ -594,6 +594,34 @@ async fn schedules_a_backup_hangar_yml_gives_a_cron_once_it_is_saved() -> quoll:
 }
 
 #[tokio::test]
+async fn schedules_a_backup_hangar_yml_gives_a_cron_within_5_s_once_it_is_edited_by_hand()
+-> quoll::Result<()> {
+    let fixture = Fixture::with_backups(&failing_every_second(&[]));
+    let (server, app) = fixture.serve().await;
+    let api = server.api();
+    let mut notifications = api.notifications().events(None, None).await?;
+
+    app.start_jobs();
+    backup_failed(&mut notifications, "beta").await;
+
+    // Written on the disk, the server telling nothing: the watcher wakes the crons as a save does.
+    fs::write(
+        fixture.data.join("app-store/config/hangar.yml"),
+        Fixture::config(&failing_every_second(&["gamma"])),
+    )
+    .expect("written by hand");
+
+    // Seen, read again and fired, gamma's cron of each second.
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        backup_failed(&mut notifications, "gamma"),
+    )
+    .await
+    .expect("gamma's cron fires within 5 s");
+    Ok(())
+}
+
+#[tokio::test]
 async fn schedules_a_backup_hangar_yml_gives_a_cron_once_the_store_is_synced() -> quoll::Result<()>
 {
     let fixture = Fixture::with_backups(&failing_every_second(&[]));

@@ -367,9 +367,10 @@ result: the next night's updates it.
 It runs as the job `backup` of its app, in the queue `backups`, on its cron, and when **Back up now** asks for it on the
 app's page, `POST /api/backups/<app>`: a 404, `backups.not_declared`, when `hangar.yml` declares no backup of it, and
 a 409, `backups.queued`, while a run of it waits or runs. The crons are read from `hangar.yml` as the jobs start, and
-again once it is saved or the store synced: the backup of an app it no longer gives a `schedule` has no cron. A
-backup that runs six hours is canceled, `backups.timed_out`: it removes what it wrote, and starts again what it
-stopped, which it is always given time for. A **Cancel** in **Settings → Jobs** stops it so too, and is no failure.
+again at each `StoreFiles::changed`: a save, a sync, or a change the watcher sees, as an edit by hand. The backup of
+an app it no longer gives a `schedule` has no cron. A backup that runs six hours is canceled, `backups.timed_out`: it
+removes what it wrote, and starts again what it stopped, which it is always given time for. A **Cancel** in
+**Settings → Jobs** stops it so too, and is no failure.
 
 A failed backup is notified, `backupFailed`, with the code of its error, which the page words; a service it stopped
 that did not start again, `backupRestartFailed`, naming the services. Its run keeps the code, for **Settings → Jobs**.
@@ -419,11 +420,12 @@ quoll-cache, `hangar.yml` parsed, its users, the variables of `.env.global`, and
 read and kept until they change. `App::with_runtime` builds one, which every state that reads them
 shares: the users of `auth` at each sign-in and request, the store's routes, the Environment tab, the widgets, the
 services' cards, the backups, compose's batches and the masking of their output, the image check, Docker's routes and
-the swarm. A change drops the four values together, `StoreFiles::changed`, seen two ways. The server says so of each
-write it makes, so that it reads its own writes at once: `StoreState::config_changed`, which a save of `hangar.yml`
-and a sync call before the end is published, `StoreState::installed_changed`, which an install, an uninstall, a save
-of `hangar.yml` and a sync call, a save of `.env.global` and the editor's writes, whatever they answered, and a
-deploy of a stack, which seeds `.env.global`. And a watcher sees the writers outside it, the CLI's `hangar store
+the swarm. A change drops the four values together, then tells their followers, the crons of the backups, through
+`StoreFiles::changes`: one hook, `StoreFiles::changed`, seen two ways. The server says so of each write it makes, so
+that it reads its own writes at once: `StoreState::installed_changed`, which an install, an uninstall, a save of
+`hangar.yml` and a sync call, the sync before its end is published, `StoreState::files_changed`, which a save of
+`.env.global` and the editor's writes call, whatever they answered, and a deploy of a stack, which seeds
+`.env.global`. And a watcher sees the writers outside it, the CLI's `hangar store
 install`, git, an editor over SSH: one `notify` `RecommendedWatcher`, owned by a thread of its own, watches the data
 directory and `app-installed/`, not recursive, and `app-store/` recursive, never `app-data/` nor `app-backups/`. It
 takes the core kinds of events alone, `EventKindMask::CORE`: notify's default counts each read as an event. Any

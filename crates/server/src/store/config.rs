@@ -31,9 +31,9 @@ impl ConfigServer for App {
 
         match self.store.store.save_config(&config.source).await {
             Ok(_) => {
-                // It links the apps it lists, and files them in other categories, and declares the backups.
+                // It links the apps it lists, and files them in other categories, and declares the backups: the store's
+                // files are read again, the crons of the backups told.
                 self.store.installed_changed();
-                self.store.config_changed();
 
                 Ok(Response::new(()))
             }

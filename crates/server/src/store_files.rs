@@ -7,7 +7,9 @@
 //! A change is seen two ways. The server says so of each write it makes, so that it reads its own writes at once.
 //! A watcher of the data directory sees the writers outside it, the CLI, git, an editor over SSH, within moments: the
 //! data directory itself and `app-installed/`, not recursive, and `app-store/` recursive, never `app-data/` nor
-//! `app-backups/`. As a net for an event lost, or a watcher that does not start, each value is fresh for 10 minutes.
+//! `app-backups/`. Either way the change is one [`StoreFiles::changed`]: the values are dropped, then the followers of
+//! [`StoreFiles::changes`], the crons of the backups, told. As a net for an event lost, or a watcher that does not
+//! start, each value is fresh for 10 minutes.
 
 use std::collections::BTreeMap;
 use std::error::Error as StdError;
@@ -19,6 +21,7 @@ use hangar_api::ErrorCode;
 use hangar_core::{Config, DataDir, Runtime, Store, StoreApp, StoreError, User};
 use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 use quoll_cache::{Cache, Policy};
+use tokio::sync::watch;
 
 use crate::Settings;
 use crate::failure::Failure;
@@ -32,22 +35,25 @@ pub(crate) struct StoreFiles {
     _watch: Arc<Watch>,
 }
 
-/// The four values, dropped together.
+/// The four values, dropped together, and what tells their followers.
 #[derive(Debug, Clone)]
 struct Values {
     config: Cache<Arc<Config>>,
     users: Cache<Arc<[User]>>,
     env: Cache<Arc<BTreeMap<String, String>>>,
     apps: Cache<Arc<Vec<StoreApp>>>,
+    changes: Arc<watch::Sender<()>>,
 }
 
 impl Values {
-    /// Drops the four values: the next read of each loads it again. A load that runs keeps nothing.
+    /// Drops the four values, then tells their followers: the next read of each loads it again, a follower's included.
+    /// A load that runs keeps nothing.
     fn changed(&self) {
         self.config.invalidate();
         self.users.invalidate();
         self.env.invalidate();
         self.apps.invalidate();
+        self.changes.send_replace(());
     }
 }
 
@@ -109,6 +115,7 @@ impl StoreFiles {
             users,
             env,
             apps,
+            changes: Arc::new(watch::Sender::new(())),
         };
         let watch = Watch::start(&data_dir, values.clone());
 
@@ -199,10 +206,18 @@ impl StoreFiles {
             .collect())
     }
 
-    /// Says that the server wrote a file of the store, `hangar.yml`, `.env.global` or an app's, or linked or unlinked
-    /// an app: the four values are read again, so that the next read sees the write without waiting for the watcher.
+    /// Says that a file of the store changed, `hangar.yml`, `.env.global` or an app's, or an app was linked or
+    /// unlinked: the four values are read again, and the followers of [`changes`](Self::changes) told. The watcher says
+    /// so of every writer it sees; the server of each write it makes, so that the next read sees it without waiting for
+    /// the watcher.
     pub(crate) fn changed(&self) {
         self.values.changed();
+    }
+
+    /// What tells each time the store's files may have changed, from now on, once their values are dropped: a
+    /// follower reads them again, as the crons of the backups read `hangar.yml`.
+    pub(crate) fn changes(&self) -> watch::Receiver<()> {
+        self.values.changes.subscribe()
     }
 
     /// The store's error that `error` carries, through the read of `hangar.yml` that the apps' load waited for.
