@@ -137,7 +137,7 @@ impl ServicesState {
         };
         let image = Image::parse(id).ok_or_else(unknown)?;
         let reads = &self.reads;
-        let (placement, declared) = reads.placement_and_declared(key).await?;
+        let placement = reads.placement(key).await?;
         let found = Declared::of(&placement.widget.kind);
         // Exhaustive on the image: one of another service than the widget's is not the widget's to relay. The service is
         // resolved as the image is fetched: an image is not kept, the browser keeps it a day.
@@ -151,11 +151,13 @@ impl ServicesState {
             return Err(unknown().into());
         }
 
-        let locator = reads.locator(&found, Some(declared)).ok_or_else(unknown)?;
-        let fetched = match &image {
-            Image::JellyfinPoster(item) => Jellyfin::poster(&locator, item).await,
-            Image::FrigateThumbnail(event) => Frigate::thumbnail(&locator, event).await,
-            Image::TcgCard(card) => TcgCollector::image(&locator, card).await,
+        let fetched = match reads.service(&found).await {
+            Ok(service) => match &image {
+                Image::JellyfinPoster(item) => Jellyfin::poster(&service, item).await,
+                Image::FrigateThumbnail(event) => Frigate::thumbnail(&service, event).await,
+                Image::TcgCard(card) => TcgCollector::image(&service, card).await,
+            },
+            Err(error) => Err(error),
         };
         let fetched = fetched.map_err(|error| Self::unavailable(&placement, &error))?;
 

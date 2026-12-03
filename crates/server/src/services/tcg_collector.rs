@@ -106,12 +106,12 @@ impl TcgCollector {
 
     /// The image of the card `id` names, `None` for an id the widget never gives or a card with no image, which is
     /// common, and no failure; from a client built for it: an image is not kept, the browser keeps it a day.
-    pub(super) async fn image(locator: &Locator, id: &str) -> Result<Option<Bytes>, LoadError> {
+    pub(super) async fn image(service: &Service, id: &str) -> Result<Option<Bytes>, LoadError> {
         let Some((game, product)) = parse_image_id(id) else {
             return Ok(None);
         };
 
-        Self::client(&locator.service().await?)?
+        Self::client(service)?
             .catalog()
             .image(game, product, IMAGE_SIZE)
             .await

@@ -9,19 +9,20 @@ use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
 
+use super::card::Card;
 use super::error::{Found, LoadError};
-use super::{Image, Locator, Moment, Service};
+use super::{Declared, Image, Moment, Service};
 
 quoll::api! {
     /// Frigate's API, under `/api`.
     #[server(none)]
-    api FrigateApi = "/api";
+    pub(super) api FrigateApi = "/api";
 
     /// A key, when Frigate asks for one.
-    scheme ApiKey = header "X-API-Key";
+    pub(super) scheme ApiKey = header "X-API-Key";
 
     #[auth(ApiKey)]
-    group Nvr {
+    pub(super) group Nvr {
         GET "/events?limit={limit}" => events(limit: u32) -> Vec<Event>;
         GET "/stats" => stats() -> Stats;
         GET "/events/{id}/thumbnail.jpg" => thumbnail(id: &str) -> Bytes;
@@ -30,7 +31,7 @@ quoll::api! {
 
 /// An event, with the fields the card reads.
 #[derive(Debug, Deserialize)]
-struct Event {
+pub(super) struct Event {
     id: String,
     camera: String,
     label: String,
@@ -59,7 +60,7 @@ impl Event {
 /// The stats, with the fields the card reads.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
-struct Stats {
+pub(super) struct Stats {
     detection_fps: f64,
     cameras: HashMap<String, serde_json::Value>,
     detectors: InOrder<Detector>,
@@ -111,14 +112,33 @@ struct Detector {
 /// Frigate, as the widgets read it.
 pub(super) struct Frigate;
 
-impl Frigate {
-    /// The parts `read` asks of the Frigate `locator` finds.
-    pub(super) async fn read(
-        locator: &Locator,
+impl Card for Frigate {
+    type Read = FrigateRead;
+    type Data = FrigateData;
+    type Client = FrigateApiClient;
+    type Options<'a> = ();
+
+    const NAME: &'static str = "Frigate";
+
+    fn options<'a>(found: Declared<'a>) -> Option<()> {
+        match found {
+            Declared::Frigate(_) => Some(()),
+            _ => None,
+        }
+    }
+
+    /// The client of the Frigate of `service`, with its key.
+    fn client(service: &Service) -> Result<FrigateApiClient, LoadError> {
+        service.client::<FrigateApi>("Frigate", service.key().map(client::key::<ApiKey>))
+    }
+
+    /// The parts `read` asks of the Frigate.
+    async fn load<'a>(
+        client: &FrigateApiClient,
+        (): Self::Options<'a>,
         read: FrigateRead,
     ) -> Result<FrigateData, LoadError> {
         let FrigateRead { stats, events } = read;
-        let client = &Self::client(&locator.service().await?)?;
         let (stats, events) = tokio::join!(
             OptionFuture::from(stats.then(|| Self::stats(client))),
             OptionFuture::from(events.map(|limit| Self::events(client, limit))),
@@ -129,21 +149,18 @@ impl Frigate {
             events: events.transpose()?,
         })
     }
+}
 
+impl Frigate {
     /// The thumbnail of the event `id`, `None` when Frigate has no such event, from a client built for it: an image is
     /// not kept, the browser keeps it a day.
-    pub(super) async fn thumbnail(locator: &Locator, id: &str) -> Result<Option<Bytes>, LoadError> {
-        Self::client(&locator.service().await?)?
+    pub(super) async fn thumbnail(service: &Service, id: &str) -> Result<Option<Bytes>, LoadError> {
+        Self::client(service)?
             .nvr()
             .thumbnail(id)
             .await
             .found()
             .map_err(LoadError::call("fetch a thumbnail of Frigate's"))
-    }
-
-    /// The client of the Frigate of `service`, with its key.
-    fn client(service: &Service) -> Result<FrigateApiClient, LoadError> {
-        service.client::<FrigateApi>("Frigate", service.key().map(client::key::<ApiKey>))
     }
 
     /// How the detection runs: its cameras, its detectors in the order of Frigate's config.
