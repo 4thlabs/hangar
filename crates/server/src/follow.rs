@@ -22,7 +22,7 @@ use crate::store_files::Apps;
 pub(crate) type Told = BoxStream<'static, Change>;
 
 /// What `changes` tells of `shown`: each state it gives, `failing` when it is a failure, whose error quoll-cache logs.
-/// It ends with them, as the value is evicted.
+/// A followed value is never evicted: it ends with them, as the server stops.
 pub(crate) fn told<V: Clone + Send + Sync + 'static>(shown: Shown, changes: Changes<V>) -> Told {
     stream::unfold(changes, move |mut changes| {
         let shown = shown.clone();
@@ -42,10 +42,9 @@ pub(crate) fn told<V: Clone + Send + Sync + 'static>(shown: Shown, changes: Chan
     .boxed()
 }
 
-/// Whether the value that `changes` follows is failing now: its last load failed after the value kept. A value never
-/// kept is not failing, as no load failed after it. quoll-cache gives the state to a new follower first, at once when
-/// there is one: what a change told by another source carries, so that it does not clear the mark of a value that
-/// still fails.
+/// Whether the value that `changes` follows is failing now: its last load failed, a value kept or not. quoll-cache gives
+/// the state to a new follower first, at once when there is one: what a change told by another source carries, so that
+/// it does not clear the mark of a value that still fails. A value whose first load runs is not failing yet.
 fn is_failing<V: Clone>(mut changes: Changes<V>) -> bool {
     matches!(changes.next().now_or_never(), Some(Some(Err(_))))
 }
@@ -57,7 +56,7 @@ impl App {
         // Subscribed first: a change while the rest is followed is told.
         let docker_changes = self.docker.subscribe();
         // Its first change, the apps as they are, is the state the containers' own first change tells.
-        let apps = self.store.files().apps_changes().await;
+        let apps = self.store.files().apps_changes();
         let mut values = vec![
             told(Shown::Containers, self.docker.containers_changes()),
             Self::installed(Arc::clone(&self.docker), apps),

@@ -17,8 +17,8 @@ hangar-api = { path = "crates/api" }
 hangar-core = { path = "crates/core" }
 http = "1"
 nix = "0.32"
-quoll = { git = "https://github.com/4thlabs/quoll", tag = "v0.13.0" }
-quoll-cache = { git = "https://github.com/4thlabs/quoll", tag = "v0.13.0" }
+quoll = { git = "https://github.com/4thlabs/quoll", tag = "v0.14.0" }
+quoll-cache = { git = "https://github.com/4thlabs/quoll", tag = "v0.14.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

@@ -1716,3 +1716,47 @@ async fn tells_the_containers_as_an_app_is_installed_or_hangar_yml_changes_by_ha
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn tells_the_containers_as_the_apps_read_whole_after_a_stream_opened_on_apps_never_read_whole()
+-> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let installed = fixture.data.join("app-installed");
+
+    // A link to itself where the folder goes, which cannot be listed: the apps cannot be read from the start, and were
+    // never read whole.
+    fs::remove_dir_all(&installed).expect("removed");
+    std::os::unix::fs::symlink(&installed, &installed).expect("linked");
+
+    let (_daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, _) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let mut changes = follow(&api, false).await;
+
+    assert_eq!(
+        of(
+            &told(&mut changes, Duration::from_millis(500)).await,
+            &Shown::Containers
+        ),
+        [change(Shown::Containers, false)],
+        "the containers' state alone: the apps' failure is no change"
+    );
+
+    fs::remove_file(&installed).expect("removed");
+    fs::create_dir(&installed).expect("created");
+    std::os::unix::fs::symlink(
+        fixture.data.join("app-store/store/alpha"),
+        installed.join("alpha"),
+    )
+    .expect("linked");
+
+    assert_eq!(
+        of(
+            &told(&mut changes, Duration::from_secs(5)).await,
+            &Shown::Containers
+        ),
+        [change(Shown::Containers, false)],
+        "told as the apps read whole"
+    );
+    Ok(())
+}

@@ -245,20 +245,23 @@ impl Server {
 
     /// Reads the card of `service` placed as `key` through its route, with `query`, as the page writes its read, then
     /// opens a follow stream of the card with `read`, its JSON as the page sends it, and checks the stream tells it at
-    /// its open: the body's read makes the key the route's query made. A follower of a key never loaded is told
-    /// nothing.
+    /// its open with no call of the service, which `calls` counts: the body's read makes the key the route's query
+    /// made, kept fresh. A follower of another key would load it.
     async fn follows_the_card_its_route_reads(
         &self,
         service: &str,
         key: &str,
         query: &str,
         read: Value,
+        calls: impl Fn() -> usize,
     ) {
         let (status, _, body) = self
             .get(&format!("/api/services/{service}/{key}?{query}"))
             .await;
 
         assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+
+        let read_calls = calls();
 
         let request: FollowRequest = serde_json::from_value(json!({
             "cards": [{ "service": service, "widget": key, "read": read }],
@@ -279,6 +282,7 @@ impl Server {
         };
 
         assert_eq!(card_change(&mut changes).await, card);
+        assert_eq!(calls(), read_calls, "the card its route read, kept");
     }
 
     /// The code of the problem `GET path` answers, and its status.
@@ -501,6 +505,36 @@ async fn the_widget_routes_take_a_session() {
 
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
     }
+}
+
+#[tokio::test]
+async fn refuses_a_follow_stream_of_more_cards_than_it_follows() {
+    let fixture = Fixture::new("");
+    let server = fixture.serve().await;
+    let opened = |count: usize| {
+        let card =
+            json!({ "service": "gluetun", "widget": "nowhere", "read": { "publicIp": true } });
+        let body = json!({ "cards": vec![card; count] });
+        let server = &server;
+
+        async move {
+            reqwest::Client::new()
+                .post(format!("{}/api/follow", server.url))
+                .header(COOKIE, &server.cookie)
+                .header(ORIGIN, URL)
+                .json(&body)
+                .send()
+                .await
+                .expect("the server answers")
+                .status()
+        }
+    };
+
+    assert_eq!(opened(FollowRequest::MOST_CARDS).await, StatusCode::OK);
+    assert_eq!(
+        opened(FollowRequest::MOST_CARDS + 1).await,
+        StatusCode::BAD_REQUEST
+    );
 }
 
 #[tokio::test]

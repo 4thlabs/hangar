@@ -571,7 +571,8 @@ async fn builds_another_client_once_the_key_of_env_global_changes() -> quoll::Re
 
 #[tokio::test]
 async fn follows_the_card_its_route_reads() {
-    let (_fixture, server) = serve(&jellyfin(Calls::default()).await, "ana").await;
+    let calls = Calls::default();
+    let (_fixture, server) = serve(&jellyfin(calls.clone()).await, "ana").await;
     let key = server.key("jellyfin-latest").await;
 
     server
@@ -580,6 +581,7 @@ async fn follows_the_card_its_route_reads() {
             &key,
             "counts=true&latest=10",
             json!({ "counts": true, "latest": 10 }),
+            || calls.all().len(),
         )
         .await;
 }

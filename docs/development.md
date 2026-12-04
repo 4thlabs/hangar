@@ -7,7 +7,7 @@ contract uses:
 
 ```bash
 git clone https://github.com/4thlabs/hangar.git && cd hangar
-cargo install --git https://github.com/4thlabs/quoll --tag v0.13.0 quoll-cli --locked
+cargo install --git https://github.com/4thlabs/quoll --tag v0.14.0 quoll-cli --locked
 npm ci                 # the repository's tooling: Prettier and ESLint
 npm ci --prefix web    # the page
 cp .env.example .env
@@ -216,9 +216,9 @@ app's page read the containers of the compose projects, and `GET /api/docker/ove
 requests that wait for it, served as it is for a minute, then for two more while it is loaded again behind its reader;
 the overview, which lists every image, container and volume, for five minutes, then for an hour. A failed load is not
 kept, and a failed reload keeps the last value. The server loads the four values at its start, the swarm with them, with
-no reader. The containers, the images or the overview, when their first load fails, are tried again 2 seconds later,
-doubled at each failure up to their fresh, until the cache keeps a value, whoever loaded it, events or not: the first
-failure is logged at warn, its repeats at debug. The swarm is loaded once. It keeps the containers, the images and the
+no reader. The containers, the images or the overview, when their first load fails, are tried again by quoll-cache,
+warm by their policy with no value kept too, 2 seconds later, doubled at each failure up to their fresh, until it keeps
+a value, events or not: each failure no reader waits for is logged at warn, with `retry_in`. The swarm is loaded once. It keeps the containers, the images and the
 overview warm: each is loaded again at 9/10 of its fresh after its last load ended, 54 seconds for the containers and
 the images, 270 for the overview, so that none gets older than its fresh. After a failure, the next reload waits 2
 seconds, doubled at each failure in a row up to a minute, five for the overview; a read with nothing to serve loads at
@@ -268,13 +268,18 @@ state, each reload that changes them, the first failure of a row and the first s
 the store's apps (`StoreFiles`), which tells an install, an uninstall, an app linked by hand and a `hangar.yml` edited by
 hand, each with the containers' own `failing`, read from a new follower's first state. The images are told by their
 `Changes`, and by the end of an image check, and the overview and the swarm by their `Changes`. The batches are no
-value of quoll-cache: they are told once at the open, then as a batch starts and ends. The image check and the batches
+value of quoll-cache: they are told once at the open, then as a batch starts and ends, and as an ended batch is
+forgotten, 5 minutes later, unless the listing's cap of 20 forgot it before. The image check and the batches
 reach the stream through `DockerChanges`, the server's broadcast, whose `Containers`, the stats feed's, the stream leaves
 to the two sources above. The containers, the images, the overview and the batches are told to every stream, the swarm
 to one that asks. A card is followed when `hangar.yml` places its key as a widget of its service, read once as the
-stream opens from the apps' copy, and left out otherwise. A followed card or swarm is reloaded at 9/10 of its fresh, as
-a warm value is, and no longer once the last stream that follows it closes. A reload that keeps the value tells nothing.
-The body's read of a card must be the one its route reads, field for field, or the stream follows a key nobody reads.
+stream opens from the apps' copy, and left out otherwise. The body names 100 cards at most, and a body with more is
+refused with a 400; a card named twice is followed once. A followed card or swarm is loaded whatever its state, never
+loaded, failed or past the cache's bound, and never evicted, as quoll-cache keeps a followed key (v0.14.0). It is
+reloaded at 9/10 of its fresh, as a warm value is, or at the end of its wait while it fails, and no longer once the last
+stream that follows it closes. A first load that fails is told `failing`, as a reload is. A reload that keeps the value
+tells nothing. The body's read of a card must be the one its route reads, field for field, or the stream follows a key
+nobody reads.
 
 **Apps → Up**, **Restart** and **Down** run `docker compose up -d`, with `--pull always` and `--force-recreate` as Up's
 menu ticks them, `restart` or `down` on the apps selected, or on an app from its page, as a batch: `POST
@@ -429,10 +434,11 @@ Each card is kept by quoll-cache, one cache per service's route, keyed by the wi
 two placements of the same options share it, and a declaration changed in `hangar.yml` is another key, read anew. A card
 is fresh for the widget's `ttl`, 30 minutes unless `hangar.yml` says, then served at once while it is read again behind
 its reader, for ever, until the server restarts: a service that stopped answering keeps its last answer. After a failed
-reload, a read starts no other one for 2 seconds, then twice as long at each failure, up to the `ttl`. A failed first
-load is not kept. A route keeps 1,000 cards at most, and the least recently read go first. Nothing is called without a
-reader or a follow stream: a card is not warm, nor loaded at the start, but is reloaded at 9/10 of its `ttl` while a
-stream follows it. The readers of a card share one load, which runs on its own, so a
+reload, a read starts no other one for 2 seconds, then twice as long at each failure, up to the `ttl` or 10 minutes,
+whichever is shorter. A failed first load is not kept. A route keeps 1,000 cards at most besides those a stream follows,
+and the least recently read go first. Nothing is called without a reader or a follow stream: a card is not warm, nor
+loaded at the start, but is loaded while a stream follows it, and reloaded at 9/10 of its `ttl`, or at the end of its
+wait while it fails. The readers of a card share one load, which runs on its own, so a
 page that leaves does not cancel it. A read of a card takes `hangar.yml` from what the server keeps of it, before its
 cache, and its load the store's apps and `.env.global`, to resolve the service.
 

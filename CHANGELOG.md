@@ -29,11 +29,15 @@ All notable changes to Hangar are written in this file. The format follows
 
 - `POST /api/follow` streams the changes of what a page shows: the containers, the images, the overview and the
   compose batches, the swarm when asked, and the cards named in its body. Each event says which value to read again, and
-  whether its last reload failed. A card or the swarm it follows is reloaded while the stream lasts, and no longer once
-  it closes. No page opens it yet (#280).
+  whether its last reload failed. A card or the swarm it follows is loaded and reloaded while the stream lasts,
+  whatever its state, and no longer once it closes. A body names 100 cards at most, and a card named twice is followed
+  once. No page opens it yet (#280).
 
 ### Changed
 
+- Hangar is built on quoll v0.14.0, and `cargo quoll` is installed at that tag. A card whose reloads fail is tried
+  again within 10 minutes at most, rather than within its `ttl`. A Docker value whose first load fails is tried again by
+  quoll-cache, and each failure is logged at warn (#280).
 - The apps' pages show at once what they know before their reads answer: an app's name, its actions and its stat
   cards, and the list's stat cards and selection line, each figure a dash until it comes. Only an app's services and
   the table of the apps keep a placeholder, and the backups none, so nothing above them moves as the reads answer. The

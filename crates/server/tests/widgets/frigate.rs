@@ -416,7 +416,8 @@ async fn relays_a_thumbnail_for_frigate_s_widget_alone() {
 
 #[tokio::test]
 async fn follows_the_card_its_route_reads() {
-    let url = frigate(Calls::default()).await;
+    let calls = Calls::default();
+    let url = frigate(calls.clone()).await;
     let fixture = fixture(&url);
     let server = fixture.serve().await;
     let key = server.key("frigate-events").await;
@@ -427,6 +428,7 @@ async fn follows_the_card_its_route_reads() {
             &key,
             "stats=true&events=5",
             json!({ "stats": true, "events": 5 }),
+            || calls.get(),
         )
         .await;
 }

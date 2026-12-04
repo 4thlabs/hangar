@@ -265,7 +265,7 @@ mod tests {
 
         tokio::spawn(HangarJobs::follow_backups(
             Arc::clone(&jobs),
-            files.config_changes().await,
+            files.config_changes(),
         ));
 
         // Its first read.
@@ -308,7 +308,7 @@ mod tests {
 
         tokio::spawn(HangarJobs::follow_backups(
             Arc::clone(&jobs),
-            files.config_changes().await,
+            files.config_changes(),
         ));
         seen("the cron of the backup of beta", || async {
             jobs.cron_task(&backup("beta")).is_some()

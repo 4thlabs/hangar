@@ -386,12 +386,9 @@ impl StoreFiles {
     }
 
     /// What follows `hangar.yml`, as the crons of the backups do: the last whole one, then each whole one that differs,
-    /// and the first failure of a row, after which the value kept stands. Read once first: a value never read is never
-    /// loaded for a follower.
-    pub(crate) async fn config_changes(&self) -> Changes<Arc<Config>> {
-        // Its failure is the follower's first change.
-        let _ = self.values.config.get().await;
-
+    /// and the first failure of a row, after which the value kept stands. The state comes first, a file never read
+    /// loaded for it.
+    pub(crate) fn config_changes(&self) -> Changes<Arc<Config>> {
         self.values.config.changes()
     }
 
@@ -448,12 +445,9 @@ impl StoreFiles {
         Self::or_core(Self::now(&self.values.apps, "the store's apps").await)
     }
 
-    /// What follows the store's apps, as the stats feed does: each read that differs from the one before it. Read once
-    /// first: a value never read is never loaded for a follower.
-    pub(crate) async fn apps_changes(&self) -> Changes<Arc<Apps>> {
-        // Its failure is the follower's first change.
-        let _ = self.values.apps.get().await;
-
+    /// What follows the store's apps, as the stats feed does: each read that differs from the one before it. The state
+    /// comes first, the apps never read loaded for it.
+    pub(crate) fn apps_changes(&self) -> Changes<Arc<Apps>> {
         self.values.apps.changes()
     }
 

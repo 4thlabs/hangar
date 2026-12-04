@@ -45,7 +45,7 @@ impl InstalledStats {
         // Subscribed first: a change while the containers are read is seen at the next frame.
         let changes = state.subscribe();
         // Its first change, the apps as they are, reads the containers again at the first frame.
-        let apps_changes = state.files.apps_changes().await;
+        let apps_changes = state.files.apps_changes();
         let installed = state.installed_containers().await?;
         let stats = Self {
             state: Arc::clone(state),
