@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hangar_api::{FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead};
+use hangar_api::{FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead, Float};
 use jiff::Timestamp;
 use quoll::client;
 use serde::Deserialize;
@@ -82,6 +82,8 @@ impl Card for Finnhub {
     type Options<'a> = &'a [String];
 
     const NAME: &'static str = "Finnhub";
+
+    const SERVICE: &'static str = "finnhub";
 
     fn options<'a>(found: Declared<'a>) -> Option<&'a [String]> {
         match found {
@@ -191,11 +193,11 @@ impl Finnhub {
 
         Ok(Ok(FinnhubQuote {
             symbol: symbol.to_owned(),
-            price: quote.c,
-            change_percent,
-            high: quote.h,
-            low: quote.l,
-            open: quote.o,
+            price: Float(quote.c),
+            change_percent: Float(change_percent),
+            high: Float(quote.h),
+            low: Float(quote.l),
+            open: Float(quote.o),
         }))
     }
 
@@ -290,7 +292,7 @@ impl Finnhub {
             .zip(closes)
             .map(|(symbol, closes)| FinnhubCloses {
                 symbol: symbol.clone(),
-                closes,
+                closes: closes.into_iter().map(Float).collect(),
             })
             .collect())
     }

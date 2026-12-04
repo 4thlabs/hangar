@@ -74,7 +74,7 @@ pub struct Config {
 }
 
 /// A group of apps.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Category {
     /// Its name, shown in the filters and usable as a target of the CLI.

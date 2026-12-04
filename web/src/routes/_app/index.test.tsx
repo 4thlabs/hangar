@@ -32,7 +32,7 @@ import {
   getStoreStatusMockHandler,
   getWidgetsPlacementsMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, network } from "#mock/network.ts";
+import { coded, countCalls, network, versioned } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 const placements: WidgetPlacement[] = [
@@ -117,11 +117,11 @@ function dashboard({
 }: { shown?: WidgetPlacement[]; isGluetunDown?: () => boolean; apps?: ProjectSummary[] } = {}) {
   network.use(
     getWidgetsPlacementsMockHandler(shown),
-    getServicesGluetunMockHandler(() => gluetunAnswer(isGluetunDown())),
-    getServicesFrigateMockHandler(frigate),
+    getServicesGluetunMockHandler(() => versioned(gluetunAnswer(isGluetunDown()))),
+    getServicesFrigateMockHandler(versioned(frigate)),
     getServicesMinifluxMockHandler(minifluxDown),
-    getDockerOverviewMockHandler(overview),
-    getDockerProjectsMockHandler(apps),
+    getDockerOverviewMockHandler(versioned(overview)),
+    getDockerProjectsMockHandler(versioned(apps)),
   );
 }
 
@@ -216,7 +216,7 @@ describe("/", () => {
   it("keeps a widget's frame and title while its service is read, its loader inside", async () => {
     dashboard();
     // Never answered.
-    network.use(getServicesFrigateMockHandler(() => new Promise<FrigateData>(() => {})));
+    network.use(getServicesFrigateMockHandler(() => new Promise<FrigateData>(() => {}).then(versioned)));
     renderAt("/");
 
     await card("Local");
@@ -282,14 +282,14 @@ describe("/", () => {
       getServicesJellyfinMockHandler(({ request }) => {
         asked.push(new URL(request.url).search);
 
-        return {
+        return versioned({
           counts: { movies: 120, series: 30, episodes: 900, songs: 4000 },
           latest: [
             item("e1", "Episode", { seriesId: "s1", seriesName: "A Show", imageId: "poster.s1" }),
             item("e2", "Episode", { seriesId: "s1", seriesName: "A Show", imageId: "poster.s1" }),
             item("m1", "Movie", { name: "A Film", productionYear: 2024, imageId: "poster.m1" }),
           ],
-        };
+        });
       }),
     );
 
@@ -321,7 +321,7 @@ describe("/", () => {
 
         asked.push(`${url.pathname}${url.search}`);
 
-        return answer;
+        return versioned(answer);
       };
 
     network.use(
@@ -532,8 +532,8 @@ describe("/", () => {
         { key: "stock-prices-1", type: "stock-prices", column: 3, link: null },
       ]),
       // A body with no stocks, which the contract refuses: the card cannot render it.
-      getServicesGluetunMockHandler(gluetun),
-      getServicesFinnhubMockHandler(stocks({ isBroken: true })),
+      getServicesGluetunMockHandler(versioned(gluetun)),
+      getServicesFinnhubMockHandler(versioned(stocks({ isBroken: true }))),
     );
 
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -551,7 +551,7 @@ describe("/", () => {
 
     network.use(
       getWidgetsPlacementsMockHandler([{ key: "stock-prices-1", type: "stock-prices", column: 3, link: null }]),
-      getServicesFinnhubMockHandler(() => stocks({ isBroken })),
+      getServicesFinnhubMockHandler(() => versioned(stocks({ isBroken }))),
     );
 
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -634,9 +634,9 @@ describe("/", () => {
           throw coded(409, { code: "docker.unavailable", message: "the Docker daemon is not reachable." });
         }
 
-        return overview;
+        return versioned(overview);
       }),
-      getDockerProjectsMockHandler([]),
+      getDockerProjectsMockHandler(versioned([])),
     );
 
     renderAt("/");
@@ -656,8 +656,8 @@ describe("/", () => {
     network.use(
       getWidgetsPlacementsMockHandler(placements.filter(placement => placement.type === "docker-general-stats")),
       // Never answered.
-      getDockerOverviewMockHandler(() => new Promise<DockerOverview>(() => {})),
-      getDockerProjectsMockHandler([]),
+      getDockerOverviewMockHandler(() => new Promise<DockerOverview>(() => {}).then(versioned)),
+      getDockerProjectsMockHandler(versioned([])),
     );
 
     renderAt("/");

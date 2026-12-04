@@ -10,11 +10,11 @@ import {
   getSwarmViewMockHandler,
   getWidgetsPlacementsMockHandler,
 } from "#libs/api/mock";
-import { ana, coded, network, problem, unauthorized } from "#mock/network.ts";
+import { ana, coded, network, problem, unauthorized, versioned } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 /** What `/apps` calls: no app, and no compose run. */
-const appsPage = [getDockerProjectsMockHandler([]), getComposeBatchesMockHandler([])];
+const appsPage = [getDockerProjectsMockHandler(versioned([])), getComposeBatchesMockHandler(versioned([]))];
 
 /** What `/` calls: a dashboard with no widget. */
 const dashboard = [getWidgetsPlacementsMockHandler([])];
@@ -60,7 +60,7 @@ describe("the shell", () => {
   });
 
   it("lights the section of the page shown", async () => {
-    network.use(getSwarmViewMockHandler({ state: "inactive" }));
+    network.use(getSwarmViewMockHandler(versioned({ state: "inactive" })));
 
     renderAt("/cluster");
 

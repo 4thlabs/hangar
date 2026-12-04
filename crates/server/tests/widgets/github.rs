@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use hangar_api::Changes as _;
 use hangar_api::Services as _;
-use hangar_api::{Change, Follow, GithubData, GithubRead, GithubRelease, Shown};
+use hangar_api::{Follow, GithubData, GithubRead, GithubRelease, Shown};
 use hangar_server::Settings;
 use http::StatusCode;
 use serde_json::json;
@@ -131,7 +131,8 @@ async fn reads_the_latest_release_of_each_repository_in_its_order_and_leaves_one
             .api()
             .services()
             .github(&placements[0].key, GithubRead { releases: false })
-            .await?,
+            .await?
+            .value,
         GithubData { releases: None },
         "a part not asked is not read"
     );
@@ -142,12 +143,14 @@ async fn reads_the_latest_release_of_each_repository_in_its_order_and_leaves_one
         .api()
         .services()
         .github(&placements[0].key, read)
-        .await?;
+        .await?
+        .value;
     let second = server
         .api()
         .services()
         .github(&placements[1].key, read)
-        .await?;
+        .await?
+        .value;
 
     assert_eq!(
         first,
@@ -282,10 +285,15 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
     .await;
     let key = server.key("github-releases").await;
     let read = GithubRead { releases: true };
-    let card = server.api().services().github(&key, read).await?;
+    let card = server.api().services().github(&key, read).await?.value;
 
     keeps_through_a_failed_reload(&down, 1, Duration::from_secs(60), &card, || async {
-        server.api().services().github(&key, read).await
+        server
+            .api()
+            .services()
+            .github(&key, read)
+            .await
+            .map(|card| card.value)
     })
     .await;
     Ok(())
@@ -306,7 +314,8 @@ async fn leaves_out_a_repository_github_does_not_show_the_key() -> quoll::Result
             .api()
             .services()
             .github(&key, GithubRead { releases: true })
-            .await?,
+            .await?
+            .value,
         GithubData {
             releases: Some(vec![release(
                 "4thlabs/hangar",
@@ -427,14 +436,16 @@ async fn follows_no_card_hangar_yml_does_not_place_or_places_as_a_widget_of_anot
     let told = card_changes(&mut changes, Duration::from_secs(1)).await;
 
     assert_eq!(
-        told,
-        [Change {
-            shown: Shown::Card {
+        told.iter()
+            .map(|change| (&change.shown, change.failing))
+            .collect::<Vec<_>>(),
+        [(
+            &Shown::Card {
                 service: "github".to_owned(),
                 widget: github,
             },
-            failing: false,
-        }],
+            false
+        )],
         "the card placed alone"
     );
 }

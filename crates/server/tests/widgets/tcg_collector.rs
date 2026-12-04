@@ -9,8 +9,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use hangar_api::Services as _;
 use hangar_api::{
-    TcgCard, TcgCardPrices, TcgCollectorData, TcgCollectorRead, TcgDailyPrices, TcgFollowedCard,
-    TcgPrices,
+    Float, TcgCard, TcgCardPrices, TcgCollectorData, TcgCollectorRead, TcgDailyPrices,
+    TcgFollowedCard, TcgPrices,
 };
 use http::StatusCode;
 use serde_json::{Value, json};
@@ -114,7 +114,8 @@ async fn reads_each_card_in_its_order_with_its_prices_and_one_it_does_not_know()
         .api()
         .services()
         .tcg_collector(&key, read(true, true))
-        .await?;
+        .await?
+        .value;
 
     assert_eq!(
         data,
@@ -128,8 +129,8 @@ async fn reads_each_card_in_its_order_with_its_prices_and_one_it_does_not_know()
                         name: "Luke Skywalker".to_owned(),
                         expansion: Some("Spark of Rebellion".to_owned()),
                         version: Some(2),
-                        trend: Some(12.5),
-                        low: Some(9.9),
+                        trend: Some(Float(12.5)),
+                        low: Some(Float(9.9)),
                         trend_foil: None,
                     }),
                 },
@@ -149,13 +150,13 @@ async fn reads_each_card_in_its_order_with_its_prices_and_one_it_does_not_know()
                         history: vec![
                             TcgDailyPrices {
                                 day: "2026-11-24".to_owned(),
-                                trend: Some(12.0),
-                                low: Some(9.5),
+                                trend: Some(Float(12.0)),
+                                low: Some(Float(9.5)),
                             },
                             TcgDailyPrices {
                                 day: "2026-11-25".to_owned(),
                                 trend: None,
-                                low: Some(9.9),
+                                low: Some(Float(9.9)),
                             },
                         ],
                     },
@@ -174,6 +175,7 @@ async fn reads_each_card_in_its_order_with_its_prices_and_one_it_does_not_know()
             .services()
             .tcg_collector(&key, read(false, true))
             .await?
+            .value
             .cards,
         None,
         "the cards, not asked, are not read"

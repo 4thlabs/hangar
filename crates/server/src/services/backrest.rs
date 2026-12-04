@@ -140,6 +140,8 @@ impl Card for Backrest {
 
     const NAME: &'static str = "Backrest";
 
+    const SERVICE: &'static str = "backrest";
+
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {
             Declared::Backrest(_) => Some(()),

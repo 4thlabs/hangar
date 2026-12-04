@@ -1,10 +1,11 @@
 //! The routes of the group `Compose`: a batch started and its output, the batches kept, and the output of one again.
 
-use hangar_api::{ComposeBatch, ComposeEvent, ComposeRequest, ComposeServer};
+use hangar_api::{ComposeBatch, ComposeEvent, ComposeRequest, ComposeServer, Shown, Versioned};
 use quoll::{Events, Response, Result};
 
 use crate::App;
 use crate::auth::SignedIn;
+use crate::changes::{batches_version, shown_version};
 
 impl ComposeServer for App {
     async fn run(
@@ -17,10 +18,14 @@ impl ComposeServer for App {
         Ok(Response::new(kept.events()))
     }
 
-    async fn batches(&self, _: &SignedIn) -> Result<Response<Vec<ComposeBatch>>> {
-        let batches = self.compose.kept().iter().map(|kept| kept.view()).collect();
+    async fn batches(&self, _: &SignedIn) -> Result<Response<Versioned<Vec<ComposeBatch>>>> {
+        let batches = self.compose.views();
+        let versions = vec![shown_version(Shown::Batches, batches_version(&batches))];
 
-        Ok(Response::new(batches))
+        Ok(Response::new(Versioned {
+            value: batches,
+            versions,
+        }))
     }
 
     async fn output(&self, _: &SignedIn, id: u64) -> Result<Response<Events<ComposeEvent>>> {

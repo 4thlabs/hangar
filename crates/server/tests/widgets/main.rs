@@ -26,7 +26,7 @@ use hangar_api::WidgetType;
 use hangar_api::Widgets as _;
 use hangar_api::{
     Api, ApiClient, Change, Config as _, ConfigSource, Env as _, EnvChanges, ErrorCode, Follow,
-    Session, Shown, WidgetPlacement,
+    Session, Shown, Versioned, WidgetPlacement,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -275,15 +275,23 @@ impl Server {
             .follow(&request)
             .await
             .expect("followed");
+        let shown = Shown::Card {
+            service: service.to_owned(),
+            widget: key.to_owned(),
+        };
+        let read: Versioned<Value> = serde_json::from_slice(&body).expect("a versioned card");
         let card = Change {
-            shown: Shown::Card {
-                service: service.to_owned(),
-                widget: key.to_owned(),
-            },
+            version: read.version(&shown).map(str::to_owned),
+            shown,
             failing: false,
         };
 
-        assert_eq!(card_change(&mut changes).await, card);
+        assert!(card.version.is_some(), "the read gives the card's version");
+        assert_eq!(
+            card_change(&mut changes).await,
+            card,
+            "the card at the version its route read"
+        );
         assert_eq!(calls(), read_calls, "the card its route read, kept");
 
         advance(Duration::from_secs(27 * 60)).await;

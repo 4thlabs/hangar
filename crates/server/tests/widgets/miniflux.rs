@@ -109,7 +109,8 @@ async fn reads_the_newest_entries_and_counts_the_unread_ones() -> quoll::Result<
         .api()
         .services()
         .miniflux(&key, read(true, Some(8)))
-        .await?;
+        .await?
+        .value;
     let entry = |id: u64, is_unread: bool| MinifluxEntry {
         id,
         title: format!("Entry {id}"),
@@ -131,7 +132,8 @@ async fn reads_the_newest_entries_and_counts_the_unread_ones() -> quoll::Result<
             .api()
             .services()
             .miniflux(&key, read(true, None))
-            .await?,
+            .await?
+            .value,
         MinifluxData {
             unread: Some(42),
             entries: None,

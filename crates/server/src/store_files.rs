@@ -457,6 +457,7 @@ impl StoreFiles {
     /// # Errors
     ///
     /// As [`apps`](Self::apps).
+    #[cfg(test)]
     pub(crate) async fn installed_apps(&self) -> Result<Vec<StoreApp>, quoll_cache::Error> {
         Ok(self.apps().await?.installed())
     }

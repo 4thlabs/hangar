@@ -11,7 +11,9 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use hangar_api::Services as _;
-use hangar_api::{FrigateData, FrigateDetector, FrigateEvent, FrigateRead, FrigateStats, Limit};
+use hangar_api::{
+    Float, FrigateData, FrigateDetector, FrigateEvent, FrigateRead, FrigateStats, Limit,
+};
 use http::StatusCode;
 use serde_json::json;
 
@@ -132,7 +134,7 @@ async fn loads_the_latest_events_and_the_stats_with_the_key_of_its_container() -
     let server = fixture.serve().await;
     let key = server.key("frigate-events").await;
 
-    let data = server.api().services().frigate(&key, latest()).await?;
+    let data = server.api().services().frigate(&key, latest()).await?.value;
     let stats = server
         .api()
         .services()
@@ -143,7 +145,8 @@ async fn loads_the_latest_events_and_the_stats_with_the_key_of_its_container() -
                 events: None,
             },
         )
-        .await?;
+        .await?
+        .value;
 
     assert_eq!(stats.events, None, "the events, not asked, are not read");
     assert_eq!(stats.stats, data.stats);
@@ -152,15 +155,15 @@ async fn loads_the_latest_events_and_the_stats_with_the_key_of_its_container() -
         FrigateData {
             stats: Some(FrigateStats {
                 camera_count: 2,
-                detection_fps: 4.25,
+                detection_fps: Float(4.25),
                 detectors: vec![
                     FrigateDetector {
                         name: "tpu".to_owned(),
-                        inference_speed: 8.5,
+                        inference_speed: Float(8.5),
                     },
                     FrigateDetector {
                         name: "cpu".to_owned(),
-                        inference_speed: 30.0,
+                        inference_speed: Float(30.0),
                     },
                 ],
             }),
@@ -195,8 +198,8 @@ async fn keeps_what_it_loaded_for_the_next_reader() -> quoll::Result<()> {
     let server = fixture.serve().await;
     let key = server.key("frigate-events").await;
 
-    let first = server.api().services().frigate(&key, latest()).await?;
-    let second = server.api().services().frigate(&key, latest()).await?;
+    let first = server.api().services().frigate(&key, latest()).await?.value;
+    let second = server.api().services().frigate(&key, latest()).await?.value;
 
     assert_eq!(first, second);
     assert_eq!(calls.get(), 1, "the second read is served from the cache");

@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use hangar_api::Shown;
+use hangar_api::{Shown, Versioned};
 use hangar_core::WidgetKind;
 use quoll_cache::{Cache, Policy};
 
 use super::error::LoadError;
 use super::{Declared, Reads, Service, ServicesState};
-use crate::changes::{Told, told};
+use crate::changes::{Told, card_version, shown_version, told};
 use crate::failure::Failure;
 
 /// A service's card, as one module reads it: what a card asks, what it gives, the client it reads with, and what its
@@ -25,8 +25,9 @@ pub(super) trait Card: 'static {
     /// What a card asks: its parts, and their limits.
     type Read: Clone + Eq + Hash + fmt::Debug + Send + Sync + 'static;
 
-    /// What a card gives: compared with the one before it by a follower, which is told a card that differs.
-    type Data: Clone + PartialEq + Send + Sync + 'static;
+    /// What a card gives: compared with the one before it by a follower, which is told a card that differs, and hashed
+    /// for its version.
+    type Data: Clone + Eq + Hash + Send + Sync + 'static;
 
     /// The client of the service's contract, kept per service: a clone shares its connections.
     type Client: Clone + Send + Sync + 'static;
@@ -37,6 +38,9 @@ pub(super) trait Card: 'static {
 
     /// The service's name, as the logs write it.
     const NAME: &'static str;
+
+    /// The service, as its route and [`Shown::Card`] name it: `finnhub`, `tcg-collector`.
+    const SERVICE: &'static str;
 
     /// What `found` gives a load of this service; `None` for a declaration of another service's widget, whose key the
     /// route answers 404.
@@ -156,14 +160,15 @@ impl<C: Card> Cards<C> {
     /// # Errors
     ///
     /// A 404 for a key that places no widget of `C`, a 502 when its load failed with no card kept.
-    pub(super) async fn get(&self, key: &str, read: C::Read) -> quoll::Result<C::Data> {
+    pub(super) async fn get(&self, key: &str, read: C::Read) -> quoll::Result<Versioned<C::Data>> {
         let placement = self.reads.placement(key).await?;
 
         if C::options(Declared::of(&placement.widget.kind)).is_none() {
             return Err(ServicesState::unknown(key));
         }
 
-        self.cards
+        let card = self
+            .cards
             .get((placement.widget.kind.clone(), read))
             .await
             .map_err(|error| {
@@ -177,7 +182,16 @@ impl<C: Card> Cards<C> {
                 }
 
                 Failure::logged(code, &error)
-            })
+            })?;
+        let shown = Shown::Card {
+            service: C::SERVICE.to_owned(),
+            widget: key.to_owned(),
+        };
+
+        Ok(Versioned {
+            versions: vec![shown_version(shown, card_version(&card))],
+            value: card,
+        })
     }
 
     /// Follows the card of a widget of `kind` as `read` asks it, told as `shown`, which keeps it reloaded at 9/10 of its
@@ -186,7 +200,9 @@ impl<C: Card> Cards<C> {
     pub(super) fn follow(&self, shown: Shown, kind: WidgetKind, read: C::Read) -> Option<Told> {
         C::options(Declared::of(&kind))?;
 
-        Some(told(shown, self.cards.changes((kind, read))))
+        Some(told(shown, self.cards.changes((kind, read)), |card| {
+            Some(card_version(card))
+        }))
     }
 
     /// The card of a widget of `kind` as `read` asks it, its failure with the service, the widget's type and the read,

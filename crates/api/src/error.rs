@@ -44,7 +44,7 @@ use serde_json::{Map, Value};
 ///     serde_json::json!({ "code": "store.unknown_app", "params": { "app": "alpha" } })
 /// );
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[cfg_attr(test, derive(strum::EnumIter))]
 #[serde(tag = "code", content = "params")]
 pub enum ErrorCode {
@@ -689,7 +689,7 @@ pub enum ErrorCode {
 ///     })
 /// );
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct ErrorDetail {
     /// The code and its params.
     #[serde(flatten)]

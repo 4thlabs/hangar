@@ -1,6 +1,8 @@
 //! Frigate: how its detection runs, and its latest events, and the thumbnail of each event, relayed.
 
-use hangar_api::{FrigateData, FrigateDetector, FrigateEvent, FrigateRead, FrigateStats, Limit};
+use hangar_api::{
+    Float, FrigateData, FrigateDetector, FrigateEvent, FrigateRead, FrigateStats, Limit,
+};
 use quoll::{Bytes, client};
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -120,6 +122,8 @@ impl Card for Frigate {
 
     const NAME: &'static str = "Frigate";
 
+    const SERVICE: &'static str = "frigate";
+
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {
             Declared::Frigate(_) => Some(()),
@@ -173,14 +177,14 @@ impl Frigate {
 
         Ok(FrigateStats {
             camera_count: stats.cameras.len() as u64,
-            detection_fps: stats.detection_fps,
+            detection_fps: Float(stats.detection_fps),
             detectors: stats
                 .detectors
                 .0
                 .into_iter()
                 .map(|(name, detector)| FrigateDetector {
                     name,
-                    inference_speed: detector.inference_speed,
+                    inference_speed: Float(detector.inference_speed),
                 })
                 .collect(),
         })

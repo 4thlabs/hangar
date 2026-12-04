@@ -4,6 +4,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::Float;
+
 /// What a card reads of Finnhub, in one call: each part asked is in the answer, the others are `null`. Each costs a
 /// call per symbol, of the 60 a minute Finnhub's free plan gives, kept for the widget's `ttl`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -18,7 +20,7 @@ pub struct FinnhubRead {
 }
 
 /// Finnhub's parts, those the read asked for.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FinnhubData {
     /// The quotes, when the read asked: a symbol Finnhub does not know, or does not quote the key, is left out.
@@ -30,25 +32,25 @@ pub struct FinnhubData {
 }
 
 /// A symbol's quote, in the currency it is quoted in.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FinnhubQuote {
     /// The symbol, as `hangar.yml` writes it.
     pub symbol: String,
     /// Its last price.
-    pub price: f64,
+    pub price: Float,
     /// Its change since the previous close, in percent.
-    pub change_percent: f64,
+    pub change_percent: Float,
     /// The day's high.
-    pub high: f64,
+    pub high: Float,
     /// The day's low.
-    pub low: f64,
+    pub low: Float,
     /// The day's open.
-    pub open: f64,
+    pub open: Float,
 }
 
 /// What Finnhub knows of a symbol's company.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct FinnhubProfile {
     /// The symbol, as `hangar.yml` writes it.
     pub symbol: String,
@@ -59,10 +61,10 @@ pub struct FinnhubProfile {
 }
 
 /// A symbol's daily closes over the last month.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct FinnhubCloses {
     /// The symbol, as `hangar.yml` writes it.
     pub symbol: String,
     /// Its closes, oldest first; none when Finnhub's plan gives none.
-    pub closes: Vec<f64>,
+    pub closes: Vec<Float>,
 }

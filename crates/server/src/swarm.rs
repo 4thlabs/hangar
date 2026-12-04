@@ -12,8 +12,8 @@ use std::sync::{Arc, LazyLock};
 
 use futures::{StreamExt, stream};
 use hangar_api::{
-    ErrorCode, JoinCommands, LogEvent, NotificationLevel, NotificationMessage, StackTask,
-    SwarmInit, SwarmJoin,
+    ErrorCode, JoinCommands, LogEvent, NotificationLevel, NotificationMessage, Shown, StackTask,
+    SwarmInit, SwarmJoin, Versioned,
 };
 use hangar_core::{
     Docker, DockerError, JoinRequest, LabelChanges, NodeRefusal, Runtime, Secrets, StackCommand,
@@ -24,11 +24,12 @@ use regex::Regex;
 
 use crate::Settings;
 use crate::app_locks::AppLocks;
+use crate::changes::{containers_version, shown_version, state_now, swarm_version};
 use crate::docker::{DockerState, LoadFailed};
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
 use crate::store::CommandLog;
-use crate::store_files::StoreFiles;
+use crate::store_files::{Apps, StoreFiles};
 use views::SwarmViews;
 
 /// An address a node is reached at: a host, `host:port`, `[ipv6]:port` or an interface's name, as `eth0`. ASCII, as the
@@ -76,36 +77,49 @@ impl SwarmState {
         })
     }
 
-    /// The swarm, from the cache, its stacks with the installed apps that can run in it.
-    async fn view(&self) -> Result<hangar_api::SwarmView> {
+    /// The swarm as the server's node sees it, its stacks marked manageable when they are installed apps that can run
+    /// in it, with the versions of the swarm and of the containers, which hash the store's apps it read: the latter
+    /// with the containers as they are now, never waited for, and left out while they fail or the apps cannot be read.
+    async fn view(&self) -> Result<Versioned<hangar_api::SwarmView>> {
         let view = self
             .docker
             .swarm()
             .await
             .map_err(|error| Self::load_failed(&error))?;
+        let apps = self.files.apps().await;
         let manageable = match &*view {
-            hangar_core::SwarmView::Manager(_) => self.manageable().await?,
+            hangar_core::SwarmView::Manager(_) => Self::manageable(
+                apps.as_ref()
+                    .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, error))?,
+            ),
             hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => {
                 BTreeSet::new()
             }
         };
+        let mut versions = vec![shown_version(Shown::Swarm, swarm_version(&view))];
 
-        Ok(SwarmViews::view(&view, &manageable))
+        if let (Ok(apps), Some(Ok(containers))) =
+            (&apps, state_now(self.docker.containers_changes()))
+        {
+            versions.push(shown_version(
+                Shown::Containers,
+                containers_version(&containers, apps),
+            ));
+        }
+
+        Ok(Versioned {
+            value: SwarmViews::view(&view, &manageable),
+            versions,
+        })
     }
 
-    /// The installed apps that can run in the swarm, by id.
-    async fn manageable(&self) -> Result<BTreeSet<String>> {
-        let apps = self
-            .files
-            .installed_apps()
-            .await
-            .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
-
-        Ok(apps
+    /// The installed `apps` that can run in the swarm, by id.
+    fn manageable(apps: &Apps) -> BTreeSet<String> {
+        apps.installed()
             .into_iter()
             .filter(|app| app.swarm_ready)
             .map(|app| app.id)
-            .collect())
+            .collect()
     }
 
     /// Creates a swarm, once its address is checked, then reads it again.

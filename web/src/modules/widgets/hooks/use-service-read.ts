@@ -5,6 +5,8 @@ import {
   type UseQueryOptions,
   type UseQueryResult,
 } from "@tanstack/react-query";
+import type { ShownVersion } from "#libs/api";
+import { readValue } from "#modules/common/helpers/read-value.ts";
 
 /**
  * The parts `Read` surely asks for: those whose type holds none of `false`, `null` and `undefined`. A part read as a
@@ -19,11 +21,17 @@ export type ServiceParts<Data, Read> = Omit<Data, AskedParts<Read> & keyof Data>
   readonly [Part in AskedParts<Read> & keyof Data]-?: NonNullable<Data[Part]>;
 };
 
-/** A service's read, as `servicesQueries` writes it: the query options of the placement `widget`, asked `read`. */
+/** What a service's route answers: its card `Data`, and the version it was built from. */
+type ServiceAnswer<Data> = { value: Data; versions: ShownVersion[] };
+
+/**
+ * A service's read, as `servicesQueries` writes it: the query options of the placement `widget`, asked `read`, which
+ * give the card of the route's answer.
+ */
 export type ServiceQuery<Data, Failure, Params> = (
   widget: string,
   read: Params,
-) => UseQueryOptions<Data, Failure, Data> & { queryKey: DataTag<QueryKey, Data, Failure> };
+) => UseQueryOptions<ServiceAnswer<Data>, Failure, Data> & { queryKey: DataTag<QueryKey, Data, Failure> };
 
 /** Whether `data` holds each part `read` asked for. */
 export function hasParts<Data extends object, Read extends object>(
@@ -59,7 +67,9 @@ export function useServiceRead<Data extends object, Failure extends Error, Param
 ): UseQueryResult<ServiceParts<Data, Read>, Failure | Error> {
   return useQuery({
     ...query(widget, read),
-    select: (data: Data) => {
+    select: (answer: ServiceAnswer<Data>) => {
+      const data = readValue(answer);
+
       if (!hasParts(data, read)) {
         throw new Error("the server left out a part the card asked for");
       }

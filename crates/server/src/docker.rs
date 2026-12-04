@@ -22,6 +22,7 @@ use hangar_core::{
 use quoll_cache::{Cache, Changes, Error, Policy, Refresh};
 use tokio::sync::broadcast;
 
+use crate::changes::{containers_version, images_version, state_now};
 use crate::failure::Failure;
 use crate::store_files::StoreFiles;
 
@@ -137,6 +138,20 @@ impl DockerState {
         self.swarm.get().await
     }
 
+    /// The version of `containers` with the store's apps as they are now: `None` while they are not read whole, as a
+    /// read of the projects then fails.
+    pub(crate) fn containers_version(&self, containers: &Arc<ComposeContainers>) -> Option<String> {
+        let apps = state_now(self.files.apps_changes())?.ok()?;
+
+        Some(containers_version(containers, &apps))
+    }
+
+    /// The version of the image `digests`, `None` when they were not read, with what the registries served at the
+    /// last image checks.
+    pub(crate) fn images_version(&self, digests: Option<&ImageDigests>) -> String {
+        images_version(digests, &self.registry_digests())
+    }
+
     /// The client of the daemon.
     pub(crate) fn docker(&self) -> &Docker {
         &self.docker
@@ -217,16 +232,16 @@ impl DockerState {
 
     /// The installed `apps` that one of `containers` runs an image of that the registry has moved past, at the last
     /// image checks: none before the first, nor while the images cannot be read, as the update badge must not fail a
-    /// page.
+    /// page. With the version of the images it read.
     pub(crate) async fn outdated(
         &self,
         containers: &ComposeContainers,
         apps: &[StoreApp],
-    ) -> BTreeSet<String> {
+    ) -> Outdated {
         let registry = self.registry_digests();
 
         if registry.is_empty() {
-            return BTreeSet::new();
+            return Outdated::none(&registry);
         }
 
         // Bounded, as the images may never have been loaded: a page's read is not held by a load until the deadline.
@@ -240,7 +255,7 @@ impl DockerState {
                     "the images could not be read: no app shows an update"
                 );
 
-                return BTreeSet::new();
+                return Outdated::none(&registry);
             }
             Err(_) => {
                 tracing::debug!(
@@ -249,11 +264,14 @@ impl DockerState {
                     "the images were not read in time: no app shows an update until they load"
                 );
 
-                return BTreeSet::new();
+                return Outdated::none(&registry);
             }
         };
 
-        registry.outdated(&Self::registry_images(containers, apps, &digests))
+        Outdated {
+            apps: registry.outdated(&Self::registry_images(containers, apps, &digests)),
+            version: images_version(Some(&digests), &registry),
+        }
     }
 
     /// The images that the containers of the installed `apps` run, of `digests`, each app given with the services its
@@ -331,6 +349,25 @@ impl DockerState {
     /// The changes from now on.
     pub(crate) fn subscribe(&self) -> broadcast::Receiver<DockerChange> {
         self.changes.subscribe()
+    }
+}
+
+/// The installed apps that have an update, and the version of the images they were found from.
+#[derive(Debug)]
+pub(crate) struct Outdated {
+    /// The apps, by id.
+    pub(crate) apps: BTreeSet<String>,
+    /// The version of [`Shown::Images`](hangar_api::Shown::Images) as read.
+    pub(crate) version: String,
+}
+
+impl Outdated {
+    /// No app, from what the `registry` served and no image digest read.
+    fn none(registry: &RegistryDigests) -> Self {
+        Self {
+            apps: BTreeSet::new(),
+            version: images_version(None, registry),
+        }
     }
 }
 
@@ -564,7 +601,7 @@ mod tests {
 
         // As a page's projects() and project() read it, twice: the images' load runs on behind.
         for _ in 0..2 {
-            assert!(state.outdated(&kept, &[]).await.is_empty());
+            assert!(state.outdated(&kept, &[]).await.apps.is_empty());
         }
 
         // A load that hangs fails after the client's three attempts of 30 s: each read would wait for it.

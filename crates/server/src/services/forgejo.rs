@@ -108,6 +108,8 @@ impl Card for Forgejo {
 
     const NAME: &'static str = "Forgejo";
 
+    const SERVICE: &'static str = "forgejo";
+
     fn options<'a>(found: Declared<'a>) -> Option<Option<&'a [String]>> {
         match found {
             Declared::Forgejo { owners, .. } => Some(owners),

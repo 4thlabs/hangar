@@ -206,7 +206,8 @@ async fn gives_the_parts_a_read_asks_and_only_those() -> quoll::Result<()> {
                 latest: None,
             },
         )
-        .await?;
+        .await?
+        .value;
 
     assert_eq!(
         counted,
@@ -231,7 +232,8 @@ async fn gives_the_parts_a_read_asks_and_only_those() -> quoll::Result<()> {
                 latest: limit(100),
             },
         )
-        .await?;
+        .await?
+        .value;
 
     assert_eq!(
         latest,
@@ -300,7 +302,7 @@ async fn serves_a_fresh_card_as_it_is_and_resolves_a_new_one_from_env_global_as_
         counts: false,
         latest: limit(10),
     };
-    let first = server.api().services().jellyfin(&key, counted).await?;
+    let first = server.api().services().jellyfin(&key, counted).await?.value;
 
     // A key Jellyfin refuses, edited by hand: the watcher sees it, and a new card resolves it.
     fixture.env("JELLYFIN_API_KEY=edited-key\n");
@@ -317,7 +319,7 @@ async fn serves_a_fresh_card_as_it_is_and_resolves_a_new_one_from_env_global_as_
     );
 
     assert_eq!(
-        server.api().services().jellyfin(&key, counted).await?,
+        server.api().services().jellyfin(&key, counted).await?.value,
         first,
         "a fresh card is served as it is, whatever the key now"
     );
@@ -353,7 +355,8 @@ async fn makes_the_calls_of_each_card_and_keeps_two_services_and_two_users_apart
             .api()
             .services()
             .jellyfin(&placement.key, read)
-            .await?;
+            .await?
+            .value;
 
         movies.push(data.counts.map(|counts| counts.movies));
     }

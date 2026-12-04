@@ -211,9 +211,9 @@ impl ComposeState {
             .ok_or_else(|| ErrorCode::UnknownBatch { batch: id }.into())
     }
 
-    /// The batches kept, by id.
-    pub(crate) fn kept(&self) -> Vec<Arc<KeptBatch>> {
-        self.batches().values().cloned().collect()
+    /// The batches kept, by id, as the listing shows them.
+    pub(crate) fn views(&self) -> Vec<hangar_api::ComposeBatch> {
+        self.batches().values().map(|kept| kept.view()).collect()
     }
 
     /// The answer of a batch of `command` over `apps` that the core refused before any app ran.

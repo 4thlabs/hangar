@@ -27,7 +27,7 @@ pub enum SwarmLocalState {
 }
 
 /// Whether the swarm runs a stack this node could remove, as [`Docker::stack_presence`] reads it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum StackPresence {
     /// This node is a manager, and the swarm runs the stack.
     Runs,
@@ -45,7 +45,7 @@ pub enum StackPresence {
 }
 
 /// The swarm as this node's daemon sees it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SwarmView {
     /// The node is in no working swarm: none at all, or one it is joining, locked or failed in.
     Outside {
@@ -65,7 +65,7 @@ pub enum SwarmView {
 }
 
 /// The whole cluster, as only a manager's daemon can describe it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct SwarmCluster {
     /// Its id.
@@ -82,7 +82,7 @@ pub struct SwarmCluster {
 }
 
 /// One member of the cluster.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct SwarmNode {
     /// Its id.
@@ -91,8 +91,8 @@ pub struct SwarmNode {
     pub hostname: String,
     /// Its role, status, availability and membership of the Raft group.
     pub state: NodeState,
-    /// Its CPUs, a fraction for a limit below one.
-    pub cpus: f64,
+    /// Its CPUs, in billionths of one, as the daemon counts them: [`cpus`](Self::cpus) gives them as a number.
+    pub nano_cpus: u64,
     /// Its memory, in bytes.
     pub memory_bytes: u64,
     /// The version of its daemon.
@@ -221,17 +221,11 @@ impl SwarmNode {
         let state = NodeState::of(node);
         let resources = &node.description.resources;
 
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "a node's billionths of a CPU are far below 2^52"
-        )]
-        let cpus = resources.nano_cpus as f64 / 1e9;
-
         Self {
             id: node.id.clone(),
             hostname: hostname(node).to_owned(),
             state,
-            cpus,
+            nano_cpus: resources.nano_cpus,
             memory_bytes: resources.memory_bytes,
             engine_version: node.description.engine.engine_version.clone(),
             labels: node.spec.labels.clone().unwrap_or_default(),
@@ -242,6 +236,18 @@ impl SwarmNode {
                 .count(),
             actions: state.actions(managers),
         }
+    }
+
+    /// Its CPUs, a fraction for a limit below one.
+    #[must_use]
+    pub fn cpus(&self) -> f64 {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a node's billionths of a CPU are far below 2^52"
+        )]
+        let cpus = self.nano_cpus as f64 / 1e9;
+
+        cpus
     }
 }
 
@@ -583,7 +589,7 @@ mod tests {
         );
         assert_eq!(zeta.state.availability, NodeAvailability::Drain);
         assert!(zeta.labels.is_empty());
-        assert!((zeta.cpus - 4.0).abs() < f64::EPSILON);
+        assert!((zeta.cpus() - 4.0).abs() < f64::EPSILON);
         assert_eq!(zeta.memory_bytes, 8);
     }
 

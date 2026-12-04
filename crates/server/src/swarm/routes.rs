@@ -2,7 +2,7 @@
 
 use hangar_api::{
     JoinCommands, JoinRole, LogEvent, NodeChange, NodeLabelChanges, StackDeployEvent, StackTask,
-    SwarmInit, SwarmJoin, SwarmServer, SwarmView,
+    SwarmInit, SwarmJoin, SwarmServer, SwarmView, Versioned,
 };
 use http::header::CACHE_CONTROL;
 use quoll::{Events, Response, Result};
@@ -11,7 +11,7 @@ use crate::App;
 use crate::auth::SignedIn;
 
 impl SwarmServer for App {
-    async fn view(&self, _: &SignedIn) -> Result<Response<SwarmView>> {
+    async fn view(&self, _: &SignedIn) -> Result<Response<Versioned<SwarmView>>> {
         Ok(Response::new(self.swarm.view().await?))
     }
 

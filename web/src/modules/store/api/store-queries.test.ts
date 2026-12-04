@@ -8,7 +8,7 @@ import {
   getStoreInstallMockHandler,
   getStoreUninstallMockHandler,
 } from "#libs/api/mock";
-import { countCalls, network, problem } from "#mock/network.ts";
+import { countCalls, network, problem, versioned } from "#mock/network.ts";
 import { allDockerQueries, dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { storeMutations, storeQueries } from "#modules/store/api/store-queries.ts";
 
@@ -17,7 +17,7 @@ async function dockerShown() {
   const calls = countCalls();
   const client = createQueryClient();
 
-  network.use(getDockerProjectsMockHandler([]));
+  network.use(getDockerProjectsMockHandler(versioned([])));
 
   const stop = new QueryObserver(client, dockerQueries.projects()).subscribe(() => {});
 
@@ -73,7 +73,7 @@ describe("storeMutations", () => {
       getDockerProjectsMockHandler(async () => {
         await answered;
 
-        return [];
+        return versioned([]);
       }),
     );
 

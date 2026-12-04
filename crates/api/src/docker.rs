@@ -7,6 +7,8 @@ use quoll::Events;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::Versioned;
+
 /// How a compose project, or one of its services, runs as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -248,11 +250,13 @@ quoll::group! {
     /// which the daemon's events keep fresh.
     #[auth(crate::Session)]
     pub group Docker {
-        /// Every installed app, by name, with no container yet or not: one never started is stopped.
-        GET "/docker/apps" => projects() -> Vec<ProjectSummary>;
+        /// Every installed app, by name, with no container yet or not: one never started is stopped. Its versions are
+        /// those of the containers and the images.
+        GET "/docker/apps" => projects() -> Versioned<Vec<ProjectSummary>>;
 
-        /// An installed app with its services and containers. A 404 for an app that is not installed.
-        GET "/docker/apps/{project}" => project(project: &str) -> ProjectDetail;
+        /// An installed app with its services and containers. A 404 for an app that is not installed. Its versions
+        /// are those of the containers and the images.
+        GET "/docker/apps/{project}" => project(project: &str) -> Versioned<ProjectDetail>;
 
         /// The log of a container of an app, followed: its last 200 lines, then each new one, and an `end` once the
         /// container stops. A 404 for an id that is not that of a container of the app, 12 to 64 hexadecimal digits.
@@ -264,7 +268,7 @@ quoll::group! {
         /// ends it with a problem.
         GET "/docker/stats" => stats() -> Events<StatsFrame>;
 
-        /// The usage of the whole host.
-        GET "/docker/overview" => overview() -> DockerOverview;
+        /// The usage of the whole host. Its version is the overview's.
+        GET "/docker/overview" => overview() -> Versioned<DockerOverview>;
     }
 }

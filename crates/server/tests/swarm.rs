@@ -405,7 +405,7 @@ async fn lists_the_stacks_with_the_installed_swarm_apps_none_runs_yet() {
     let (_daemon, docker_host) = FakeDaemon::serve().await;
     let api = fixture.serve(&docker_host, "none").await;
 
-    let SwarmView::Manager(cluster) = api.swarm().view().await.expect("the swarm") else {
+    let SwarmView::Manager(cluster) = api.swarm().view().await.expect("the swarm").value else {
         panic!("a manager's view");
     };
     let stacks: Vec<(&str, StackHealth, bool)> = cluster
@@ -481,7 +481,7 @@ async fn tells_a_node_in_no_swarm_and_creates_one() {
     let api = fixture.serve(&docker_host, "none").await;
 
     assert_eq!(
-        api.swarm().view().await.expect("the swarm"),
+        api.swarm().view().await.expect("the swarm").value,
         SwarmView::Inactive
     );
 

@@ -17,7 +17,7 @@ pub struct JellyfinRead {
 }
 
 /// Jellyfin's parts, those the read asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct JellyfinData {
     /// What the server holds, when the read asked.
     pub counts: Option<JellyfinCounts>,
@@ -39,7 +39,7 @@ pub struct JellyfinCounts {
 }
 
 /// An item of Jellyfin's, as Jellyfin gives it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct JellyfinItem {
     /// Its id.

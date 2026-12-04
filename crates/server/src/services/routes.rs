@@ -4,7 +4,7 @@ use hangar_api::{
     BackrestData, BackrestRead, BeszelData, BeszelRead, FinnhubData, FinnhubRead, ForgejoData,
     ForgejoRead, FrigateData, FrigateRead, GithubData, GithubRead, GluetunData, GluetunRead,
     JellyfinData, JellyfinRead, MinifluxData, MinifluxRead, ServicesServer, TcgCollectorData,
-    TcgCollectorRead,
+    TcgCollectorRead, Versioned,
 };
 use http::header::CACHE_CONTROL;
 use quoll::{Bytes, Response, Result};
@@ -19,7 +19,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: BackrestRead,
-    ) -> Result<Response<BackrestData>> {
+    ) -> Result<Response<Versioned<BackrestData>>> {
         Ok(Response::new(
             self.services.backrest.get(&widget, read).await?,
         ))
@@ -30,7 +30,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: BeszelRead,
-    ) -> Result<Response<BeszelData>> {
+    ) -> Result<Response<Versioned<BeszelData>>> {
         Ok(Response::new(
             self.services.beszel.get(&widget, read).await?,
         ))
@@ -41,7 +41,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: FinnhubRead,
-    ) -> Result<Response<FinnhubData>> {
+    ) -> Result<Response<Versioned<FinnhubData>>> {
         Ok(Response::new(
             self.services.finnhub.get(&widget, read).await?,
         ))
@@ -52,7 +52,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: ForgejoRead,
-    ) -> Result<Response<ForgejoData>> {
+    ) -> Result<Response<Versioned<ForgejoData>>> {
         Ok(Response::new(
             self.services.forgejo.get(&widget, read).await?,
         ))
@@ -63,7 +63,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: FrigateRead,
-    ) -> Result<Response<FrigateData>> {
+    ) -> Result<Response<Versioned<FrigateData>>> {
         Ok(Response::new(
             self.services.frigate.get(&widget, read).await?,
         ))
@@ -74,7 +74,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: GithubRead,
-    ) -> Result<Response<GithubData>> {
+    ) -> Result<Response<Versioned<GithubData>>> {
         Ok(Response::new(
             self.services.github.get(&widget, read).await?,
         ))
@@ -85,7 +85,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: GluetunRead,
-    ) -> Result<Response<GluetunData>> {
+    ) -> Result<Response<Versioned<GluetunData>>> {
         Ok(Response::new(
             self.services.gluetun.get(&widget, read).await?,
         ))
@@ -96,7 +96,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: JellyfinRead,
-    ) -> Result<Response<JellyfinData>> {
+    ) -> Result<Response<Versioned<JellyfinData>>> {
         Ok(Response::new(
             self.services.jellyfin.get(&widget, read).await?,
         ))
@@ -107,7 +107,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: MinifluxRead,
-    ) -> Result<Response<MinifluxData>> {
+    ) -> Result<Response<Versioned<MinifluxData>>> {
         Ok(Response::new(
             self.services.miniflux.get(&widget, read).await?,
         ))
@@ -118,7 +118,7 @@ impl ServicesServer for App {
         _: &SignedIn,
         widget: String,
         read: TcgCollectorRead,
-    ) -> Result<Response<TcgCollectorData>> {
+    ) -> Result<Response<Versioned<TcgCollectorData>>> {
         Ok(Response::new(
             self.services.tcg_collector.get(&widget, read).await?,
         ))

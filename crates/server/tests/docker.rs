@@ -549,7 +549,7 @@ async fn projects_until(
 ) -> quoll::Result<Vec<ProjectSummary>> {
     within("the apps", async {
         loop {
-            let apps = api.docker().projects().await?;
+            let apps = api.docker().projects().await?.value;
 
             if done(&apps) {
                 return Ok(apps);
@@ -593,8 +593,8 @@ async fn lists_the_installed_apps_with_their_icon_and_category_and_details_one()
     let (server, _) = fixture.serve(docker(&docker_host)).await;
     let api = server.api();
 
-    let projects = api.docker().projects().await?;
-    let detail = api.docker().project("alpha").await?;
+    let projects = api.docker().projects().await?.value;
+    let detail = api.docker().project("alpha").await?.value;
 
     assert_eq!(projects.len(), 1, "beta is not installed: {projects:?}");
     assert_eq!(projects[0].name, "alpha");
@@ -630,7 +630,7 @@ async fn files_the_apps_in_the_categories_of_hangar_yml_as_it_changes_by_hand_or
     let (server, _) = fixture.serve(docker(&docker_host)).await;
     let api = server.api();
     let category = async || {
-        let projects = api.docker().projects().await?;
+        let projects = api.docker().projects().await?.value;
 
         Ok::<_, quoll::Error>(
             projects[0]
@@ -700,7 +700,7 @@ async fn details_an_app_installed_but_never_started_as_stopped_with_no_service()
         .retain(|container| container["Id"] != alpha_id());
 
     let (server, _) = fixture.serve(docker(&docker_host)).await;
-    let detail = server.api().docker().project("alpha").await?;
+    let detail = server.api().docker().project("alpha").await?.value;
 
     assert_eq!(detail.summary.name, "alpha");
     assert_eq!(detail.summary.status, ProjectStatus::Stopped);
@@ -732,7 +732,7 @@ async fn reads_the_containers_once_then_again_when_an_event_says_they_changed() 
 
     daemon.set_state(&alpha_id(), "exited");
 
-    let kept = api.docker().projects().await?;
+    let kept = api.docker().projects().await?.value;
 
     assert_eq!(
         kept[0].status,
@@ -912,7 +912,7 @@ async fn gives_the_usage_of_the_whole_host() -> quoll::Result<()> {
     let (_, docker_host, _events) = FakeDaemon::serve().await;
     let (server, _) = fixture.serve(docker(&docker_host)).await;
 
-    let overview = server.api().docker().overview().await?;
+    let overview = server.api().docker().overview().await?.value;
 
     assert_eq!(
         (overview.version.as_str(), overview.memory),
@@ -979,7 +979,7 @@ async fn lists_an_app_installed_at_once() -> quoll::Result<()> {
     let (server, _) = fixture.serve(docker(&docker_host)).await;
     let api = server.api();
 
-    assert_eq!(api.docker().projects().await?.len(), 1);
+    assert_eq!(api.docker().projects().await?.value.len(), 1);
 
     let installed = reqwest::Client::new()
         .post(format!("{}/api/store/apps/beta/install", server.url))
@@ -990,7 +990,7 @@ async fn lists_an_app_installed_at_once() -> quoll::Result<()> {
         .expect("the server answers");
 
     assert_eq!(installed.status(), StatusCode::OK);
-    assert_eq!(api.docker().projects().await?.len(), 2);
+    assert_eq!(api.docker().projects().await?.value.len(), 2);
     Ok(())
 }
 
@@ -1041,7 +1041,7 @@ async fn serves_the_apps_at_once_after_two_hours_with_no_event_nor_read() -> quo
         .await
         .expect("served at once")?;
 
-    assert_eq!(apps[0].name, "alpha");
+    assert_eq!(apps.value[0].name, "alpha");
     drop(gate);
     clock.abort();
     Ok(())
@@ -1068,7 +1068,7 @@ async fn serves_the_swarm_at_once_after_two_hours_with_no_read_and_reads_it_agai
         .await
         .expect("served at once")?;
 
-    assert_eq!(view, SwarmView::Inactive);
+    assert_eq!(view.value, SwarmView::Inactive);
     drop(gate);
     daemon
         .answered(|daemon| daemon.loads().swarm > loaded)
@@ -1475,16 +1475,26 @@ async fn told(changes: &mut quoll::Events<Change>, wait: Duration) -> Vec<Change
     told
 }
 
-/// A change of `shown`, `failing` or not.
+/// A change of `shown`, `failing` or not, its version left out: the tests of the versions check them.
 fn change(shown: Shown, failing: bool) -> Change {
-    Change { shown, failing }
+    Change {
+        shown,
+        failing,
+        version: None,
+    }
 }
 
-/// The changes of `shown` among `told`.
+/// `told`, its version left out.
+fn unversioned(told: Change) -> Change {
+    change(told.shown, told.failing)
+}
+
+/// The changes of `shown` among `told`, their versions left out.
 fn of(told: &[Change], shown: &Shown) -> Vec<Change> {
     told.iter()
         .filter(|change| change.shown == *shown)
         .cloned()
+        .map(unversioned)
         .collect()
 }
 
@@ -1510,10 +1520,12 @@ async fn tells_a_stream_the_state_of_each_value_at_its_open_and_the_swarm_only_w
     tokio::time::sleep(Duration::from_secs(3)).await;
 
     let mut page = follow(&api, false).await;
-    let mut told_page = told(&mut page, Duration::from_secs(1)).await;
+    let told_page = told(&mut page, Duration::from_secs(1)).await;
     let mut cluster = follow(&api, true).await;
-    let mut told_cluster = told(&mut cluster, Duration::from_secs(1)).await;
+    let told_cluster = told(&mut cluster, Duration::from_secs(1)).await;
     let key = |change: &Change| format!("{:?}", change.shown);
+    let mut told_page: Vec<Change> = told_page.into_iter().map(unversioned).collect();
+    let mut told_cluster: Vec<Change> = told_cluster.into_iter().map(unversioned).collect();
 
     told_page.sort_by_key(key);
     told_cluster.sort_by_key(key);
@@ -1708,7 +1720,7 @@ async fn tells_the_containers_as_an_app_is_installed_or_hangar_yml_changes_by_ha
     })
     .await?;
 
-    assert_eq!(edited, change(Shown::Containers, false));
+    assert_eq!(unversioned(edited), change(Shown::Containers, false));
 
     let installed = reqwest::Client::new()
         .post(format!("{}/api/store/apps/beta/install", server.url))
@@ -1771,5 +1783,94 @@ async fn tells_the_containers_as_the_apps_read_whole_after_a_stream_opened_on_ap
         [change(Shown::Containers, false)],
         "told as the apps read whole"
     );
+    Ok(())
+}
+
+/// The version `told` gives of `shown`, the last told of it.
+fn told_version(told: &[Change], shown: &Shown) -> Option<String> {
+    told.iter()
+        .rev()
+        .find(|change| change.shown == *shown)
+        .and_then(|change| change.version.clone())
+}
+
+#[tokio::test(start_paused = true)]
+async fn tells_each_value_at_the_version_its_next_read_gives_the_same_through_an_equal_reload()
+-> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock(FINE);
+
+    app.start().await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    let mut changes = follow(&api, true).await;
+    let state = told(&mut changes, Duration::from_secs(1)).await;
+    let projects = api.docker().projects().await?;
+    let project = api.docker().project("alpha").await?;
+    let overview = api.docker().overview().await?;
+    let swarm = api.swarm().view().await?;
+    let containers = told_version(&state, &Shown::Containers);
+
+    assert!(containers.is_some(), "{state:?}");
+    assert_eq!(containers.as_deref(), projects.version(&Shown::Containers));
+    assert_eq!(containers.as_deref(), project.version(&Shown::Containers));
+    assert_eq!(
+        containers.as_deref(),
+        swarm.version(&Shown::Containers),
+        "the swarm lists the installed apps"
+    );
+    assert_eq!(
+        told_version(&state, &Shown::Images).as_deref(),
+        projects.version(&Shown::Images)
+    );
+    assert_eq!(
+        told_version(&state, &Shown::Overview).as_deref(),
+        overview.version(&Shown::Overview)
+    );
+    assert_eq!(
+        told_version(&state, &Shown::Swarm).as_deref(),
+        swarm.version(&Shown::Swarm)
+    );
+
+    // Reloaded, the same containers: nothing told, the same version read.
+    events.send(alpha_died()).expect("the daemon follows");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    assert!(
+        of(
+            &told(&mut changes, Duration::from_secs(1)).await,
+            &Shown::Containers
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        api.docker().projects().await?.version(&Shown::Containers),
+        containers.as_deref(),
+        "an equal reload keeps the version"
+    );
+
+    // Changed: another version, told, which the read that shows the change gives.
+    daemon.set_state(&alpha_id(), "exited");
+    events.send(alpha_died()).expect("the daemon follows");
+
+    let changed = told(&mut changes, Duration::from_secs(2)).await;
+    let read = api.docker().projects().await?;
+    let alpha = read
+        .value
+        .iter()
+        .find(|project| project.name == "alpha")
+        .expect("alpha is listed");
+
+    assert_eq!(alpha.running_count, 0, "the read shows the change");
+    assert_ne!(told_version(&changed, &Shown::Containers), containers);
+    assert_eq!(
+        told_version(&changed, &Shown::Containers).as_deref(),
+        read.version(&Shown::Containers),
+        "the version of the containers the read served"
+    );
+    clock.abort();
     Ok(())
 }

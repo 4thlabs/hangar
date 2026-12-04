@@ -12,7 +12,7 @@ pub struct BackrestRead {
 }
 
 /// Backrest's parts, those the read asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BackrestData {
     /// Its repositories, in Backrest's order, when the read asked.
@@ -20,7 +20,7 @@ pub struct BackrestData {
 }
 
 /// A repository of Backrest's, and its last backup.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BackrestRepository {
     /// Its id.

@@ -25,6 +25,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 
+use crate::Versioned;
+
 pub use backrest::*;
 pub use beszel::*;
 pub use finnhub::*;
@@ -109,39 +111,39 @@ quoll::group! {
     /// called without a reader, or a page that follows the card (`POST /follow`), which reloads it at 9/10 of its
     /// `ttl`. A 404 for a key the dashboard does not place, or that of a widget of
     /// another service; a 400 for a read the query cannot hold, as a limit past its part's; a 502 when the service did
-    /// not answer a part asked, and no card is kept.
+    /// not answer a part asked, and no card is kept. A card's version is that of the card it answers.
     #[auth(crate::Session)]
     pub group Services {
         /// Backrest's repositories, and how their backups went.
-        GET "/services/backrest/{widget}" => backrest(widget: &str, query read: BackrestRead) -> BackrestData;
+        GET "/services/backrest/{widget}" => backrest(widget: &str, query read: BackrestRead) -> Versioned<BackrestData>;
 
         /// The systems a Beszel hub monitors.
-        GET "/services/beszel/{widget}" => beszel(widget: &str, query read: BeszelRead) -> BeszelData;
+        GET "/services/beszel/{widget}" => beszel(widget: &str, query read: BeszelRead) -> Versioned<BeszelData>;
 
         /// Stock quotes from Finnhub's public API, for the widget's symbols.
-        GET "/services/finnhub/{widget}" => finnhub(widget: &str, query read: FinnhubRead) -> FinnhubData;
+        GET "/services/finnhub/{widget}" => finnhub(widget: &str, query read: FinnhubRead) -> Versioned<FinnhubData>;
 
         /// Forgejo's repositories, and the runs of Forgejo Actions that have not finished.
-        GET "/services/forgejo/{widget}" => forgejo(widget: &str, query read: ForgejoRead) -> ForgejoData;
+        GET "/services/forgejo/{widget}" => forgejo(widget: &str, query read: ForgejoRead) -> Versioned<ForgejoData>;
 
         /// How Frigate's detection runs, and its latest events.
-        GET "/services/frigate/{widget}" => frigate(widget: &str, query read: FrigateRead) -> FrigateData;
+        GET "/services/frigate/{widget}" => frigate(widget: &str, query read: FrigateRead) -> Versioned<FrigateData>;
 
         /// The latest release of the widget's repositories, from GitHub's public API.
-        GET "/services/github/{widget}" => github(widget: &str, query read: GithubRead) -> GithubData;
+        GET "/services/github/{widget}" => github(widget: &str, query read: GithubRead) -> Versioned<GithubData>;
 
         /// Where gluetun's tunnel exits.
-        GET "/services/gluetun/{widget}" => gluetun(widget: &str, query read: GluetunRead) -> GluetunData;
+        GET "/services/gluetun/{widget}" => gluetun(widget: &str, query read: GluetunRead) -> Versioned<GluetunData>;
 
         /// What a Jellyfin server holds, and what was added to it last.
-        GET "/services/jellyfin/{widget}" => jellyfin(widget: &str, query read: JellyfinRead) -> JellyfinData;
+        GET "/services/jellyfin/{widget}" => jellyfin(widget: &str, query read: JellyfinRead) -> Versioned<JellyfinData>;
 
         /// How many of Miniflux's entries are unread, and the newest.
-        GET "/services/miniflux/{widget}" => miniflux(widget: &str, query read: MinifluxRead) -> MinifluxData;
+        GET "/services/miniflux/{widget}" => miniflux(widget: &str, query read: MinifluxRead) -> Versioned<MinifluxData>;
 
         /// The cards tcg-collector follows for the widget, and their prices.
         GET "/services/tcg-collector/{widget}"
-            => tcg_collector(widget: &str, query read: TcgCollectorRead) -> TcgCollectorData;
+            => tcg_collector(widget: &str, query read: TcgCollectorRead) -> Versioned<TcgCollectorData>;
 
         /// An image a part named, by the id the server wrote, as `poster.6c1e2f0a9b`, fetched from the service of the
         /// widget placed as `widget`. Kept a day by the browser. A 404 for an id the server would not write, for an

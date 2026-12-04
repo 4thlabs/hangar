@@ -21,7 +21,7 @@ import {
   getEditorReadMockHandler,
   getEditorWriteMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, feed, network, problem } from "#mock/network.ts";
+import { coded, countCalls, feed, network, problem, versioned } from "#mock/network.ts";
 import { renderAt, renderInBrowserAt } from "#mock/page.tsx";
 import { mayLeave } from "#modules/common/helpers/may-leave.ts";
 
@@ -105,7 +105,7 @@ function editor({ list = alpha, sources = files, docker = () => running }: Edito
   const stats = feed<StatsFrame>("/api/docker/stats");
 
   network.use(
-    getDockerProjectMockHandler(docker),
+    getDockerProjectMockHandler(() => versioned(docker())),
     stats.handler,
     getEditorFilesMockHandler(list),
     getEditorReadMockHandler(({ request }): AppFile => {

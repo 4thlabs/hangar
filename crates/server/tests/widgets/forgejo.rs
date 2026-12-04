@@ -333,7 +333,12 @@ async fn ci(url: &str, owners: Option<&str>, read: ForgejoRead) -> quoll::Result
     let server = fixture.serve().await;
     let key = server.key("forgejo-ci").await;
 
-    server.api().services().forgejo(&key, read).await
+    server
+        .api()
+        .services()
+        .forgejo(&key, read)
+        .await
+        .map(|card| card.value)
 }
 
 /// The runs of `ana/hangar` that have not finished, as Forgejo lists them.
@@ -664,13 +669,13 @@ async fn logs_each_failed_load_of_a_card_once_whether_a_reader_waited_for_it_or_
         .into_iter()
         .map(|placement| placement.key)
         .collect();
-    let card = services.forgejo(&keys[0], BOTH).await?;
+    let card = services.forgejo(&keys[0], BOTH).await?.value;
 
     // A reload behind the stale card, which no reader waits for.
     down.set();
     advance(Duration::from_secs(61)).await;
     assert_eq!(
-        services.forgejo(&keys[0], BOTH).await?,
+        services.forgejo(&keys[0], BOTH).await?.value,
         card,
         "served stale"
     );
@@ -705,10 +710,15 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
 
     let server = fixture.serve().await;
     let key = server.key("forgejo-ci").await;
-    let card = server.api().services().forgejo(&key, BOTH).await?;
+    let card = server.api().services().forgejo(&key, BOTH).await?.value;
 
     keeps_through_a_failed_reload(&down, 1, Duration::from_secs(60), &card, || async {
-        server.api().services().forgejo(&key, BOTH).await
+        server
+            .api()
+            .services()
+            .forgejo(&key, BOTH)
+            .await
+            .map(|card| card.value)
     })
     .await;
     Ok(())
@@ -733,7 +743,8 @@ async fn reads_each_card_s_runs_in_its_own_load() -> quoll::Result<()> {
             .api()
             .services()
             .forgejo(&placement.key, BOTH)
-            .await?;
+            .await?
+            .value;
 
         assert_eq!(data.runs, Some(active_runs()));
     }
@@ -803,10 +814,15 @@ async fn keeps_a_card_whole_through_a_reload_whose_every_owner_is_refused() -> q
 
     let server = fixture.serve().await;
     let key = server.key("forgejo-ci").await;
-    let card = server.api().services().forgejo(&key, BOTH).await?;
+    let card = server.api().services().forgejo(&key, BOTH).await?.value;
 
     keeps_through_a_failed_reload(&refused, 2, Duration::from_secs(60), &card, || async {
-        server.api().services().forgejo(&key, BOTH).await
+        server
+            .api()
+            .services()
+            .forgejo(&key, BOTH)
+            .await
+            .map(|card| card.value)
     })
     .await;
     Ok(())

@@ -12,7 +12,7 @@ pub struct GithubRead {
 }
 
 /// GitHub's parts, those the read asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GithubData {
     /// The releases, in the order `hangar.yml` lists the repositories: a repository with none, renamed, or private is
@@ -21,7 +21,7 @@ pub struct GithubData {
 }
 
 /// A release of a GitHub repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GithubRelease {
     /// The repository, `owner/repo`, as `hangar.yml` names it.

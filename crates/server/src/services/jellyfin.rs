@@ -95,6 +95,8 @@ impl Card for Jellyfin {
 
     const NAME: &'static str = "Jellyfin";
 
+    const SERVICE: &'static str = "jellyfin";
+
     fn options<'a>(found: Declared<'a>) -> Option<&'a str> {
         match found {
             Declared::Jellyfin { user, .. } => Some(user),

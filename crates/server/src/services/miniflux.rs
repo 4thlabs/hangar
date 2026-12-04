@@ -67,6 +67,8 @@ impl Card for Miniflux {
 
     const NAME: &'static str = "Miniflux";
 
+    const SERVICE: &'static str = "miniflux";
+
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {
             Declared::Miniflux(_) => Some(()),

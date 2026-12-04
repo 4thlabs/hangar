@@ -4,7 +4,7 @@ import { createElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "#libs/api";
 import { getConfigSaveMockHandler, getDockerProjectsMockHandler } from "#libs/api/mock";
-import { countCalls, network } from "#mock/network.ts";
+import { countCalls, network, versioned } from "#mock/network.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { settingsMutations } from "#modules/settings/api/settings-queries.ts";
 import { useSyncEnd } from "#modules/settings/hooks/use-sync-end.ts";
@@ -14,7 +14,7 @@ async function dockerShown() {
   const calls = countCalls();
   const client = createQueryClient();
 
-  network.use(getDockerProjectsMockHandler([]));
+  network.use(getDockerProjectsMockHandler(versioned([])));
 
   const stop = new QueryObserver(client, dockerQueries.projects()).subscribe(() => {});
 

@@ -29,7 +29,7 @@ import {
   getDockerProjectMockHandler,
   getDockerProjectsMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, events, feed, network, problem } from "#mock/network.ts";
+import { coded, countCalls, events, feed, network, problem, versioned } from "#mock/network.ts";
 import { FakeEventSource, renderAt, stubEventSource } from "#mock/page.tsx";
 import { composeCommandLine } from "#modules/common/helpers/compose-actions.ts";
 
@@ -157,10 +157,10 @@ function appsPages() {
   const stats = feed<StatsFrame>("/api/docker/stats");
 
   network.use(
-    getDockerProjectsMockHandler(projects),
-    getDockerProjectMockHandler(alpha),
-    getDockerOverviewMockHandler(host),
-    getComposeBatchesMockHandler([]),
+    getDockerProjectsMockHandler(versioned(projects)),
+    getDockerProjectMockHandler(versioned(alpha)),
+    getDockerOverviewMockHandler(versioned(host)),
+    getComposeBatchesMockHandler(versioned([])),
     getBackupsStatusMockHandler(noBackups),
     stats.handler,
   );
@@ -243,7 +243,7 @@ describe("/apps", () => {
     const outdated = [...projects.slice(0, 2), { ...project("frigate", "unhealthy"), updateAvailable: true }];
 
     appsPages();
-    network.use(getDockerProjectsMockHandler(outdated));
+    network.use(getDockerProjectsMockHandler(versioned(outdated)));
     renderAt("/apps?update=available");
 
     await screen.findByText("frigate");
@@ -318,7 +318,10 @@ describe("/apps", () => {
     let answer: (read: ProjectSummary[]) => void = () => {};
 
     appsPages();
-    network.use(getDockerProjectsMockHandler(() => new Promise<ProjectSummary[]>(resolve => (answer = resolve))));
+    network.use(
+      getDockerProjectsMockHandler(() => new Promise<ProjectSummary[]>(resolve => (answer = resolve)).then(versioned)),
+    );
+
     renderAt("/apps");
 
     const loader = await screen.findByText("Reading Docker…");
@@ -339,7 +342,10 @@ describe("/apps", () => {
     let answer: (read: ProjectSummary[]) => void = () => {};
 
     appsPages();
-    network.use(getDockerProjectsMockHandler(() => new Promise<ProjectSummary[]>(resolve => (answer = resolve))));
+    network.use(
+      getDockerProjectsMockHandler(() => new Promise<ProjectSummary[]>(resolve => (answer = resolve)).then(versioned)),
+    );
+
     renderAt("/apps");
 
     expect(await screen.findByText("No selection")).toBeDefined();
@@ -398,7 +404,7 @@ describe("/apps", () => {
     const calls = countCalls();
 
     appsPages();
-    network.use(getDockerProjectsMockHandler(() => [project("jellyfin", status)]));
+    network.use(getDockerProjectsMockHandler(() => versioned([project("jellyfin", status)])));
     renderAt("/apps");
     await screen.findByText("Running");
 
@@ -428,7 +434,7 @@ describe("/apps", () => {
           });
         }
 
-        return [project("jellyfin", status)];
+        return versioned([project("jellyfin", status)]);
       }),
     );
 
@@ -443,7 +449,7 @@ describe("/apps", () => {
     expect(await screen.findByText("Could not read the apps")).toBeDefined();
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
     // Kept, though the page shows why alone.
-    expect(queryClient.getQueryData(getDockerProjectsQueryKey())).toEqual([project("jellyfin", "running")]);
+    expect(queryClient.getQueryData(getDockerProjectsQueryKey())).toEqual(versioned([project("jellyfin", "running")]));
 
     isDown = false;
     status = "stopped";
@@ -512,7 +518,7 @@ describe("/apps/:project", () => {
   it("shows a loader past a delay while the app is read", async () => {
     appsPages();
     // Never answered.
-    network.use(getDockerProjectMockHandler(() => new Promise<ProjectDetail>(() => {})));
+    network.use(getDockerProjectMockHandler(() => new Promise<ProjectDetail>(() => {}).then(versioned)));
     renderAt("/apps/alpha");
 
     const loader = await screen.findByText("Reading Docker…");
@@ -525,7 +531,7 @@ describe("/apps/:project", () => {
     appsPages();
     // Neither answered.
     network.use(
-      getDockerProjectMockHandler(() => new Promise<ProjectDetail>(() => {})),
+      getDockerProjectMockHandler(() => new Promise<ProjectDetail>(() => {}).then(versioned)),
       getBackupsStatusMockHandler(() => new Promise<BackupStatus>(() => {})),
     );
 
@@ -598,7 +604,7 @@ describe("/apps/:project", () => {
     const calls = countCalls();
 
     appsPages();
-    network.use(getDockerProjectsMockHandler([alpha.summary]));
+    network.use(getDockerProjectsMockHandler(versioned([alpha.summary])));
     renderAt("/apps");
 
     const link = await screen.findByRole("link", { name: "alpha" });
@@ -644,7 +650,7 @@ describe("/apps/:project", () => {
     const outdated = { ...alpha, summary: { ...alpha.summary, updateAvailable: true } };
 
     appsPages();
-    network.use(getDockerProjectMockHandler(outdated));
+    network.use(getDockerProjectMockHandler(versioned(outdated)));
     renderAt("/apps/alpha");
 
     expect(await screen.findByText("Update available")).toBeDefined();
@@ -674,7 +680,7 @@ describe("/apps/:project", () => {
           throw notInstalled("alpha");
         }
 
-        return alpha;
+        return versioned(alpha);
       }),
     );
 
@@ -1137,7 +1143,7 @@ describe("compose commands", () => {
   it("finds a batch that runs again, and shows its output from its start", async () => {
     appsPages();
     network.use(
-      getComposeBatchesMockHandler([batch(4, { operation: "restart" }, ["alpha", "beta"])]),
+      getComposeBatchesMockHandler(versioned([batch(4, { operation: "restart" }, ["alpha", "beta"])])),
       getComposeOutputMockHandler(({ params }) =>
         params.id === "4"
           ? events<ComposeEvent>([
@@ -1199,7 +1205,7 @@ describe("compose commands", () => {
 
     appsPages();
 
-    network.use(getDockerProjectsMockHandler(() => listed));
+    network.use(getDockerProjectsMockHandler(() => versioned(listed)));
     renderAt("/apps");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select miniflux" }));
     fireEvent.click(screen.getByRole("button", { name: "Restart" }));
@@ -1226,9 +1232,9 @@ describe("compose commands", () => {
           throw problem(500, "the daemon went away");
         }
 
-        return alpha;
+        return versioned(alpha);
       }),
-      getComposeBatchesMockHandler([batch(4, { operation: "restart" }, ["alpha"])]),
+      getComposeBatchesMockHandler(versioned([batch(4, { operation: "restart" }, ["alpha"])])),
       getComposeOutputMockHandler(
         events<ComposeEvent>([
           { kind: "batch", ...batch(4, { operation: "restart" }, ["alpha"]) },
@@ -1257,7 +1263,7 @@ describe("compose commands", () => {
 
     appsPages();
 
-    network.use(getComposeBatchesMockHandler(() => listed));
+    network.use(getComposeBatchesMockHandler(() => versioned(listed)));
     renderAt("/apps/alpha");
     await screen.findByText("alpha-web-1");
 
@@ -1276,7 +1282,7 @@ describe("compose commands", () => {
     appsPages();
 
     network.use(
-      getDockerProjectsMockHandler(() => [project("jellyfin", status)]),
+      getDockerProjectsMockHandler(() => versioned([project("jellyfin", status)])),
       getComposeRunMockHandler(() =>
         events<ComposeEvent>([
           { kind: "batch", ...batch(1, { operation: "down" }, ["jellyfin"]) },

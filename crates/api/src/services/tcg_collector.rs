@@ -3,6 +3,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::Float;
+
 /// What a card reads of tcg-collector, in one call: each part asked is in the answer, the others are `null`. Both
 /// cover the cards the widget follows, in the order `hangar.yml` lists them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -15,7 +17,7 @@ pub struct TcgCollectorRead {
 }
 
 /// tcg-collector's parts, those the read asked for.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TcgCollectorData {
     /// The cards, when the read asked.
@@ -25,7 +27,7 @@ pub struct TcgCollectorData {
 }
 
 /// A card tcg-collector follows: a version of it, by its Cardmarket ids.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TcgFollowedCard {
     /// Cardmarket's game id: 1 for Magic, 21 for Star Wars Unlimited.
@@ -39,7 +41,7 @@ pub struct TcgFollowedCard {
 }
 
 /// A product of a game's catalog, with its latest prices.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TcgCard {
     /// Its name.
@@ -49,15 +51,15 @@ pub struct TcgCard {
     /// 1, 2... when its expansion has several products of its name, Cardmarket's V.1, V.2...
     pub version: Option<u32>,
     /// Its trend price.
-    pub trend: Option<f64>,
+    pub trend: Option<Float>,
     /// Its lowest price.
-    pub low: Option<f64>,
+    pub low: Option<Float>,
     /// The trend price of its foil.
-    pub trend_foil: Option<f64>,
+    pub trend_foil: Option<Float>,
 }
 
 /// The prices of the cards over the widget's `days`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct TcgPrices {
     /// How many days the curves cover.
     pub days: u16,
@@ -66,7 +68,7 @@ pub struct TcgPrices {
 }
 
 /// The prices of a card over the widget's `days`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct TcgCardPrices {
     /// Cardmarket's game id.
     pub game: u32,
@@ -77,12 +79,12 @@ pub struct TcgCardPrices {
 }
 
 /// A day of a card's prices. A day without a new price guide repeats the day before.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct TcgDailyPrices {
     /// The day, `YYYY-MM-DD`.
     pub day: String,
     /// The trend price.
-    pub trend: Option<f64>,
+    pub trend: Option<Float>,
     /// The lowest price.
-    pub low: Option<f64>,
+    pub low: Option<Float>,
 }
