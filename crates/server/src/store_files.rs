@@ -128,7 +128,8 @@ pub(crate) type LoadFailure = Box<dyn StdError + Send + Sync>;
 pub(crate) const FRESH_FOR: Duration = Duration::from_secs(600);
 
 /// quoll-cache's informer: loaded at the first read, reloaded at each change and ahead of [`FRESH_FOR`], and the last
-/// value kept for ever, through every load that fails.
+/// value kept for ever, through every load that fails. With none kept yet, a failed load is tried again at the end of
+/// its wait, with no reader.
 const INFORMER: Policy = Policy::fresh(FRESH_FOR).stale(Duration::MAX).warm();
 
 /// How long the watcher's events are gathered into one reload: git writes hundreds of files in a pull.

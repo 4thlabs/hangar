@@ -7,7 +7,7 @@ contract uses:
 
 ```bash
 git clone https://github.com/4thlabs/hangar.git && cd hangar
-cargo install --git https://github.com/4thlabs/quoll --tag v0.14.0 quoll-cli --locked
+cargo install --git https://github.com/4thlabs/quoll --tag v0.15.0 quoll-cli --locked
 npm ci                 # the repository's tooling: Prettier and ESLint
 npm ci --prefix web    # the page
 cp .env.example .env
@@ -216,13 +216,13 @@ app's page read the containers of the compose projects, and `GET /api/docker/ove
 requests that wait for it, served as it is for a minute, then for two more while it is loaded again behind its reader;
 the overview, which lists every image, container and volume, for five minutes, then for an hour. A failed load is not
 kept, and a failed reload keeps the last value. The server loads the four values at its start, the swarm with them, with
-no reader. The containers, the images or the overview, when their first load fails, are tried again by quoll-cache,
-warm by their policy with no value kept too, 2 seconds later, doubled at each failure up to their fresh, until it keeps
-a value, events or not: each failure no reader waits for is logged at warn, with `retry_in`. The swarm is loaded once. It keeps the containers, the images and the
-overview warm: each is loaded again at 9/10 of its fresh after its last load ended, 54 seconds for the containers and
-the images, 270 for the overview, so that none gets older than its fresh. After a failure, the next reload waits 2
-seconds, doubled at each failure in a row up to a minute, five for the overview; a read with nothing to serve loads at
-once. A failure that no reader waits for is logged at warn, with `retry_in`, the time until the next reload, and its
+no reader. The containers, the images or the overview, when their first load fails, are tried again by quoll-cache
+with no reader, as it tries a warm key with no value kept since v0.15.0: 2 seconds later, doubled at each failure up to
+their fresh, until a load keeps a value, whether the events come or not. The swarm is loaded once. It keeps the
+containers, the images and the overview warm: each is loaded again at 9/10 of its fresh after its last load ended, 54
+seconds for the containers and the images, 270 for the overview, so that none gets older than its fresh. After a
+failure, the next reload waits 2 seconds, doubled at each failure in a row up to a minute, five for the overview; a
+read with nothing to serve loads at once. A failure that no reader waits for is logged at warn, with `retry_in`, the time until the next reload, and its
 error names the value. While nothing is kept, as before the first load succeeds, a page's read waits for the load,
 shared by every reader, up to about a minute and a half when the daemon hangs, the client's three attempts of 30 seconds
 and its waits between them, rather than answering the last error at once. The swarm, fresh for 10 seconds and then stale
@@ -467,7 +467,10 @@ being written, left for later, should such partials show in the field. No reader
 `AppsBeingWritten`. The users follow the rule too, the maintainer's choice: on a parse error the last whole list stands,
 so that a user removed in the same edit as a mistake keeps their access until the file is fixed. A `hangar.yml` broken
 by hand, or deleted while Hangar runs, leaves the last whole one in use, and each load that fails logs a `WARN`, its
-retries spaced 2 s, 4 s and on to 10 minutes; the Configuration tab still shows the file as it is written.
+retries spaced 2 s, 4 s and on to 10 minutes; the Configuration tab still shows the file as it is written. A file
+with no whole value yet, as a `hangar.yml` missing from a cloned store, is loaded again so too with no reader, as
+quoll-cache tries a warm key with no value kept since v0.15.0: each failure logs a `WARN`, and the retries are spaced
+up to 10 minutes.
 
 A reader that shows takes the value kept, `config()`, `env()` or `apps()`. A decision that acts, or that guards a secret
 or an access, loads the value from the disk first, `config_now()`, `users_now()`, `env_now()` or `apps_now()`, a
