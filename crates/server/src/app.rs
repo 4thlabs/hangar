@@ -125,7 +125,7 @@ impl App {
     /// and an image check at once: apart from [`start`](Self::start), so that a test of the routes runs no job it does
     /// not ask for.
     pub async fn start_jobs(&self) {
-        HangarJobs::start(&self.jobs, self.store.files().config_changes().await);
+        HangarJobs::start(&self.jobs, self.store.files().config_changes());
     }
 
     /// Ends the state once the server has stopped serving: the jobs are stopped, those that run waited for, as a

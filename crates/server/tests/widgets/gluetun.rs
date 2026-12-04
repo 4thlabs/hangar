@@ -203,7 +203,8 @@ async fn reads_a_card_in_one_load_of_one_call_kept_for_its_ttl() -> quoll::Resul
 
 #[tokio::test]
 async fn follows_the_card_its_route_reads() {
-    let url = gluetun(json!({ "public_ip": "203.0.113.7" })).await;
+    let calls = Calls::default();
+    let url = gluetun_counted(json!({ "public_ip": "203.0.113.7" }), &calls).await;
     let fixture = Fixture::new(&format!(
         "  - {{ type: gluetun-vpn-status, column: 1, url: '{url}' }}\n"
     ));
@@ -219,6 +220,7 @@ async fn follows_the_card_its_route_reads() {
             &key,
             "publicIp=true",
             json!({ "publicIp": true }),
+            || calls.get(),
         )
         .await;
 }

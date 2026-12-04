@@ -66,18 +66,14 @@ impl DockerState {
     /// a failure, a stale read starts no reload for 2 s, doubled up to 10 s.
     const SWARM: Policy = Policy::fresh(Self::SWARM_FRESH).stale(Duration::MAX);
 
-    /// How long the containers and the images are fresh, and the longest wait between two first loads that fail.
+    /// How long the containers and the images are fresh.
     const CONTAINERS_FRESH: Duration = Duration::from_secs(60);
 
-    /// How long the overview is fresh, and the longest wait between two first loads that fail.
+    /// How long the overview is fresh.
     const OVERVIEW_FRESH: Duration = Duration::from_secs(300);
 
     /// How long the swarm is fresh.
     const SWARM_FRESH: Duration = Duration::from_secs(10);
-
-    /// The wait after a first load that failed, doubled at each failure in a row up to the value's fresh: the backoff
-    /// quoll-cache gives a value it keeps.
-    const FIRST_RETRY: Duration = Duration::from_secs(2);
 
     /// How long a settle waits for its load: a daemon that hangs holds a command's next step that long at most, well
     /// under the 1.5 minutes or so a hung load takes to fail, three attempts of the client's deadline of 30 s and the
@@ -282,88 +278,19 @@ impl DockerState {
 
     /// Loads every value now, which keeps the warm ones warm from then on, tells what follows the containers when a
     /// reload changes them, and follows the daemon's events, which reload what they make stale, until the server stops;
-    /// once, however many times it is called. A warm value whose first load fails is tried again until the cache keeps
-    /// one: when the daemon refuses its events for good, as with a 403, the values are still loaded, then kept warm.
-    /// The swarm, read by its readers and the events alone, is loaded once.
+    /// once, however many times it is called. A warm value whose first load fails is tried again by the cache, at the
+    /// end of its wait, until it keeps one: when the daemon refuses its events for good, as with a 403, the values are
+    /// still loaded, then kept warm. The swarm, read by its readers and the events alone, is loaded once.
     pub(crate) fn follow(self: &Arc<Self>) {
         self.followed.call_once(|| {
-            tokio::spawn(Self::first_load(
-                "containers",
-                self.containers.clone(),
-                Self::CONTAINERS_FRESH,
-            ));
-            tokio::spawn(Self::first_load(
-                "images",
-                self.images.clone(),
-                Self::CONTAINERS_FRESH,
-            ));
-            tokio::spawn(Self::first_load(
-                "overview",
-                self.overview.clone(),
-                Self::OVERVIEW_FRESH,
-            ));
+            drop(self.containers.refresh());
+            drop(self.images.refresh());
+            drop(self.overview.refresh());
             // Read by its readers and the events alone: loaded once, with no retry.
             drop(self.swarm.refresh());
             tokio::spawn(Self::tell(self.containers.changes(), self.changes.clone()));
             tokio::spawn(Arc::clone(self).events());
         });
-    }
-
-    /// Loads `value` of `cache` until the cache keeps one, waiting [`FIRST_RETRY`](Self::FIRST_RETRY) after a failed
-    /// load, doubled at each one up to `longest`: quoll-cache tries again on its own only a value it keeps, and a value
-    /// never loaded is otherwise loaded by its next read alone. It ends as soon as the cache keeps a value, whoever
-    /// loaded it, a reader or an event: the cache's own reloads take over from there.
-    async fn first_load<V: Clone + PartialEq + Send + Sync + 'static>(
-        value: &'static str,
-        cache: Cache<V>,
-        longest: Duration,
-    ) {
-        let mut kept = cache.changes();
-        let mut wait = Self::FIRST_RETRY;
-        let mut failures = 0_u32;
-
-        loop {
-            let Err(error) = cache.refresh().await else {
-                return;
-            };
-
-            failures += 1;
-
-            // The cache logs no failure that a caller awaits: the first at warn, its repeats at debug.
-            if failures == 1 {
-                tracing::warn!(
-                    value,
-                    error = %Failure::chain(&error),
-                    retry_in = ?wait,
-                    "a value of the Docker daemon could not be loaded at the start: it is tried again until it loads"
-                );
-            } else {
-                tracing::debug!(
-                    value,
-                    error = %Failure::chain(&error),
-                    retry_in = ?wait,
-                    "a value of the Docker daemon could still not be loaded at the start"
-                );
-            }
-
-            tokio::select! {
-                () = tokio::time::sleep(wait) => {}
-                () = Self::kept(&mut kept) => return,
-            }
-
-            wait = wait.saturating_mul(2).min(longest);
-        }
-    }
-
-    /// Once `changes` gives a value kept: never, when it ends first.
-    async fn kept<V: Clone>(changes: &mut Changes<V>) {
-        while let Some(next) = changes.next().await {
-            if next.is_ok() {
-                return;
-            }
-        }
-
-        std::future::pending().await
     }
 
     /// Tells `changes` of the containers first kept, then each time a load keeps containers that differ from the ones

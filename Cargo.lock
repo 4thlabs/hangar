@@ -2343,8 +2343,8 @@ dependencies = [
 
 [[package]]
 name = "quoll"
-version = "0.13.0"
-source = "git+https://github.com/4thlabs/quoll?tag=v0.13.0#124e1d1eb79a8828dceaffaf0c96335543282050"
+version = "0.14.0"
+source = "git+https://github.com/4thlabs/quoll?tag=v0.14.0#f771a9ab124ee9154f45a280c6c832886756ef22"
 dependencies = [
  "axum",
  "backon",
@@ -2374,13 +2374,12 @@ dependencies = [
  "tower-service",
  "tracing",
  "url",
- "uuid",
 ]
 
 [[package]]
 name = "quoll-cache"
-version = "0.13.0"
-source = "git+https://github.com/4thlabs/quoll?tag=v0.13.0#124e1d1eb79a8828dceaffaf0c96335543282050"
+version = "0.14.0"
+source = "git+https://github.com/4thlabs/quoll?tag=v0.14.0#f771a9ab124ee9154f45a280c6c832886756ef22"
 dependencies = [
  "futures-util",
  "hashbrown 0.17.2",
@@ -2390,8 +2389,8 @@ dependencies = [
 
 [[package]]
 name = "quoll-macros"
-version = "0.13.0"
-source = "git+https://github.com/4thlabs/quoll?tag=v0.13.0#124e1d1eb79a8828dceaffaf0c96335543282050"
+version = "0.14.0"
+source = "git+https://github.com/4thlabs/quoll?tag=v0.14.0#f771a9ab124ee9154f45a280c6c832886756ef22"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2400,8 +2399,8 @@ dependencies = [
 
 [[package]]
 name = "quoll-redact"
-version = "0.13.0"
-source = "git+https://github.com/4thlabs/quoll?tag=v0.13.0#124e1d1eb79a8828dceaffaf0c96335543282050"
+version = "0.14.0"
+source = "git+https://github.com/4thlabs/quoll?tag=v0.14.0#f771a9ab124ee9154f45a280c6c832886756ef22"
 
 [[package]]
 name = "quote"
@@ -3630,17 +3629,6 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
-
-[[package]]
-name = "uuid"
-version = "1.29.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
-dependencies = [
- "getrandom 0.4.3",
- "js-sys",
- "wasm-bindgen",
-]
 
 [[package]]
 name = "valuable"

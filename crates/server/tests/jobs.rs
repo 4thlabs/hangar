@@ -333,23 +333,27 @@ async fn tells_a_follow_stream_the_images_at_the_end_of_an_image_check() -> quol
         }
     };
 
-    // Never loaded before the check: no state to tell.
+    let checked = Change {
+        shown: Shown::Images,
+        failing: false,
+    };
+
+    // Never loaded before the stream, which loads them: their state.
+    assert_eq!(
+        images(&mut changes).await?,
+        checked,
+        "the state at its open"
+    );
     assert!(
         tokio::time::timeout(Duration::from_millis(200), images(&mut changes))
             .await
             .is_err(),
-        "nothing before the check"
+        "nothing more before the check"
     );
 
     app.start_jobs().await;
 
-    assert_eq!(
-        images(&mut changes).await?,
-        Change {
-            shown: Shown::Images,
-            failing: false,
-        }
-    );
+    assert_eq!(images(&mut changes).await?, checked, "at the check's end");
     assert!(
         api.docker()
             .projects()

@@ -1053,7 +1053,7 @@ async fn batches_change(changes: &mut quoll::Events<Change>, wait: Duration) -> 
 }
 
 #[tokio::test]
-async fn tells_a_follow_stream_the_batches_at_its_open_and_as_a_batch_starts_and_ends()
+async fn tells_a_follow_stream_the_batches_at_its_open_and_as_a_batch_starts_ends_and_is_forgotten()
 -> quoll::Result<()> {
     let fixture = Fixture::new();
     let (_, docker_host) = FakeDaemon::serve().await;
@@ -1102,5 +1102,18 @@ async fn tells_a_follow_stream_the_batches_at_its_open_and_as_a_batch_starts_and
         Some(&batches),
         "as it ends"
     );
+    assert_eq!(api.compose().batches().await?.len(), 1, "kept once ended");
+
+    // Five minutes on, the batch is forgotten: no longer listed.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(5 * 60)).await;
+    tokio::time::resume();
+
+    assert_eq!(
+        batches_change(&mut changes, PATIENCE).await.as_ref(),
+        Some(&batches),
+        "as it is forgotten"
+    );
+    assert!(api.compose().batches().await?.is_empty(), "forgotten");
     Ok(())
 }

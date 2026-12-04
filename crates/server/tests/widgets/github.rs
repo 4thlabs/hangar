@@ -373,9 +373,10 @@ async fn fails_a_card_github_refuses_every_repository_of_rather_than_leave_them_
 
 #[tokio::test]
 async fn follows_the_card_its_route_reads() {
+    let calls = Calls::default();
     let (_fixture, server) = serve(
         "  - { type: github-releases, column: 3, repositories: [4thlabs/hangar] }\n",
-        github(Calls::default()).await,
+        github(calls.clone()).await,
     )
     .await;
     let key = server.key("github-releases").await;
@@ -386,6 +387,7 @@ async fn follows_the_card_its_route_reads() {
             &key,
             "releases=true",
             json!({ "releases": true }),
+            || calls.get(),
         )
         .await;
 }

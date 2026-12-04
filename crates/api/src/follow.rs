@@ -3,7 +3,7 @@
 
 use quoll::Events;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::{
     BackrestRead, BeszelRead, FinnhubRead, ForgejoRead, FrigateRead, GithubRead, GluetunRead,
@@ -15,15 +15,39 @@ use crate::{
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct FollowRequest {
-    /// The cards the page shows, each as its route reads it.
+    /// The cards the page shows, each as its route reads it, 100 at most: a body with more is refused. A card named
+    /// twice is followed once.
+    #[serde(deserialize_with = "FollowRequest::capped")]
+    #[schemars(length(max = FollowRequest::MOST_CARDS))]
     pub cards: Vec<ShownCard>,
     /// Whether the page shows the swarm.
     pub swarm: bool,
 }
 
+impl FollowRequest {
+    /// The most cards a stream follows: a dashboard places a few dozen, and each card followed stays loaded, and
+    /// reloaded, until its stream closes.
+    pub const MOST_CARDS: usize = 100;
+
+    /// The cards of a body, refused past [`MOST_CARDS`](Self::MOST_CARDS).
+    fn capped<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<ShownCard>, D::Error> {
+        let cards = Vec::<ShownCard>::deserialize(deserializer)?;
+
+        if cards.len() > Self::MOST_CARDS {
+            return Err(de::Error::custom(format!(
+                "expected {} cards at most, not {}",
+                Self::MOST_CARDS,
+                cards.len()
+            )));
+        }
+
+        Ok(cards)
+    }
+}
+
 /// A card a page shows: its service, as its route names it, the key of its placement, and its read, the query of its
 /// route. A card is followed only when its read is the one the route was given, field for field.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "service", rename_all = "kebab-case")]
 pub enum ShownCard {
     /// A card of `GET /services/backrest/{widget}`.
@@ -182,8 +206,8 @@ quoll::group! {
         /// The changes of what a page shows, until it closes the stream: first the state of each value, then each
         /// change. The containers, the images, the overview and the batches are told to every stream; the swarm when
         /// `swarm` is true; each card of `cards` whose key `hangar.yml` places, as a widget of its service, the others
-        /// left out. A card and the swarm are reloaded while a page follows them, a card at 9/10 of its `ttl`, and
-        /// never while none does.
+        /// left out, and a card named twice followed once. A card and the swarm are loaded and reloaded while a page
+        /// follows them, whatever their state, a card at 9/10 of its `ttl`, and never while none does.
         POST "/follow" => follow(request: &FollowRequest) -> Events<Change>;
     }
 }

@@ -20,6 +20,7 @@ mod routes;
 mod tcg_collector;
 mod time;
 
+use std::collections::HashSet;
 use std::error::Error as StdError;
 use std::fmt;
 use std::sync::Arc;
@@ -86,12 +87,12 @@ struct Reads {
 }
 
 /// How long a card is kept: its declaration's own policy, from its key, so that two declarations of one service keep
-/// their own `ttl`.
+/// their own `ttl`. A failed load with no card kept waits by it too.
 #[derive(Debug, Clone, Copy)]
 struct DeclaredTtl;
 
 impl<V, R> Expiry<V, (WidgetKind, R)> for DeclaredTtl {
-    fn policy(&self, (kind, _): &(WidgetKind, R), _: &V) -> quoll_cache::Policy {
+    fn policy(&self, (kind, _): &(WidgetKind, R), _: Option<&V>) -> quoll_cache::Policy {
         Declared::of(kind).policy()
     }
 }
@@ -165,8 +166,9 @@ impl ServicesState {
 
     /// Follows the `cards` a page shows, each placed as `hangar.yml` places it now, read once from the one copy the
     /// placements are listed from, that of the apps' value: a card whose key it does not place, or places as a widget
-    /// of another service, is left out, and so is every card while the apps cannot be read. Each card is reloaded at
-    /// 9/10 of its `ttl` while its stream lives.
+    /// of another service, is left out, and so is every card while the apps cannot be read. A card named twice is
+    /// followed once. Each card is loaded while its stream lives, whatever its state, and reloaded at 9/10 of its
+    /// `ttl`.
     pub(crate) async fn follow(&self, cards: Vec<ShownCard>) -> Vec<Told> {
         let apps = match self.reads.files.apps().await {
             Ok(apps) => apps,
@@ -180,6 +182,8 @@ impl ServicesState {
             }
         };
         let placements = Placement::all(apps.config.widgets.clone());
+        // A card named twice is one key: followed once, told once.
+        let cards: HashSet<ShownCard> = cards.into_iter().collect();
 
         cards
             .into_iter()

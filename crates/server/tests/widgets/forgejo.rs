@@ -814,7 +814,8 @@ async fn keeps_a_card_whole_through_a_reload_whose_every_owner_is_refused() -> q
 
 #[tokio::test]
 async fn follows_the_card_its_route_reads() {
-    let url = forgejo(Asked::default()).await;
+    let asked = Asked::default();
+    let url = forgejo(asked.clone()).await;
     let fixture = Fixture::new(&format!(
         "  - {{ type: forgejo-ci, column: 2, url: '{url}', owners: [ana] }}\n"
     ));
@@ -830,6 +831,7 @@ async fn follows_the_card_its_route_reads() {
             &key,
             "repositories=true&runs=true",
             json!({ "repositories": true, "runs": true }),
+            || asked.0.lock().expect("no test panics with the lock").len(),
         )
         .await;
 }

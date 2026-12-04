@@ -250,7 +250,8 @@ impl ComposeState {
     }
 
     /// Tells of the end of each app of `kept` as it comes, then lets its apps go, held by `claim`, records its report
-    /// and tells the follow streams that the batches changed; forgets the batch once it has been kept long enough.
+    /// and tells the follow streams that the batches changed; forgets the batch once it has been kept long enough, and
+    /// tells them again, unless the listing's cap forgot it before.
     ///
     /// The apps are told in a task of their own, so that a panic there still lets them go and records the report: the
     /// readers of the output wait for it.
@@ -272,7 +273,10 @@ impl ComposeState {
 
         drop(kept);
         tokio::time::sleep(Self::KEPT).await;
-        self.batches().remove(&id);
+
+        if self.batches().remove(&id).is_some() {
+            self.docker.changed(DockerChange::Batches);
+        }
     }
 
     /// Tells of the end of each app of `kept`, as the batch's output says it, then of those its reader missed, as the

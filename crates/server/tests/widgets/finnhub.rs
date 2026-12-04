@@ -543,9 +543,10 @@ async fn shows_the_quotes_with_no_name_when_finnhub_refuses_every_profile() -> q
 #[tokio::test]
 async fn follows_the_card_its_route_reads() {
     let fixture = Fixture::new("  - { type: stock-prices, column: 3, tickers: [AAPL] }\n");
+    let calls = Calls::default();
     let server = serve(
         &fixture,
-        finnhub().await,
+        counting(calls.clone()).await,
         &[("FINNHUB_API_KEY", "finnhub-key")],
     )
     .await;
@@ -558,6 +559,7 @@ async fn follows_the_card_its_route_reads() {
             &key,
             "quotes=true&closes=true",
             json!({ "quotes": true, "closes": true }),
+            || calls.get(),
         )
         .await;
 }
@@ -616,5 +618,65 @@ async fn tells_a_failing_card_once_over_its_failed_reloads_then_once_as_it_loads
 
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(!told[0].failing, "the same card, told as it loads again");
+    Ok(())
+}
+
+#[tokio::test]
+async fn tells_a_followed_card_whose_first_load_fails_then_loads_it_on_its_retry_with_no_reader()
+-> quoll::Result<()> {
+    let down = Down::default();
+    let calls = Calls::default();
+    let url = counting_down(calls.clone(), down.clone()).await;
+    let fixture = Fixture::new("  - { type: stock-prices, column: 3, ttl: 60, tickers: [AAPL] }\n");
+    let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
+    let key = server.key("stock-prices").await;
+    let request: FollowRequest = serde_json::from_value(json!({
+        "cards": [{ "service": "finnhub", "widget": key, "read": { "quotes": true, "profiles": true } }],
+    }))
+    .expect("a body");
+
+    down.set();
+
+    // Never read: the stream loads it.
+    let mut changes = server.api().follow().follow(&request).await?;
+
+    assert!(
+        card_change(&mut changes).await.failing,
+        "its first load failed"
+    );
+    // Counted as it is called: its load ends, which the wait is counted from.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    down.clear();
+    // Tried again 2 s after the failure.
+    advance(Duration::from_secs(2)).await;
+
+    let told = card_changes(&mut changes, Duration::from_secs(1)).await;
+
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(!told[0].failing, "loaded on its retry");
+    Ok(())
+}
+
+#[tokio::test]
+async fn follows_a_card_named_twice_in_a_body_once() -> quoll::Result<()> {
+    let calls = Calls::default();
+    let fixture = Fixture::new("  - { type: stock-prices, column: 3, tickers: [AAPL] }\n");
+    let server = serve(
+        &fixture,
+        counting(calls.clone()).await,
+        &[("FINNHUB_API_KEY", "finnhub-key")],
+    )
+    .await;
+    let key = server.key("stock-prices").await;
+    let card = json!({ "service": "finnhub", "widget": key, "read": { "quotes": true } });
+    let request: FollowRequest =
+        serde_json::from_value(json!({ "cards": [card, card] })).expect("a body");
+    let mut changes = server.api().follow().follow(&request).await?;
+    let told = card_changes(&mut changes, Duration::from_secs(2)).await;
+
+    assert_eq!(told.len(), 1, "its state, once: {told:?}");
+    assert!(!told[0].failing);
+    assert_eq!(calls.get(), 1, "one quote, loaded once");
     Ok(())
 }
