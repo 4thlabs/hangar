@@ -170,6 +170,11 @@ impl ServicesState {
     /// followed once. Each card is loaded while its stream lives, whatever its state, and reloaded at 9/10 of its
     /// `ttl`.
     pub(crate) async fn follow(&self, cards: Vec<ShownCard>) -> Vec<Told> {
+        // No card, nothing to place: the apps are not read, and their failure is not logged at each stream.
+        if cards.is_empty() {
+            return Vec::new();
+        }
+
         let apps = match self.reads.files.apps().await {
             Ok(apps) => apps,
             Err(error) => {

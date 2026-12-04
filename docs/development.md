@@ -227,8 +227,9 @@ error names the value. While nothing is kept, as before the first load succeeds,
 shared by every reader, up to about a minute and a half when the daemon hangs, the client's three attempts of 30 seconds
 and its waits between them, rather than answering the last error at once. The swarm, fresh for 10 seconds and then stale
 for ever, is not warm: after its first load, it is loaded by the reads of `/cluster`, which get the last view at once,
-even after a quiet spell, and reload it behind them once it is past its fresh, and by the daemon's events, never with no
-page and no event; a first load that fails is not tried again until one of them. Until #281 gives the Docker pages their
+even after a quiet spell, and reload it behind them once it is past its fresh, by the daemon's events, and by a follow
+stream that shows it, which loads it whatever its state and reloads it every 9 seconds; never with no page, no stream
+and no event. A first load that fails is not tried again until one of them. Until #281 gives the Docker pages their
 disconnected mark, `/cluster` shows its last view with no sign that the daemon fails. A page never waits on the daemon,
 at the start or after a quiet spell, once a value is kept. Hangar's own commands, a compose batch after each app, an
 update, a change of the swarm, read again what they changed before they go on, 5 seconds at most: a daemon that hangs
@@ -475,8 +476,9 @@ change no event told, on a mount that sends none, never misleads it, as Docker's
 and an uninstall read whether the app is installed from its link, which a last whole read older than it does not know,
 and check what they did by it alone. An uninstall reads the app's `compose.yml` as compose will read it, as it is
 written now, the maintainer's choice of 2026-12-03: one that does not load goes by its link alone, as compose could not
-take it down. The crons of the backups follow quoll-cache's `Changes` of `hangar.yml`, read once first, each whole file
-that differs, a failure passed over; the stats feed follows the apps' in the same way.
+take it down. The crons of the backups follow quoll-cache's `Changes` of `hangar.yml`: its state first, a file never read
+loaded for them, then each whole file that differs, a failure passed over; the stats feed follows the apps' in the same
+way.
 
 | Reader                                         | Reads                                        |
 | ---------------------------------------------- | -------------------------------------------- |
