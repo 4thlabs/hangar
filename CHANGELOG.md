@@ -27,11 +27,11 @@ All notable changes to Hangar are written in this file. The format follows
   value. A value read from a file is not in Hangar's environment, so a stack that interpolates it from there needs it
   in `.env.global`. The `compose.yml` example shows `HANGAR_SECRET_FILE` in its commented `secrets:` block (#286).
 
-- `POST /api/follow` streams the changes of what a page shows: the containers, the images, the overview and the
-  compose batches, the swarm when asked, and the cards named in its body. Each event says which value to read again, and
-  whether its last reload failed. A card or the swarm it follows is loaded and reloaded while the stream lasts,
-  whatever its state, and no longer once it closes. A body names 100 cards at most, and a card named twice is followed
-  once. No page opens it yet (#280).
+- `POST /api/follow`, the route `follow` of the group `Changes` (`changesFollow` in the page), streams the changes of
+  what a page shows: the containers, the images, the overview and the compose batches, the swarm when asked, and the
+  cards named in its body. Each event says which value to read again, and whether its last reload failed. A card or the
+  swarm it follows is loaded and reloaded while the stream lasts, whatever its state, and no longer once it closes. A
+  body names 100 cards at most, and a card named twice is followed once. No page opens it yet (#280).
 
 ### Changed
 

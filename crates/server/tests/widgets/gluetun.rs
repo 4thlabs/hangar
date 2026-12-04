@@ -7,9 +7,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use std::time::Duration;
 
-use hangar_api::Follow as _;
+use hangar_api::Changes as _;
 use hangar_api::Services as _;
-use hangar_api::{FollowRequest, GluetunData, GluetunPublicIp, GluetunRead};
+use hangar_api::{Follow, GluetunData, GluetunPublicIp, GluetunRead};
 use http::StatusCode;
 use serde_json::{Value, json};
 
@@ -238,7 +238,7 @@ async fn loads_a_card_followed_by_three_streams_once_per_9_10_of_its_ttl_and_nev
     let server = fixture.serve().await;
     let key = server.key("gluetun-vpn-status").await;
     let read = GluetunRead { public_ip: true };
-    let request: FollowRequest = serde_json::from_value(json!({
+    let request: Follow = serde_json::from_value(json!({
         "cards": [{ "service": "gluetun", "widget": key, "read": { "publicIp": true } }],
     }))
     .expect("a body");
@@ -255,7 +255,7 @@ async fn loads_a_card_followed_by_three_streams_once_per_9_10_of_its_ttl_and_nev
     for _ in 0..3 {
         let mut changes = server
             .api()
-            .follow()
+            .changes()
             .follow(&request)
             .await
             .expect("followed");

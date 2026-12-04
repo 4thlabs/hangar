@@ -1,4 +1,4 @@
-//! The route of the group `Follow`: one stream per page of what it shows, each change a notice to read a value again,
+//! The route of the group `Changes`: one stream per page of what it shows, each change a notice to read a value again,
 //! or to mark it while its reloads fail. Each value is told by what keeps it: quoll-cache's [`Changes`] for the values
 //! it keeps, the store's apps for which apps are installed, and the server's [`DockerChanges`](crate::docker) for an
 //! image check and the compose batches, which are no value of quoll-cache.
@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use futures::stream::{self, BoxStream};
 use futures::{FutureExt, StreamExt};
-use hangar_api::{Change, FollowRequest, FollowServer, Shown};
+use hangar_api::{Change, ChangesServer, Follow, Shown};
 use quoll::{Events, Response, Result};
 use quoll_cache::Changes;
 use tokio::sync::broadcast::{self, error::RecvError};
@@ -50,9 +50,9 @@ fn is_failing<V: Clone>(mut changes: Changes<V>) -> bool {
 }
 
 impl App {
-    /// The changes of what a page shows, as `request` says: the containers, the images, the overview and the batches,
+    /// The changes of what a page shows, as `follow` says: the containers, the images, the overview and the batches,
     /// the swarm when it asks, and each card it names that `hangar.yml` places.
-    async fn changes(&self, request: FollowRequest) -> Told {
+    async fn changes(&self, follow: Follow) -> Told {
         // Subscribed first: a change while the rest is followed is told.
         let docker_changes = self.docker.subscribe();
         // Its first change, the apps as they are, is the state the containers' own first change tells.
@@ -70,11 +70,11 @@ impl App {
             Self::docker_changes(Arc::clone(&self.docker), docker_changes),
         ];
 
-        if request.swarm {
+        if follow.swarm {
             values.push(told(Shown::Swarm, self.docker.swarm_changes()));
         }
 
-        values.extend(self.services.follow(request.cards).await);
+        values.extend(self.services.follow(follow.cards).await);
 
         stream::select_all(values).boxed()
     }
@@ -135,12 +135,8 @@ impl App {
     }
 }
 
-impl FollowServer for App {
-    async fn follow(
-        &self,
-        _: &SignedIn,
-        request: FollowRequest,
-    ) -> Result<Response<Events<Change>>> {
-        Ok(Response::new(Events::new(self.changes(request).await)))
+impl ChangesServer for App {
+    async fn follow(&self, _: &SignedIn, follow: Follow) -> Result<Response<Events<Change>>> {
+        Ok(Response::new(Events::new(self.changes(follow).await)))
     }
 }

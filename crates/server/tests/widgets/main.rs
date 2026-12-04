@@ -21,12 +21,12 @@ use std::time::Duration;
 use axum::http::HeaderMap;
 use cookie::Cookie;
 use futures::StreamExt;
-use hangar_api::Follow as _;
+use hangar_api::Changes as _;
 use hangar_api::WidgetType;
 use hangar_api::Widgets as _;
 use hangar_api::{
-    Api, ApiClient, Change, Config as _, ConfigSource, Env as _, EnvChanges, ErrorCode,
-    FollowRequest, Session, Shown, WidgetPlacement,
+    Api, ApiClient, Change, Config as _, ConfigSource, Env as _, EnvChanges, ErrorCode, Follow,
+    Session, Shown, WidgetPlacement,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -265,13 +265,13 @@ impl Server {
 
         let read_calls = calls();
 
-        let request: FollowRequest = serde_json::from_value(json!({
+        let request: Follow = serde_json::from_value(json!({
             "cards": [{ "service": service, "widget": key, "read": read }],
         }))
         .expect("a body the page sends");
         let mut changes = self
             .api()
-            .follow()
+            .changes()
             .follow(&request)
             .await
             .expect("followed");
@@ -541,9 +541,9 @@ async fn refuses_a_follow_stream_of_more_cards_than_it_follows() {
         }
     };
 
-    assert_eq!(opened(FollowRequest::MOST_CARDS).await, StatusCode::OK);
+    assert_eq!(opened(Follow::MOST_CARDS).await, StatusCode::OK);
     assert_eq!(
-        opened(FollowRequest::MOST_CARDS + 1).await,
+        opened(Follow::MOST_CARDS + 1).await,
         StatusCode::BAD_REQUEST
     );
 }

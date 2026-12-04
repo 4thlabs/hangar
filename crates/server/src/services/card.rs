@@ -16,8 +16,8 @@ use quoll_cache::{Cache, Policy};
 
 use super::error::LoadError;
 use super::{Declared, Reads, Service, ServicesState};
+use crate::changes::{Told, told};
 use crate::failure::Failure;
-use crate::follow::{Told, told};
 
 /// A service's card, as one module reads it: what a card asks, what it gives, the client it reads with, and what its
 /// declaration gives its load. The rest, the cache, the service and the route's answer, is [`Cards`]'s.

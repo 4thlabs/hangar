@@ -259,9 +259,10 @@ that does not answer is a 503, `docker.unavailable`. An app the last image check
 **Update**, and the filter **Update** keeps those apps or the others (see [Jobs](#jobs)). An app's page shows its
 backups (see [Backups](#backups)), and a container's console comes with the terminal.
 
-`POST /api/follow` is the stream of the changes of what a page shows, in `crates/server/src/follow.rs`; no page opens it
-yet (#281 will). Its body names the cards the page shows, each by its service, its placement's key and its read, and
-whether it shows the swarm. Each event names a value to read again, `kind` and, for a card, `service` and `widget`, and
+`POST /api/follow` is the stream of the changes of what a page shows: the route `follow` of the group `Changes`, in
+`crates/server/src/changes.rs`, which a client calls as `api.changes().follow(&Follow { cards, swarm })` and the page as
+`changesFollow(follow)`; no page opens it yet (#281 will). Its body, `Follow`, names the cards the page shows, each by
+its service, its placement's key and its read, and whether it shows the swarm. Each event names a value to read again, `kind` and, for a card, `service` and `widget`, and
 `failing` when its last reload failed: the page keeps what it has, with a mark, and the error stays in the server's log.
 Its first events are the state of each value, then come its changes. Each value is told by what keeps it, so the stream
 keeps no state of its own. The containers have two sources: quoll-cache's `Changes` of the containers, which gives their
