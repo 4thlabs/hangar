@@ -280,13 +280,14 @@ impl DockerState {
     /// reload changes them, and follows the daemon's events, which reload what they make stale, until the server stops;
     /// once, however many times it is called. A warm value whose first load fails is tried again by the cache, at the
     /// end of its wait, until it keeps one: when the daemon refuses its events for good, as with a 403, the values are
-    /// still loaded, then kept warm. The swarm, read by its readers and the events alone, is loaded once.
+    /// still loaded, then kept warm. The swarm, read by its readers, the events and the follow streams that show it, is
+    /// loaded once.
     pub(crate) fn follow(self: &Arc<Self>) {
         self.followed.call_once(|| {
             drop(self.containers.refresh());
             drop(self.images.refresh());
             drop(self.overview.refresh());
-            // Read by its readers and the events alone: loaded once, with no retry.
+            // Read by its readers, the events and the streams that follow it: loaded once here, with no retry.
             drop(self.swarm.refresh());
             tokio::spawn(Self::tell(self.containers.changes(), self.changes.clone()));
             tokio::spawn(Arc::clone(self).events());

@@ -970,6 +970,47 @@ async fn keeps_the_last_20_batches_that_ended() -> quoll::Result<()> {
 }
 
 #[tokio::test]
+async fn tells_nothing_as_a_batch_the_listing_s_cap_forgot_first_ends_its_wait() -> quoll::Result<()>
+{
+    let fixture = Fixture::new();
+    let (_, docker_host) = FakeDaemon::serve().await;
+    let server = fixture.serve(&docker_host, Behaviour::default()).await;
+    let api = server.api();
+    let restart = || request(ComposeAction::Restart, &["alpha"]);
+
+    all(api.compose().run(&restart()).await?).await;
+
+    // Two minutes on, 20 more batches: the cap forgets the first.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(2 * 60)).await;
+    tokio::time::resume();
+
+    for _ in 0..20 {
+        all(api.compose().run(&restart()).await?).await;
+    }
+
+    let mut changes = api.follow().follow(&FollowRequest::default()).await?;
+
+    assert!(
+        batches_change(&mut changes, PATIENCE).await.is_some(),
+        "at its open"
+    );
+
+    // Five minutes after the first ended, before any other's: its wait ends, with nothing left to forget.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(3 * 60 + 1)).await;
+    tokio::time::resume();
+
+    assert_eq!(
+        batches_change(&mut changes, Duration::from_millis(500)).await,
+        None,
+        "nothing told"
+    );
+    assert_eq!(api.compose().batches().await?.len(), 20, "the 20 kept");
+    Ok(())
+}
+
+#[tokio::test]
 async fn refuses_a_sync_of_the_store_while_a_batch_runs() -> quoll::Result<()> {
     let fixture = Fixture::new();
     let (_, docker_host) = FakeDaemon::serve().await;

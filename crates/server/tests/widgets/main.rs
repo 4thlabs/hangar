@@ -245,8 +245,10 @@ impl Server {
 
     /// Reads the card of `service` placed as `key` through its route, with `query`, as the page writes its read, then
     /// opens a follow stream of the card with `read`, its JSON as the page sends it, and checks the stream tells it at
-    /// its open with no call of the service, which `calls` counts: the body's read makes the key the route's query
-    /// made, kept fresh. A follower of another key would load it.
+    /// its open with no call of the service, which `calls` counts, then calls it at 9/10 of the default `ttl` of 30
+    /// minutes: the body's read makes the key the route's query made, kept fresh, and reloaded as it is followed. A
+    /// follower of another key would load it at once, or call nothing at all when its read asks no part, as a
+    /// misspelt field read as its default.
     async fn follows_the_card_its_route_reads(
         &self,
         service: &str,
@@ -283,6 +285,15 @@ impl Server {
 
         assert_eq!(card_change(&mut changes).await, card);
         assert_eq!(calls(), read_calls, "the card its route read, kept");
+
+        advance(Duration::from_secs(27 * 60)).await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while calls() == read_calls {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("reloaded at 9/10 of its ttl, as it is followed");
     }
 
     /// The code of the problem `GET path` answers, and its status.
