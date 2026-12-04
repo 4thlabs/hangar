@@ -10,11 +10,9 @@ use axum::http::HeaderMap;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use hangar_api::Follow as _;
+use hangar_api::Changes as _;
 use hangar_api::Services as _;
-use hangar_api::{
-    FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead, FollowRequest,
-};
+use hangar_api::{FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead, Follow};
 use hangar_server::Settings;
 use http::StatusCode;
 use serde_json::{Value, json};
@@ -577,14 +575,14 @@ async fn tells_a_failing_card_once_over_its_failed_reloads_then_once_as_it_loads
         profiles: true,
         closes: false,
     };
-    let request: FollowRequest = serde_json::from_value(json!({
+    let request: Follow = serde_json::from_value(json!({
         "cards": [{ "service": "finnhub", "widget": key, "read": { "quotes": true, "profiles": true } }],
     }))
     .expect("a body");
 
     server.api().services().finnhub(&key, read).await?;
 
-    let mut changes = server.api().follow().follow(&request).await?;
+    let mut changes = server.api().changes().follow(&request).await?;
 
     assert!(!card_change(&mut changes).await.failing, "the state first");
 
@@ -630,7 +628,7 @@ async fn tells_a_followed_card_whose_first_load_fails_then_loads_it_on_its_retry
     let fixture = Fixture::new("  - { type: stock-prices, column: 3, ttl: 60, tickers: [AAPL] }\n");
     let server = serve(&fixture, url, &[("FINNHUB_API_KEY", "finnhub-key")]).await;
     let key = server.key("stock-prices").await;
-    let request: FollowRequest = serde_json::from_value(json!({
+    let request: Follow = serde_json::from_value(json!({
         "cards": [{ "service": "finnhub", "widget": key, "read": { "quotes": true, "profiles": true } }],
     }))
     .expect("a body");
@@ -638,7 +636,7 @@ async fn tells_a_followed_card_whose_first_load_fails_then_loads_it_on_its_retry
     down.set();
 
     // Never read: the stream loads it.
-    let mut changes = server.api().follow().follow(&request).await?;
+    let mut changes = server.api().changes().follow(&request).await?;
 
     assert!(
         card_change(&mut changes).await.failing,
@@ -670,9 +668,8 @@ async fn follows_a_card_named_twice_in_a_body_once() -> quoll::Result<()> {
     .await;
     let key = server.key("stock-prices").await;
     let card = json!({ "service": "finnhub", "widget": key, "read": { "quotes": true } });
-    let request: FollowRequest =
-        serde_json::from_value(json!({ "cards": [card, card] })).expect("a body");
-    let mut changes = server.api().follow().follow(&request).await?;
+    let request: Follow = serde_json::from_value(json!({ "cards": [card, card] })).expect("a body");
+    let mut changes = server.api().changes().follow(&request).await?;
     let told = card_changes(&mut changes, Duration::from_secs(2)).await;
 
     assert_eq!(told.len(), 1, "its state, once: {told:?}");

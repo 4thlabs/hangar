@@ -14,17 +14,17 @@ use crate::{
 /// swarm. The containers, the images, the overview and the batches are told to every stream.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
-pub struct FollowRequest {
+pub struct Follow {
     /// The cards the page shows, each as its route reads it, 100 at most: a body with more is refused. A card named
     /// twice is followed once.
-    #[serde(deserialize_with = "FollowRequest::capped")]
-    #[schemars(length(max = FollowRequest::MOST_CARDS))]
+    #[serde(deserialize_with = "Follow::capped")]
+    #[schemars(length(max = Follow::MOST_CARDS))]
     pub cards: Vec<ShownCard>,
     /// Whether the page shows the swarm.
     pub swarm: bool,
 }
 
-impl FollowRequest {
+impl Follow {
     /// The most cards a stream follows: a dashboard places a few dozen, and each card followed stays loaded, and
     /// reloaded, until its stream closes.
     pub const MOST_CARDS: usize = 100;
@@ -202,12 +202,12 @@ pub struct Change {
 quoll::group! {
     /// What a page follows of what it shows.
     #[auth(crate::Session)]
-    pub group Follow {
+    pub group Changes {
         /// The changes of what a page shows, until it closes the stream: first the state of each value, then each
         /// change. The containers, the images, the overview and the batches are told to every stream; the swarm when
         /// `swarm` is true; each card of `cards` whose key `hangar.yml` places, as a widget of its service, the others
         /// left out, and a card named twice followed once. A card and the swarm are loaded and reloaded while a page
         /// follows them, whatever their state, a card at 9/10 of its `ttl`, and never while none does.
-        POST "/follow" => follow(request: &FollowRequest) -> Events<Change>;
+        POST "/follow" => follow(follow: &Follow) -> Events<Change>;
     }
 }

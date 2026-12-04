@@ -3680,7 +3680,7 @@
         },
         "type": "object"
       },
-      "FollowRequest": {
+      "Follow": {
         "description": "What a page follows of the values the server reloads only while a page follows them: the cards it shows, and the\nswarm. The containers, the images, the overview and the batches are told to every stream.",
         "properties": {
           "cards": {
@@ -8611,12 +8611,12 @@
     },
     "/api/follow": {
       "post": {
-        "operationId": "follow_follow",
+        "operationId": "changes_follow",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FollowRequest"
+                "$ref": "#/components/schemas/Follow"
               }
             }
           },
@@ -8659,7 +8659,7 @@
         ],
         "summary": "The changes of what a page shows, until it closes the stream: first the state of each value, then each change. The containers, the images, the overview and the batches are told to every stream; the swarm when `swarm` is true; each card of `cards` whose key `hangar.yml` places, as a widget of its service, the others left out, and a card named twice followed once. A card and the swarm are loaded and reloaded while a page follows them, whatever their state, a card at 9/10 of its `ttl`, and never while none does.",
         "tags": [
-          "Follow"
+          "Changes"
         ]
       }
     },
@@ -10323,7 +10323,7 @@
     },
     {
       "description": "What a page follows of what it shows.",
-      "name": "Follow"
+      "name": "Changes"
     },
     {
       "description": "Hangar's update of itself.",

@@ -19,11 +19,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use cookie::Cookie;
 use futures::{Stream, StreamExt, stream};
+use hangar_api::Changes as _;
 use hangar_api::Docker as _;
-use hangar_api::Follow as _;
 use hangar_api::Swarm as _;
 use hangar_api::{
-    Api, ApiClient, Change, Config as _, ConfigSource, ContainerHealth, ErrorCode, FollowRequest,
+    Api, ApiClient, Change, Config as _, ConfigSource, ContainerHealth, ErrorCode, Follow,
     LogEvent, ProjectStatus, ProjectSummary, Session, Shown, SwarmView,
 };
 use hangar_core::{Docker, PasswordHash};
@@ -1453,8 +1453,8 @@ async fn follows_the_daemon_once_however_many_times_the_server_starts() {
 
 /// A follow stream of a page that shows no card, and the swarm when `swarm` says.
 async fn follow(api: &ApiClient, swarm: bool) -> quoll::Events<Change> {
-    api.follow()
-        .follow(&FollowRequest {
+    api.changes()
+        .follow(&Follow {
             cards: Vec::new(),
             swarm,
         })

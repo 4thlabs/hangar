@@ -14,8 +14,8 @@ use axum::routing::get;
 use cookie::Cookie;
 use futures::{Stream, StreamExt};
 use hangar_api::{
-    Api, ApiClient, Change, Docker as _, ErrorCode, Follow as _, FollowRequest, Job, JobQueue,
-    Jobs as _, NotificationEvent, NotificationMessage, Notifications as _, Session, Shown,
+    Api, ApiClient, Change, Changes as _, Docker as _, ErrorCode, Follow, Job, JobQueue, Jobs as _,
+    NotificationEvent, NotificationMessage, Notifications as _, Session, Shown,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -324,7 +324,7 @@ async fn tells_a_follow_stream_the_images_at_the_end_of_an_image_check() -> quol
     let fixture = Fixture::new();
     let (server, app) = fixture.serve(&daemon().await).await;
     let api = server.api();
-    let mut changes = api.follow().follow(&FollowRequest::default()).await?;
+    let mut changes = api.changes().follow(&Follow::default()).await?;
     let images = async |changes: &mut quoll::Events<Change>| loop {
         let change = next("a change", changes).await?;
 

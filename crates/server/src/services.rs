@@ -36,8 +36,8 @@ use reqwest::Request;
 use reqwest_middleware::Middleware;
 
 use crate::Settings;
+use crate::changes::Told;
 use crate::failure::Failure;
-use crate::follow::Told;
 use crate::store_files::StoreFiles;
 use crate::widgets::Placement;
 use backrest::Backrest;

@@ -16,12 +16,12 @@ use axum::extract::State;
 use axum::routing::get;
 use cookie::Cookie;
 use futures::{Stream, StreamExt};
+use hangar_api::Changes as _;
 use hangar_api::Compose as _;
 use hangar_api::Docker as _;
-use hangar_api::Follow as _;
 use hangar_api::{
     Api, ApiClient, Change, ComposeAction, ComposeBatch, ComposeEvent, ComposeOutcome,
-    ComposeRequest, ComposeStatus, ErrorCode, ErrorDetail, FollowRequest, Shown,
+    ComposeRequest, ComposeStatus, ErrorCode, ErrorDetail, Follow, Shown,
 };
 use hangar_core::{Docker, Dotenv, PasswordHash, Runtime};
 use hangar_server::{App, Settings};
@@ -989,7 +989,7 @@ async fn tells_nothing_as_a_batch_the_listing_s_cap_forgot_first_ends_its_wait()
         all(api.compose().run(&restart()).await?).await;
     }
 
-    let mut changes = api.follow().follow(&FollowRequest::default()).await?;
+    let mut changes = api.changes().follow(&Follow::default()).await?;
 
     assert!(
         batches_change(&mut changes, PATIENCE).await.is_some(),
@@ -1108,7 +1108,7 @@ async fn tells_a_follow_stream_the_batches_at_its_open_and_as_a_batch_starts_end
         shown: Shown::Batches,
         failing: false,
     };
-    let mut changes = api.follow().follow(&FollowRequest::default()).await?;
+    let mut changes = api.changes().follow(&Follow::default()).await?;
 
     assert_eq!(
         batches_change(&mut changes, PATIENCE).await.as_ref(),

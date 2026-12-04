@@ -5,9 +5,9 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use hangar_api::Follow as _;
+use hangar_api::Changes as _;
 use hangar_api::Services as _;
-use hangar_api::{Change, FollowRequest, GithubData, GithubRead, GithubRelease, Shown};
+use hangar_api::{Change, Follow, GithubData, GithubRead, GithubRelease, Shown};
 use hangar_server::Settings;
 use http::StatusCode;
 use serde_json::json;
@@ -409,7 +409,7 @@ async fn follows_no_card_hangar_yml_does_not_place_or_places_as_a_widget_of_anot
         .await
         .expect("read");
 
-    let request: FollowRequest = serde_json::from_value(json!({
+    let request: Follow = serde_json::from_value(json!({
         "cards": [
             { "service": "finnhub", "widget": github, "read": { "quotes": true } },
             { "service": "github", "widget": clock, "read": { "releases": true } },
@@ -420,7 +420,7 @@ async fn follows_no_card_hangar_yml_does_not_place_or_places_as_a_widget_of_anot
     .expect("a body");
     let mut changes = server
         .api()
-        .follow()
+        .changes()
         .follow(&request)
         .await
         .expect("followed");

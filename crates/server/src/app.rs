@@ -154,7 +154,7 @@ pub fn router(app: App) -> axum::Router {
         backups: app.clone(),
         widgets: app.clone(),
         services: app.clone(),
-        follow: app.clone(),
+        changes: app.clone(),
         self_update: app,
     })
 }
