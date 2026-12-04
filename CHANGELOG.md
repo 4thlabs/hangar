@@ -35,9 +35,11 @@ All notable changes to Hangar are written in this file. The format follows
 
 ### Changed
 
-- Hangar is built on quoll v0.14.0, and `cargo quoll` is installed at that tag. A card whose reloads fail is tried
-  again within 10 minutes at most, rather than within its `ttl`. A Docker value whose first load fails is tried again by
-  quoll-cache, and each failure is logged at warn (#280).
+- Hangar is built on quoll v0.15.0, and `cargo quoll` is installed at that tag. A card whose reloads fail is tried
+  again within 10 minutes at most, rather than within its `ttl`. The containers, the images or the overview, when their
+  first load fails, are tried again by quoll-cache until one succeeds, and each failure is logged at warn. So is a file
+  of the store with no whole value yet, as a `hangar.yml` missing from a cloned store, its retries spaced up to 10
+  minutes (#280).
 - The apps' pages show at once what they know before their reads answer: an app's name, its actions and its stat
   cards, and the list's stat cards and selection line, each figure a dash until it comes. Only an app's services and
   the table of the apps keep a placeholder, and the backups none, so nothing above them moves as the reads answer. The

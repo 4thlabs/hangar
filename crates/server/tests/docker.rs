@@ -1392,6 +1392,19 @@ async fn loads_each_value_at_the_start_until_the_daemon_answers_with_its_events_
         1,
         "the swarm is loaded once at the start"
     );
+
+    // The images and the overview, which list the containers too, failed with them, and were tried again by their own
+    // waits, with no event to reload them: the images at 0, 2, 6, 14 and 30 s, then every 54 s, at 84 s to 354 s; the
+    // overview at the same five times, then 270 s after its load at 30 s.
+    tokio::time::sleep_until(started + Duration::from_secs(400)).await;
+
+    let loads = daemon.loads();
+
+    assert_eq!(
+        (loads.images, loads.overview),
+        (11, 6),
+        "the images and the overview tried again until they are loaded, then kept warm"
+    );
     clock.abort();
 }
 
