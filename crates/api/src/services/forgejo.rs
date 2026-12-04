@@ -15,7 +15,7 @@ pub struct ForgejoRead {
 }
 
 /// Forgejo's parts, those the read asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ForgejoData {
     /// The repositories, when the read asked.
@@ -25,7 +25,7 @@ pub struct ForgejoData {
 }
 
 /// A repository of Forgejo's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ForgejoRepository {
     /// `owner/name`.
@@ -39,7 +39,7 @@ pub struct ForgejoRepository {
 }
 
 /// A run of Forgejo Actions that has not finished.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ForgejoRun {
     /// Its id.

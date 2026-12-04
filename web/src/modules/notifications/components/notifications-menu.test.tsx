@@ -16,7 +16,7 @@ import {
   getNotificationsReadMockHandler,
   getNotificationsSeenMockHandler,
 } from "#libs/api/mock";
-import { countCalls, feed, network, problem } from "#mock/network.ts";
+import { countCalls, feed, network, problem, versioned } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 /** A notification of the store, `id`, neither seen nor read unless `marks` says so. */
@@ -58,8 +58,8 @@ function bell(list: () => RecentNotifications | Promise<RecentNotifications>) {
     }),
     getNotificationsReadMockHandler(),
     stream.handler,
-    getDockerProjectsMockHandler([]),
-    getComposeBatchesMockHandler([]),
+    getDockerProjectsMockHandler(versioned([])),
+    getComposeBatchesMockHandler(versioned([])),
   );
 
   return { stream, seen };

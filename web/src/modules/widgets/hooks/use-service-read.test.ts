@@ -4,7 +4,7 @@ import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { createQueryClient, type JellyfinData, type ServicesJellyfinParams } from "#libs/api";
 import { getServicesJellyfinMockHandler } from "#libs/api/mock";
-import { network } from "#mock/network.ts";
+import { network, versioned } from "#mock/network.ts";
 import { servicesQueries } from "#modules/widgets/api/services-queries.ts";
 import { hasParts, useServiceRead, type ServiceParts } from "./use-service-read.ts";
 
@@ -38,7 +38,7 @@ describe("useServiceRead", () => {
   it("gives each part asked, typed as there, the others possibly null", async () => {
     const read = { counts: true } as const satisfies ServicesJellyfinParams;
 
-    network.use(getServicesJellyfinMockHandler({ counts, latest: null }));
+    network.use(getServicesJellyfinMockHandler(versioned({ counts, latest: null })));
 
     const { result } = renderHook(() => useServiceRead(servicesQueries.jellyfin, "jellyfin-latest-1", read), {
       wrapper,
@@ -72,7 +72,7 @@ describe("useServiceRead", () => {
   it("fails the read when the server left out a part asked", async () => {
     const read = { counts: true, latest: 10 } as const satisfies ServicesJellyfinParams;
 
-    network.use(getServicesJellyfinMockHandler({ counts, latest: null }));
+    network.use(getServicesJellyfinMockHandler(versioned({ counts, latest: null })));
 
     const { result } = renderHook(() => useServiceRead(servicesQueries.jellyfin, "jellyfin-latest-1", read), {
       wrapper,

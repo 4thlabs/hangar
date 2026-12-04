@@ -18,7 +18,7 @@ pub enum ProjectStatus {
 }
 
 /// A compose project in a line, cheap enough to read for every installed app.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ComposeProjectSummary {
     /// The project's name.
     pub name: String,
@@ -35,7 +35,7 @@ pub struct ComposeProjectSummary {
 }
 
 /// A compose service: the replicas of one container.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ComposeService {
     /// The service's name.
     pub name: String,
@@ -50,7 +50,7 @@ pub struct ComposeService {
 }
 
 /// A compose project with its services, as its page shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ComposeProjectDetail {
     /// The project in a line.
     pub summary: ComposeProjectSummary,
@@ -60,7 +60,7 @@ pub struct ComposeProjectDetail {
 
 /// The containers of the compose services on a host, which [`Docker::containers`](super::Docker::containers) reads,
 /// grouped by project and by service. Names are ordered by their bytes, the same on every host.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct ComposeContainers {
     containers: Vec<ComposeContainer>,
 }

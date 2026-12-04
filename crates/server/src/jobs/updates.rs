@@ -599,7 +599,7 @@ done
             .await;
 
         assert_eq!(
-            outdated.into_iter().collect::<Vec<_>>(),
+            outdated.apps.into_iter().collect::<Vec<_>>(),
             ["alpha", "epsilon", "gamma"]
         );
         assert!(fixture.updated().is_empty(), "a check updates nothing");

@@ -7,7 +7,7 @@ use serde_norway::Value;
 use super::{Disk, Yaml, YamlError};
 
 /// An app of the store, installed or not.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct StoreApp {
     /// Its id, the name of its folder under `store/`, and the name of its compose project.

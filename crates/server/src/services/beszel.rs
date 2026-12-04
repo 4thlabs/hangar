@@ -1,7 +1,7 @@
 //! Beszel: the systems a hub monitors, from its PocketBase.
 
 use futures::future::OptionFuture;
-use hangar_api::{BeszelData, BeszelRead, BeszelSystem};
+use hangar_api::{BeszelData, BeszelRead, BeszelSystem, Float};
 use serde::Deserialize;
 
 use super::card::Card;
@@ -75,6 +75,8 @@ impl Card for Beszel {
 
     const NAME: &'static str = "Beszel";
 
+    const SERVICE: &'static str = "beszel";
+
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {
             Declared::Beszel(_) => Some(()),
@@ -130,10 +132,10 @@ impl Beszel {
                 status: system.status,
                 // Whole seconds: an agent reports them so, and a float the page would round anyway.
                 uptime: system.info.u.map(|seconds| seconds.max(0.0) as u64),
-                cpu: system.info.cpu.unwrap_or_default(),
-                memory: system.info.mp.unwrap_or_default(),
-                disk: system.info.dp.unwrap_or_default(),
-                temperature: system.info.dt,
+                cpu: Float(system.info.cpu.unwrap_or_default()),
+                memory: Float(system.info.mp.unwrap_or_default()),
+                disk: Float(system.info.dp.unwrap_or_default()),
+                temperature: system.info.dt.map(Float),
                 cpu_model: system.info.m,
             })
             .collect())

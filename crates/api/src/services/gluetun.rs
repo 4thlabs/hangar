@@ -12,7 +12,7 @@ pub struct GluetunRead {
 }
 
 /// gluetun's parts, those the read asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GluetunData {
     /// Where the tunnel exits, when the read asked.
@@ -21,7 +21,7 @@ pub struct GluetunData {
 
 /// Where gluetun's tunnel exits: an empty address when it is down, an empty city or country when gluetun could not
 /// place it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GluetunPublicIp {
     /// The public address.

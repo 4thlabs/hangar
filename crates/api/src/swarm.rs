@@ -9,7 +9,7 @@ use quoll::Events;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{ErrorDetail, LogEvent};
+use crate::{ErrorDetail, LogEvent, Versioned};
 
 /// The swarm as the server's node sees it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -320,8 +320,9 @@ quoll::group! {
     pub group Swarm {
         /// The swarm as the server's node sees it, read from the server's cache, which the daemon's events and time
         /// keep fresh: no event tells of a task. A 503 when the daemon does not answer, or a 409 when it refuses the
-        /// lists, as a manager that lost its quorum.
-        GET "/docker/swarm" => view() -> SwarmView;
+        /// lists, as a manager that lost its quorum. Its versions are those of the swarm and of the containers, which
+        /// say which apps are installed.
+        GET "/docker/swarm" => view() -> Versioned<SwarmView>;
 
         /// Creates a swarm, this node its first manager, listening on every interface on port 2377. A 400 for an
         /// address that is not one, a 409 when the daemon refuses, as when it cannot choose an address on its own.

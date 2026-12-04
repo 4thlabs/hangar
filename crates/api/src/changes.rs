@@ -197,6 +197,53 @@ pub struct Change {
     /// Its last reload failed: the page keeps the value it has, with a "disconnected" mark, until one succeeds. The
     /// error is the server's log's, never sent.
     pub failing: bool,
+    /// The version of the value the server keeps, as a read built from it gives it in its
+    /// [`versions`](Versioned::versions); `None` while its first load runs, and while its reloads fail. A hash of its
+    /// content: equal contents have equal versions, whichever load kept them, and a version says nothing of order.
+    pub version: Option<String>,
+}
+
+/// The version of one value a read was built from: a [`Change`]'s value and version, named as a `Change` names them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShownVersion {
+    /// The value.
+    #[serde(flatten)]
+    pub shown: Shown,
+    /// Its version, as the stream tells it.
+    pub version: String,
+}
+
+/// A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as
+/// [`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "Versioned{T}")]
+pub struct Versioned<T> {
+    /// What the route reads.
+    pub value: T,
+    /// The version of each value it was built from: a value it could not read is left out.
+    pub versions: Vec<ShownVersion>,
+}
+
+impl<T> Versioned<T> {
+    /// The version it gives of `shown`: `None` for a value it was not built from, or could not read.
+    ///
+    /// ```
+    /// use hangar_api::{Shown, ShownVersion, Versioned};
+    ///
+    /// let read = Versioned {
+    ///     value: (),
+    ///     versions: vec![ShownVersion { shown: Shown::Overview, version: "3fc610a21b0dcc9b".to_owned() }],
+    /// };
+    ///
+    /// assert_eq!(read.version(&Shown::Overview), Some("3fc610a21b0dcc9b"));
+    /// assert_eq!(read.version(&Shown::Swarm), None);
+    /// ```
+    pub fn version(&self, shown: &Shown) -> Option<&str> {
+        self.versions
+            .iter()
+            .find(|each| each.shown == *shown)
+            .map(|each| each.version.as_str())
+    }
 }
 
 quoll::group! {

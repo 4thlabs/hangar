@@ -8,7 +8,7 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use hangar_api::Services as _;
-use hangar_api::{BeszelData, BeszelRead, BeszelSystem};
+use hangar_api::{BeszelData, BeszelRead, BeszelSystem, Float};
 use http::StatusCode;
 use serde_json::json;
 
@@ -90,7 +90,8 @@ async fn reads_each_system_as_its_agent_last_reported_it() -> quoll::Result<()> 
         .api()
         .services()
         .beszel(&key, BeszelRead { systems: true })
-        .await?;
+        .await?
+        .value;
 
     assert_eq!(
         data,
@@ -102,10 +103,10 @@ async fn reads_each_system_as_its_agent_last_reported_it() -> quoll::Result<()> 
                     status: "up".to_owned(),
                     up: true,
                     uptime: Some(86_400),
-                    cpu: 12.5,
-                    memory: 40.0,
-                    disk: 70.0,
-                    temperature: Some(51.0),
+                    cpu: Float(12.5),
+                    memory: Float(40.0),
+                    disk: Float(70.0),
+                    temperature: Some(Float(51.0)),
                     cpu_model: Some("Intel N100".to_owned()),
                 },
                 BeszelSystem {
@@ -114,9 +115,9 @@ async fn reads_each_system_as_its_agent_last_reported_it() -> quoll::Result<()> 
                     status: "pending".to_owned(),
                     up: false,
                     uptime: None,
-                    cpu: 0.0,
-                    memory: 0.0,
-                    disk: 0.0,
+                    cpu: Float(0.0),
+                    memory: Float(0.0),
+                    disk: Float(0.0),
                     temperature: None,
                     cpu_model: None,
                 },
@@ -128,7 +129,8 @@ async fn reads_each_system_as_its_agent_last_reported_it() -> quoll::Result<()> 
             .api()
             .services()
             .beszel(&key, BeszelRead { systems: false })
-            .await?,
+            .await?
+            .value,
         BeszelData { systems: None },
         "a part not asked is not read"
     );

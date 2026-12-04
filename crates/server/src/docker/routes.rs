@@ -7,16 +7,18 @@ use std::sync::Arc;
 
 use futures::{StreamExt, stream};
 use hangar_api::{
-    DockerOverview, DockerServer, ErrorCode, LogEvent, ProjectDetail, ProjectSummary, StatsFrame,
+    DockerOverview, DockerServer, ErrorCode, LogEvent, ProjectDetail, ProjectSummary, Shown,
+    ShownVersion, StatsFrame, Versioned,
 };
-use hangar_core::DockerError;
+use hangar_core::{ComposeContainers, DockerError};
 use quoll::{Error, Events, Response, Result};
 
-use super::DockerState;
 use super::stats::InstalledStats;
 use super::views::{Installed, Views};
+use super::{DockerState, Outdated};
 use crate::App;
 use crate::auth::SignedIn;
+use crate::changes::{containers_version, overview_version, shown_version};
 use crate::failure::Failure;
 use crate::store_files::StoreFiles;
 
@@ -33,6 +35,7 @@ impl DockerState {
         Ok(Installed {
             apps: apps.installed(),
             categories: apps.config.categories.clone(),
+            read: apps,
         })
     }
 
@@ -74,21 +77,26 @@ impl DockerState {
     }
 
     /// Every installed app, by name.
-    async fn projects(&self) -> Result<Vec<ProjectSummary>> {
+    async fn projects(&self) -> Result<Versioned<Vec<ProjectSummary>>> {
         let (containers, installed) = tokio::join!(self.containers(), self.installed());
         let containers = containers.map_err(|error| Self::unavailable("containers", &error))?;
         let installed = installed?;
         let outdated = self.outdated(&containers, &installed.apps).await;
-
-        Ok(containers
+        let versions = Self::versions(&containers, &installed, &outdated);
+        let projects = containers
             .summaries(installed.ids())
             .into_iter()
-            .map(|summary| installed.summary(summary, &outdated))
-            .collect())
+            .map(|summary| installed.summary(summary, &outdated.apps))
+            .collect();
+
+        Ok(Versioned {
+            value: projects,
+            versions,
+        })
     }
 
     /// The installed app `project`, with its services.
-    async fn project(&self, project: &str) -> Result<ProjectDetail> {
+    async fn project(&self, project: &str) -> Result<Versioned<ProjectDetail>> {
         let (containers, installed) = tokio::join!(self.containers(), self.installed());
         let containers = containers.map_err(|error| Self::unavailable("containers", &error))?;
         let installed = installed?;
@@ -104,8 +112,28 @@ impl DockerState {
                 | DockerError::Daemon { .. }) => Self::unavailable("containers", &other),
             })?;
         let outdated = self.outdated(&containers, &installed.apps).await;
+        let versions = Self::versions(&containers, &installed, &outdated);
 
-        Ok(installed.detail(detail, &outdated))
+        Ok(Versioned {
+            value: installed.detail(detail, &outdated.apps),
+            versions,
+        })
+    }
+
+    /// The versions of a read of the projects: those of the `containers` and the `installed` apps it served, and of
+    /// the images its `outdated` apps were found from.
+    fn versions(
+        containers: &ComposeContainers,
+        installed: &Installed,
+        outdated: &Outdated,
+    ) -> Vec<ShownVersion> {
+        vec![
+            shown_version(
+                Shown::Containers,
+                containers_version(containers, &installed.read),
+            ),
+            shown_version(Shown::Images, outdated.version.clone()),
+        ]
     }
 
     /// The followed log of the container `container` of the installed app `project`, ended by [`LogEvent::End`] once
@@ -153,11 +181,15 @@ impl DockerState {
 }
 
 impl DockerServer for App {
-    async fn projects(&self, _: &SignedIn) -> Result<Response<Vec<ProjectSummary>>> {
+    async fn projects(&self, _: &SignedIn) -> Result<Response<Versioned<Vec<ProjectSummary>>>> {
         Ok(Response::new(self.docker.projects().await?))
     }
 
-    async fn project(&self, _: &SignedIn, project: String) -> Result<Response<ProjectDetail>> {
+    async fn project(
+        &self,
+        _: &SignedIn,
+        project: String,
+    ) -> Result<Response<Versioned<ProjectDetail>>> {
         Ok(Response::new(self.docker.project(&project).await?))
     }
 
@@ -174,13 +206,16 @@ impl DockerServer for App {
         Ok(Response::new(self.docker.stats().await?))
     }
 
-    async fn overview(&self, _: &SignedIn) -> Result<Response<DockerOverview>> {
+    async fn overview(&self, _: &SignedIn) -> Result<Response<Versioned<DockerOverview>>> {
         let overview = self
             .docker
             .overview()
             .await
             .map_err(|error| DockerState::unavailable("overview", &error))?;
 
-        Ok(Response::new(Views::overview(&overview)))
+        Ok(Response::new(Versioned {
+            value: Views::overview(&overview),
+            versions: vec![shown_version(Shown::Overview, overview_version(&overview))],
+        }))
     }
 }

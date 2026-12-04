@@ -558,10 +558,18 @@
           "failing": {
             "description": "Its last reload failed: the page keeps the value it has, with a \"disconnected\" mark, until one succeeds. The\nerror is the server's log's, never sent.",
             "type": "boolean"
+          },
+          "version": {
+            "description": "The version of the value the server keeps, as a read built from it gives it in its\n[`versions`](Versioned::versions); `None` while its first load runs, and while its reloads fail. A hash of its\ncontent: equal contents have equal versions, whichever load kept them, and a version says nothing of order.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "failing"
+          "failing",
+          "version"
         ],
         "type": "object"
       },
@@ -6158,6 +6166,109 @@
           }
         ]
       },
+      "ShownVersion": {
+        "description": "The version of one value a read was built from: a [`Change`]'s value and version, named as a `Change` names them.",
+        "oneOf": [
+          {
+            "description": "The containers, or the store's apps: the projects and each project's detail.",
+            "properties": {
+              "kind": {
+                "const": "containers",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The images, or what the registries served at an image check: which apps have an update.",
+            "properties": {
+              "kind": {
+                "const": "images",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The usage of the whole host.",
+            "properties": {
+              "kind": {
+                "const": "overview",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The compose batches, as one starts or ends.",
+            "properties": {
+              "kind": {
+                "const": "batches",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The swarm, its nodes and its stacks.",
+            "properties": {
+              "kind": {
+                "const": "swarm",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card: `service` as its route names it (`finnhub`, `tcg-collector`), `widget` its placement's key.",
+            "properties": {
+              "kind": {
+                "const": "card",
+                "type": "string"
+              },
+              "service": {
+                "description": "The service.",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "service",
+              "widget"
+            ],
+            "type": "object"
+          }
+        ],
+        "properties": {
+          "version": {
+            "description": "Its version, as the stream tells it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
       "SignInOptions": {
         "description": "What the sign-in page offers.",
         "properties": {
@@ -7102,6 +7213,379 @@
         ],
         "type": "object"
       },
+      "VersionedArray_of_ComposeBatch": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "description": "What the route reads.",
+            "items": {
+              "$ref": "#/components/schemas/ComposeBatch"
+            },
+            "type": "array"
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedArray_of_ProjectSummary": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "description": "What the route reads.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectSummary"
+            },
+            "type": "array"
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedBackrestData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BackrestData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedBeszelData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BeszelData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedDockerOverview": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DockerOverview"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedFinnhubData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FinnhubData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedForgejoData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ForgejoData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedFrigateData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FrigateData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedGithubData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GithubData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedGluetunData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GluetunData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedJellyfinData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JellyfinData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedMinifluxData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MinifluxData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedProjectDetail": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProjectDetail"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedSwarmView": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SwarmView"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionedTcgCollectorData": {
+        "description": "A read that a follow stream tells the changes of: its value, and the version of each value it was built from, as\n[`Change::version`] tells it. A read is up to date with a value while the version it holds equals the one told.",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TcgCollectorData"
+              }
+            ],
+            "description": "What the route reads."
+          },
+          "versions": {
+            "description": "The version of each value it was built from: a value it could not read is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ShownVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "value",
+          "versions"
+        ],
+        "type": "object"
+      },
       "VolumeCounts": {
         "description": "How many volumes of the local driver the host has.",
         "properties": {
@@ -7708,10 +8192,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ProjectSummary"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/VersionedArray_of_ProjectSummary"
                 }
               }
             },
@@ -7729,7 +8210,7 @@
             "Session": []
           }
         ],
-        "summary": "Every installed app, by name, with no container yet or not: one never started is stopped.",
+        "summary": "Every installed app, by name, with no container yet or not: one never started is stopped. Its versions are those of the containers and the images.",
         "tags": [
           "Docker"
         ]
@@ -7753,7 +8234,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectDetail"
+                  "$ref": "#/components/schemas/VersionedProjectDetail"
                 }
               }
             },
@@ -7774,7 +8255,7 @@
             "Session": []
           }
         ],
-        "summary": "An installed app with its services and containers. A 404 for an app that is not installed.",
+        "summary": "An installed app with its services and containers. A 404 for an app that is not installed. Its versions are those of the containers and the images.",
         "tags": [
           "Docker"
         ]
@@ -7847,10 +8328,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ComposeBatch"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/VersionedArray_of_ComposeBatch"
                 }
               }
             },
@@ -7868,7 +8346,7 @@
             "Session": []
           }
         ],
-        "summary": "The batches that run, and the last 20 that ended in the last five minutes, by id.",
+        "summary": "The batches that run, and the last 20 that ended in the last five minutes, by id. Its version is the batches'.",
         "tags": [
           "Compose"
         ]
@@ -7987,7 +8465,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DockerOverview"
+                  "$ref": "#/components/schemas/VersionedDockerOverview"
                 }
               }
             },
@@ -8005,7 +8483,7 @@
             "Session": []
           }
         ],
-        "summary": "The usage of the whole host.",
+        "summary": "The usage of the whole host. Its version is the overview's.",
         "tags": [
           "Docker"
         ]
@@ -8057,7 +8535,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SwarmView"
+                  "$ref": "#/components/schemas/VersionedSwarmView"
                 }
               }
             },
@@ -8075,7 +8553,7 @@
             "Session": []
           }
         ],
-        "summary": "The swarm as the server's node sees it, read from the server's cache, which the daemon's events and time keep fresh: no event tells of a task. A 503 when the daemon does not answer, or a 409 when it refuses the lists, as a manager that lost its quorum.",
+        "summary": "The swarm as the server's node sees it, read from the server's cache, which the daemon's events and time keep fresh: no event tells of a task. A 503 when the daemon does not answer, or a 409 when it refuses the lists, as a manager that lost its quorum. Its versions are those of the swarm and of the containers, which say which apps are installed.",
         "tags": [
           "Swarm"
         ]
@@ -9065,7 +9543,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BackrestData"
+                  "$ref": "#/components/schemas/VersionedBackrestData"
                 }
               }
             },
@@ -9120,7 +9598,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BeszelData"
+                  "$ref": "#/components/schemas/VersionedBeszelData"
                 }
               }
             },
@@ -9195,7 +9673,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FinnhubData"
+                  "$ref": "#/components/schemas/VersionedFinnhubData"
                 }
               }
             },
@@ -9260,7 +9738,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ForgejoData"
+                  "$ref": "#/components/schemas/VersionedForgejoData"
                 }
               }
             },
@@ -9327,7 +9805,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FrigateData"
+                  "$ref": "#/components/schemas/VersionedFrigateData"
                 }
               }
             },
@@ -9382,7 +9860,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GithubData"
+                  "$ref": "#/components/schemas/VersionedGithubData"
                 }
               }
             },
@@ -9437,7 +9915,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GluetunData"
+                  "$ref": "#/components/schemas/VersionedGluetunData"
                 }
               }
             },
@@ -9556,7 +10034,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JellyfinData"
+                  "$ref": "#/components/schemas/VersionedJellyfinData"
                 }
               }
             },
@@ -9623,7 +10101,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MinifluxData"
+                  "$ref": "#/components/schemas/VersionedMinifluxData"
                 }
               }
             },
@@ -9688,7 +10166,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TcgCollectorData"
+                  "$ref": "#/components/schemas/VersionedTcgCollectorData"
                 }
               }
             },
@@ -10318,7 +10796,7 @@
       "name": "Widgets"
     },
     {
-      "description": "The services the widgets read, one route each. A route takes the key of a placement of `GET /widgets` and a\nread, the parts of the service its card shows: each part asked is in the answer, the others are `null`. A card\nis kept by the widget's declaration and its read: fresh for the widget's `ttl`, 30 minutes unless `hangar.yml`\nsays, then served at once while it is read again behind the reader, for ever, until the server restarts: a\nservice that stops answering keeps its last answer. The card is what is kept: its parts are read in one load,\nand no call is kept or shared apart from it, so two cards that name one service each call it. Nothing is\ncalled without a reader, or a page that follows the card (`POST /follow`), which reloads it at 9/10 of its\n`ttl`. A 404 for a key the dashboard does not place, or that of a widget of\nanother service; a 400 for a read the query cannot hold, as a limit past its part's; a 502 when the service did\nnot answer a part asked, and no card is kept.",
+      "description": "The services the widgets read, one route each. A route takes the key of a placement of `GET /widgets` and a\nread, the parts of the service its card shows: each part asked is in the answer, the others are `null`. A card\nis kept by the widget's declaration and its read: fresh for the widget's `ttl`, 30 minutes unless `hangar.yml`\nsays, then served at once while it is read again behind the reader, for ever, until the server restarts: a\nservice that stops answering keeps its last answer. The card is what is kept: its parts are read in one load,\nand no call is kept or shared apart from it, so two cards that name one service each call it. Nothing is\ncalled without a reader, or a page that follows the card (`POST /follow`), which reloads it at 9/10 of its\n`ttl`. A 404 for a key the dashboard does not place, or that of a widget of\nanother service; a 400 for a read the query cannot hold, as a limit past its part's; a 502 when the service did\nnot answer a part asked, and no card is kept. A card's version is that of the card it answers.",
       "name": "Services"
     },
     {

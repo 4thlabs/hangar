@@ -75,7 +75,7 @@ impl SwarmViews {
             status: Self::status(node.state.status),
             availability: Self::availability(node.state.availability),
             is_raft_member: node.state.is_raft_member,
-            cpus: node.cpus,
+            cpus: node.cpus(),
             memory_bytes: node.memory_bytes,
             engine_version: node.engine_version.clone(),
             labels: node.labels.clone(),

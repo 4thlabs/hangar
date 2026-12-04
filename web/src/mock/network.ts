@@ -8,13 +8,21 @@ import {
 } from "msw";
 import { setupServer } from "msw/node";
 import { onTestFinished } from "vitest";
-import type { ErrorDetail } from "#libs/api";
+import type { ErrorDetail, ShownVersion } from "#libs/api";
 import {
   getAuthOptionsMockHandler,
   getAuthSessionMockHandler,
   getNotificationsListMockHandler,
   getStoreAppsMockHandler,
 } from "#libs/api/mock";
+
+/**
+ * The answer of a read a follow stream tells the changes of, for orval's handler of its route: `value`, with no version,
+ * as the page does not compare them yet. A resolver returns it, or `.then(versioned)` on its promise.
+ */
+export function versioned<T>(value: T): { value: T; versions: ShownVersion[] } {
+  return { value, versions: [] };
+}
 
 /** The signed-in user of the pages under test. */
 export const ana = { name: "Ana Lima", email: "ana@example.com" };

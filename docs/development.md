@@ -283,6 +283,27 @@ stream that follows it closes. A first load that fails is told `failing`, as a r
 tells nothing. The body's read of a card must be the one its route reads, field for field, or the stream follows a key
 nobody reads.
 
+Each event carries the `version` of the value the server keeps, and each read a stream follows answers its value with
+the versions of the values it was built from: `{ value, versions: [{ kind, version }] }`, `Versioned<T>` in the
+contract, each entry a `ShownVersion`, named as a `Change` names its value. The 15 reads are `GET /api/docker/apps` and
+`/api/docker/apps/{project}` (the containers and the images), `/api/docker/overview` (the overview),
+`/api/docker/compose` (the batches), `/api/docker/swarm` (the swarm and the containers, which say which apps are
+installed) and the 10 cards of `/api/services/<service>/{widget}` (the card): the values the stream tells their pages to
+read again. A read is up to date with a value while the version it holds equals the one told; the page does not compare
+them yet (#281 will), and reads each value's `value`. A version is a hash of the content, by `#[derive(Hash)]` and
+`std`'s `DefaultHasher`, one function per kind in `crates/server/src/changes.rs` that the stream and the routes both
+call, each on the values it holds: equal contents have equal versions, whichever load kept them, after a reload, an
+invalidation or a restart, and the server keeps no state for them. The hash is consistent with `PartialEq`, by which
+quoll-cache's `Changes` tells a change: a number is a `Float`, compared and hashed by its bits, written as the number
+itself, and `ImageDigests` keeps a `BTreeMap`. The containers' version hashes the containers and what the reads take of
+the store's apps, every app and the categories; the images' the digests and what the registries served, the digests
+left out before the first image check, as no app shows an update then. A read hashes the values it served: the projects
+hash the containers they read, and the images as `outdated` got them, none when they did not load in time. The swarm
+reads the containers as they are, without waiting, for their version alone, and leaves it out while they fail. A
+failing value's version is `null`, as is one whose first load runs: what quoll-cache keeps of a failing value cannot be
+read without asking a load, past the wait of its failures, and the first success after a failure is told, its version
+with it. Another build of the server may hash otherwise, which costs a page one read per value at its next opening.
+
 **Apps → Up**, **Restart** and **Down** run `docker compose up -d`, with `--pull always` and `--force-recreate` as Up's
 menu ticks them, `restart` or `down` on the apps selected, or on an app from its page, as a batch: `POST
 /api/docker/compose` checks every app first, a 400 for a name compose does not take, a 404 for an app not installed,

@@ -12,6 +12,7 @@ import {
   getSwarmViewQueryOptions,
 } from "#libs/api";
 import { dockerPollMs } from "#modules/common/api/docker-queries.ts";
+import { readValue } from "#modules/common/helpers/read-value.ts";
 
 /**
  * The key of the join commands, outside the Docker reads: they carry the tokens, and are read when the dialog asks for
@@ -25,7 +26,7 @@ const staleAfterSwarmChange: readonly QueryKey[] = [getSwarmViewQueryKey()];
 /** The reads of `/cluster`. */
 export const clusterQueries = {
   /** The swarm as the server's node sees it, polled as the Docker reads are. Warmed. */
-  view: () => getSwarmViewQueryOptions({ query: { refetchInterval: dockerPollMs } }),
+  view: () => getSwarmViewQueryOptions({ query: { refetchInterval: dockerPollMs, select: readValue } }),
   /** The tasks of a stack, current and past, polled as the Docker reads are while its sheet is open. */
   tasks: (stack: string) => getSwarmTasksQueryOptions(stack, { query: { refetchInterval: dockerPollMs } }),
   /**

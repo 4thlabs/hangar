@@ -16,7 +16,7 @@ pub struct MinifluxRead {
 }
 
 /// Miniflux's parts, those the read asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MinifluxData {
     /// How many entries are unread, when the read asked.
@@ -26,7 +26,7 @@ pub struct MinifluxData {
 }
 
 /// An entry of a feed of Miniflux's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MinifluxEntry {
     /// Its id.

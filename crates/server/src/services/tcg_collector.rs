@@ -1,8 +1,8 @@
 //! tcg-collector: the cards a widget follows, as its catalog has them, and their prices, and their images, relayed.
 
 use hangar_api::{
-    TcgCard, TcgCardPrices, TcgCollectorData, TcgCollectorRead, TcgDailyPrices, TcgFollowedCard,
-    TcgPrices,
+    Float, TcgCard, TcgCardPrices, TcgCollectorData, TcgCollectorRead, TcgDailyPrices,
+    TcgFollowedCard, TcgPrices,
 };
 use hangar_core::FollowedCard;
 use quoll::Bytes;
@@ -89,6 +89,8 @@ impl CardOf for TcgCollector {
 
     const NAME: &'static str = "tcg-collector";
 
+    const SERVICE: &'static str = "tcg-collector";
+
     fn options<'a>(found: Declared<'a>) -> Option<(u16, &'a [FollowedCard])> {
         match found {
             Declared::TcgCollector { days, cards, .. } => Some((days, cards)),
@@ -172,9 +174,9 @@ impl TcgCollector {
                         name: card.name,
                         expansion: card.expansion,
                         version: card.version,
-                        trend: card.trend,
-                        low: card.low,
-                        trend_foil: card.trend_foil,
+                        trend: card.trend.map(Float),
+                        low: card.low.map(Float),
+                        trend_foil: card.trend_foil.map(Float),
                     }),
                 })
             }))
@@ -207,8 +209,8 @@ impl TcgCollector {
                             .into_iter()
                             .map(|day| TcgDailyPrices {
                                 day: day.day,
-                                trend: day.trend,
-                                low: day.low,
+                                trend: day.trend.map(Float),
+                                low: day.low.map(Float),
                             })
                             .collect(),
                     })

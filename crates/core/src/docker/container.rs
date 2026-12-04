@@ -28,7 +28,7 @@ const FULL_ID: usize = 64;
 /// A container of a compose service, as the project's page shows it. The core builds it, from what the daemon lists
 /// and inspects: it also keeps the health its list entry shows, which [`ComposeContainer::health`] reads, and which
 /// two containers must share to be equal.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ComposeContainer {
     /// The full container id.

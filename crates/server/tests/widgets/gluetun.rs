@@ -52,7 +52,12 @@ async fn read(public_ip: Value, read: GluetunRead) -> quoll::Result<GluetunData>
     let server = fixture.serve().await;
     let key = server.key("gluetun-vpn-status").await;
 
-    server.api().services().gluetun(&key, read).await
+    server
+        .api()
+        .services()
+        .gluetun(&key, read)
+        .await
+        .map(|card| card.value)
 }
 
 /// Where the tunnel of a gluetun that answers `public_ip` exits.
@@ -135,7 +140,8 @@ async fn tries_a_call_again_once_after_a_503() -> quoll::Result<()> {
         .api()
         .services()
         .gluetun(&key, GluetunRead { public_ip: true })
-        .await?;
+        .await?
+        .value;
 
     assert_eq!(
         data.public_ip.map(|status| status.public_ip).as_deref(),

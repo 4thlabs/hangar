@@ -696,7 +696,7 @@ async fn a_page_that_comes_back_reads_a_running_batch_from_its_start() -> quoll:
     assert_eq!(next(&mut first).await, started("alpha"));
     drop(first);
 
-    let batches = api.compose().batches().await?;
+    let batches = api.compose().batches().await?.value;
 
     assert_eq!(batches.len(), 1);
     assert_eq!(
@@ -730,7 +730,7 @@ async fn a_page_that_comes_back_reads_a_running_batch_from_its_start() -> quoll:
 
     assert_eq!(rest.last(), Some(&ComposeEvent::End(report.clone())));
     assert_eq!(
-        api.compose().batches().await?[0].report,
+        api.compose().batches().await?.value[0].report,
         Some(report),
         "kept once ended"
     );
@@ -961,6 +961,7 @@ async fn keeps_the_last_20_batches_that_ended() -> quoll::Result<()> {
         .compose()
         .batches()
         .await?
+        .value
         .iter()
         .map(|batch| batch.id)
         .collect();
@@ -1006,7 +1007,11 @@ async fn tells_nothing_as_a_batch_the_listing_s_cap_forgot_first_ends_its_wait()
         None,
         "nothing told"
     );
-    assert_eq!(api.compose().batches().await?.len(), 20, "the 20 kept");
+    assert_eq!(
+        api.compose().batches().await?.value.len(),
+        20,
+        "the 20 kept"
+    );
     Ok(())
 }
 
@@ -1104,16 +1109,16 @@ async fn tells_a_follow_stream_the_batches_at_its_open_and_as_a_batch_starts_end
     };
     let server = fixture.serve(&docker_host, behaviour).await;
     let api = server.api();
-    let batches = Change {
-        shown: Shown::Batches,
-        failing: false,
-    };
     let mut changes = api.changes().follow(&Follow::default()).await?;
+    let opened = batches_change(&mut changes, PATIENCE)
+        .await
+        .expect("at its open");
 
+    assert!(!opened.failing);
     assert_eq!(
-        batches_change(&mut changes, PATIENCE).await.as_ref(),
-        Some(&batches),
-        "at its open"
+        opened.version.as_deref(),
+        api.compose().batches().await?.version(&Shown::Batches),
+        "at its open, the version of the batches read"
     );
     assert_eq!(
         batches_change(&mut changes, Duration::from_millis(200)).await,
@@ -1124,11 +1129,17 @@ async fn tells_a_follow_stream_the_batches_at_its_open_and_as_a_batch_starts_end
     let mut output = api.compose().run(&request(update(), &["alpha"])).await?;
 
     assert!(matches!(next(&mut output).await, ComposeEvent::Batch(_)));
+
+    let started = batches_change(&mut changes, PATIENCE)
+        .await
+        .expect("as it starts");
+
     assert_eq!(
-        batches_change(&mut changes, PATIENCE).await.as_ref(),
-        Some(&batches),
+        started.version.as_deref(),
+        api.compose().batches().await?.version(&Shown::Batches),
         "as it starts"
     );
+    assert_ne!(started.version, opened.version, "a batch more");
     assert_eq!(
         batches_change(&mut changes, Duration::from_millis(200)).await,
         None,
@@ -1138,23 +1149,38 @@ async fn tells_a_follow_stream_the_batches_at_its_open_and_as_a_batch_starts_end
     fixture.release();
     all(output).await;
 
+    let ended = batches_change(&mut changes, PATIENCE)
+        .await
+        .expect("as it ends");
+    let read = api.compose().batches().await?;
+
     assert_eq!(
-        batches_change(&mut changes, PATIENCE).await.as_ref(),
-        Some(&batches),
+        ended.version.as_deref(),
+        read.version(&Shown::Batches),
         "as it ends"
     );
-    assert_eq!(api.compose().batches().await?.len(), 1, "kept once ended");
+    assert_ne!(ended.version, started.version, "its report");
+    assert_eq!(read.value.len(), 1, "kept once ended");
 
     // Five minutes on, the batch is forgotten: no longer listed.
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(5 * 60)).await;
     tokio::time::resume();
 
+    let forgotten = batches_change(&mut changes, PATIENCE)
+        .await
+        .expect("as it is forgotten");
+    let read = api.compose().batches().await?;
+
     assert_eq!(
-        batches_change(&mut changes, PATIENCE).await.as_ref(),
-        Some(&batches),
+        forgotten.version.as_deref(),
+        read.version(&Shown::Batches),
         "as it is forgotten"
     );
-    assert!(api.compose().batches().await?.is_empty(), "forgotten");
+    assert_eq!(
+        forgotten.version, opened.version,
+        "none kept, as at its open"
+    );
+    assert!(read.value.is_empty(), "forgotten");
     Ok(())
 }

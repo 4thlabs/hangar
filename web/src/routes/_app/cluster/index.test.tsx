@@ -23,7 +23,7 @@ import {
   getSwarmTasksMockHandler,
   getSwarmViewMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, events, network } from "#mock/network.ts";
+import { coded, countCalls, events, network, versioned } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 /** A ready, active node `id`, of `role`. */
@@ -89,7 +89,7 @@ const manager: SwarmView = { state: "manager", ...cluster };
 
 /** What `/cluster` calls: the swarm as `view`. */
 function clusterPage(view: SwarmView = manager) {
-  network.use(getSwarmViewMockHandler(view));
+  network.use(getSwarmViewMockHandler(versioned(view)));
 }
 
 /** The swarm's poll, its 10 seconds passed on timers the test fakes. */
@@ -115,7 +115,7 @@ afterEach(() => {
 describe("/cluster", () => {
   it("shows a loader past a delay while the swarm is read", async () => {
     // Never answered.
-    network.use(getSwarmViewMockHandler(() => new Promise<SwarmView>(() => {})));
+    network.use(getSwarmViewMockHandler(() => new Promise<SwarmView>(() => {}).then(versioned)));
     renderAt("/cluster");
 
     const loader = await screen.findByText("Reading the swarm…");
@@ -635,7 +635,7 @@ describe("/cluster", () => {
     fireEvent.change(screen.getAllByLabelText("Key").at(-1)!, { target: { value: "gpu" } });
 
     // Another operator adds `zone` meanwhile: the swarm is polled under the open dialog.
-    network.use(getSwarmViewMockHandler(relabelled));
+    network.use(getSwarmViewMockHandler(versioned(relabelled)));
     await nextPoll();
     await screen.findByText("zone=attic");
 

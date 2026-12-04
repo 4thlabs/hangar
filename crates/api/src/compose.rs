@@ -6,7 +6,7 @@ use quoll::Events;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::ErrorDetail;
+use crate::{ErrorDetail, Versioned};
 
 /// A compose command the Apps pages run: `up -d` with its options, `restart` or `down`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -30,7 +30,7 @@ pub enum ComposeAction {
 }
 
 /// A batch to start: a command, and the apps it runs on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct ComposeRequest {
     /// The command.
     pub action: ComposeAction,
@@ -40,7 +40,7 @@ pub struct ComposeRequest {
 }
 
 /// A batch the server runs, or ran a short while ago.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposeBatch {
     /// Its id, which reads its output again.
@@ -70,7 +70,7 @@ pub enum ComposeStatus {
 }
 
 /// How the command ended on one app of a batch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct ComposeOutcome {
     /// The app.
     pub app: String,
@@ -81,14 +81,14 @@ pub struct ComposeOutcome {
 }
 
 /// How a batch ended: one outcome per app, in the order the command ran on them.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct ComposeReport {
     /// The outcomes.
     pub apps: Vec<ComposeOutcome>,
 }
 
 /// An event of a batch's output.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ComposeEvent {
     /// The first event: the batch, its apps in the order the command runs on them.
@@ -128,8 +128,9 @@ quoll::group! {
         /// its apps until it ends; each app's end is notified.
         POST "/docker/compose" => run(request: &ComposeRequest) -> Events<ComposeEvent>;
 
-        /// The batches that run, and the last 20 that ended in the last five minutes, by id.
-        GET "/docker/compose" => batches() -> Vec<ComposeBatch>;
+        /// The batches that run, and the last 20 that ended in the last five minutes, by id. Its version is the
+        /// batches'.
+        GET "/docker/compose" => batches() -> Versioned<Vec<ComposeBatch>>;
 
         /// The output of a batch from its start, as far as it keeps it, then as it comes, to its `end`. A 404 for a
         /// batch that is not listed.

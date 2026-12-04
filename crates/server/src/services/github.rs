@@ -66,6 +66,8 @@ impl Card for Github {
 
     const NAME: &'static str = "GitHub";
 
+    const SERVICE: &'static str = "github";
+
     fn options<'a>(found: Declared<'a>) -> Option<&'a [String]> {
         match found {
             Declared::Github { repositories, .. } => Some(repositories),

@@ -33,7 +33,7 @@ const TOO_MANY_REQUESTS: u16 = 429;
 ///
 /// assert!(registry.outdated(&[running]).contains("alpha"));
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct RegistryDigests {
     by_reference: BTreeMap<String, Served>,
     /// The references a check asked and got no digest for: the registry could not be reached, did not answer in
@@ -44,7 +44,7 @@ pub struct RegistryDigests {
 }
 
 /// What a registry served for a reference, and the number of the check that asked it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Served {
     digest: String,
     check: u64,

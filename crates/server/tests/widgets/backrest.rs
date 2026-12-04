@@ -69,7 +69,8 @@ async fn reads_each_repository_and_its_last_backup() -> quoll::Result<()> {
         .api()
         .services()
         .backrest(&key, BackrestRead { repositories: true })
-        .await?;
+        .await?
+        .value;
 
     assert_eq!(
         data,
@@ -118,7 +119,8 @@ async fn reads_each_repository_and_its_last_backup() -> quoll::Result<()> {
                     repositories: false
                 }
             )
-            .await?,
+            .await?
+            .value,
         BackrestData { repositories: None },
         "a part not asked is not read"
     );

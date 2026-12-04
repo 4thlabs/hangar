@@ -57,6 +57,8 @@ impl Card for Gluetun {
 
     const NAME: &'static str = "gluetun";
 
+    const SERVICE: &'static str = "gluetun";
+
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {
             Declared::Gluetun(_) => Some(()),

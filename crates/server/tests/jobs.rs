@@ -247,6 +247,7 @@ async fn checks_the_images_as_its_jobs_start_and_says_which_apps_have_an_update(
         api.docker()
             .projects()
             .await?
+            .value
             .iter()
             .all(|project| !project.update_available),
         "no app has an update before a check"
@@ -283,6 +284,7 @@ async fn checks_the_images_as_its_jobs_start_and_says_which_apps_have_an_update(
         .docker()
         .projects()
         .await?
+        .value
         .into_iter()
         .map(|project| (project.name, project.update_available))
         .collect();
@@ -295,6 +297,7 @@ async fn checks_the_images_as_its_jobs_start_and_says_which_apps_have_an_update(
         api.docker()
             .project("alpha")
             .await?
+            .value
             .summary
             .update_available
     );
@@ -333,16 +336,14 @@ async fn tells_a_follow_stream_the_images_at_the_end_of_an_image_check() -> quol
         }
     };
 
-    let checked = Change {
-        shown: Shown::Images,
-        failing: false,
-    };
-
     // Never loaded before the stream, which loads them: their state.
+    let opened = images(&mut changes).await?;
+
+    assert!(!opened.failing, "the state at its open");
     assert_eq!(
-        images(&mut changes).await?,
-        checked,
-        "the state at its open"
+        opened.version.as_deref(),
+        api.docker().projects().await?.version(&Shown::Images),
+        "the version a read gives"
     );
     assert!(
         tokio::time::timeout(Duration::from_millis(200), images(&mut changes))
@@ -353,11 +354,22 @@ async fn tells_a_follow_stream_the_images_at_the_end_of_an_image_check() -> quol
 
     app.start_jobs().await;
 
-    assert_eq!(images(&mut changes).await?, checked, "at the check's end");
+    let checked = images(&mut changes).await?;
+    let projects = api.docker().projects().await?;
+
+    assert!(!checked.failing, "at the check's end");
+    assert_eq!(
+        checked.version.as_deref(),
+        projects.version(&Shown::Images),
+        "the version of the images the next read finds the updates from"
+    );
+    assert_ne!(
+        checked.version, opened.version,
+        "what the registries served"
+    );
     assert!(
-        api.docker()
-            .projects()
-            .await?
+        projects
+            .value
             .iter()
             .any(|project| project.update_available),
         "kept by then"

@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::Limit;
+use crate::Float;
 
 /// What a card reads of Frigate, in one call: each part asked is in the answer, the others are `null`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -16,7 +17,7 @@ pub struct FrigateRead {
 }
 
 /// Frigate's parts, those the read asked for.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FrigateData {
     /// How its detection runs, when the read asked.
@@ -26,29 +27,29 @@ pub struct FrigateData {
 }
 
 /// How Frigate's detection runs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FrigateStats {
     /// How many cameras it watches.
     pub camera_count: u64,
     /// How many detections it runs a second, on all its cameras.
-    pub detection_fps: f64,
+    pub detection_fps: Float,
     /// Its detectors, by name.
     pub detectors: Vec<FrigateDetector>,
 }
 
 /// A detector of Frigate's, and how fast it runs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FrigateDetector {
     /// Its name, as Frigate's config gives it.
     pub name: String,
     /// How long one inference takes, in milliseconds.
-    pub inference_speed: f64,
+    pub inference_speed: Float,
 }
 
 /// An event of Frigate's: what a camera saw.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FrigateEvent {
     /// Its id.

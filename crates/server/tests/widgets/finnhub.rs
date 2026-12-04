@@ -12,7 +12,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use hangar_api::Changes as _;
 use hangar_api::Services as _;
-use hangar_api::{FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead, Follow};
+use hangar_api::{
+    FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead, Float, Follow,
+};
 use hangar_server::Settings;
 use http::StatusCode;
 use serde_json::{Value, json};
@@ -196,7 +198,7 @@ async fn quotes_each_symbol_in_its_order_and_leaves_out_one_finnhub_does_not_kno
         profiles: true,
         closes: true,
     };
-    let data = server.api().services().finnhub(&key, read).await?;
+    let data = server.api().services().finnhub(&key, read).await?.value;
     let profile = |symbol: &str, name: Option<&str>, currency: Option<&str>| FinnhubProfile {
         symbol: symbol.to_owned(),
         name: name.map(str::to_owned),
@@ -204,7 +206,7 @@ async fn quotes_each_symbol_in_its_order_and_leaves_out_one_finnhub_does_not_kno
     };
     let closes = |symbol: &str, closes: Vec<f64>| FinnhubCloses {
         symbol: symbol.to_owned(),
-        closes,
+        closes: closes.into_iter().map(Float).collect(),
     };
 
     assert_eq!(
@@ -213,19 +215,19 @@ async fn quotes_each_symbol_in_its_order_and_leaves_out_one_finnhub_does_not_kno
             quotes: Some(vec![
                 FinnhubQuote {
                     symbol: "AIR.PA".to_owned(),
-                    price: 140.0,
-                    change_percent: -0.5,
-                    high: 141.0,
-                    low: 139.0,
-                    open: 140.5,
+                    price: Float(140.0),
+                    change_percent: Float(-0.5),
+                    high: Float(141.0),
+                    low: Float(139.0),
+                    open: Float(140.5),
                 },
                 FinnhubQuote {
                     symbol: "AAPL".to_owned(),
-                    price: 190.5,
-                    change_percent: 1.06,
-                    high: 191.0,
-                    low: 187.0,
-                    open: 188.0,
+                    price: Float(190.5),
+                    change_percent: Float(1.06),
+                    high: Float(191.0),
+                    low: Float(187.0),
+                    open: Float(188.0),
                 },
             ]),
             profiles: Some(vec![
@@ -246,7 +248,7 @@ async fn quotes_each_symbol_in_its_order_and_leaves_out_one_finnhub_does_not_kno
         profiles: false,
         closes: false,
     };
-    let quoted = server.api().services().finnhub(&key, quotes).await?;
+    let quoted = server.api().services().finnhub(&key, quotes).await?.value;
 
     assert_eq!(
         (quoted.profiles, quoted.closes),
@@ -276,7 +278,7 @@ async fn loads_a_card_of_10_symbols_from_a_finnhub_that_refuses_more_than_4_call
     };
 
     // As many tickers as hangar.yml takes: 30 calls, 3 a symbol, never more than 4 in flight, so none refused.
-    let data = server.api().services().finnhub(&key, read).await?;
+    let data = server.api().services().finnhub(&key, read).await?.value;
 
     assert_eq!(data.profiles.map(|profiles| profiles.len()), Some(10));
     assert_eq!(data.closes.map(|closes| closes.len()), Some(10));
@@ -389,6 +391,7 @@ async fn leaves_out_a_symbol_its_plan_does_not_quote() -> quoll::Result<()> {
         .services()
         .finnhub(&key, read)
         .await?
+        .value
         .quotes
         .expect("asked")
         .into_iter()
@@ -436,10 +439,15 @@ async fn keeps_a_card_whole_through_a_reload_that_fails() -> quoll::Result<()> {
         profiles: true,
         closes: true,
     };
-    let card = server.api().services().finnhub(&key, read).await?;
+    let card = server.api().services().finnhub(&key, read).await?.value;
 
     keeps_through_a_failed_reload(&down, 1, Duration::from_secs(60), &card, || async {
-        server.api().services().finnhub(&key, read).await
+        server
+            .api()
+            .services()
+            .finnhub(&key, read)
+            .await
+            .map(|card| card.value)
     })
     .await;
     Ok(())
@@ -459,7 +467,7 @@ async fn leaves_out_each_part_of_a_symbol_its_plan_refuses_or_finnhub_withholds(
         profiles: true,
         closes: true,
     };
-    let card = server.api().services().finnhub(&key, read).await?;
+    let card = server.api().services().finnhub(&key, read).await?.value;
     let quoted: Vec<_> = card
         .quotes
         .expect("asked")
@@ -507,7 +515,7 @@ async fn shows_the_quotes_with_no_name_when_finnhub_refuses_every_profile() -> q
         profiles: true,
         closes: false,
     };
-    let card = server.api().services().finnhub(&key, read).await?;
+    let card = server.api().services().finnhub(&key, read).await?.value;
     let quoted: Vec<_> = card
         .quotes
         .expect("asked")

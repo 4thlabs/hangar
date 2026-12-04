@@ -1,6 +1,6 @@
 //! The images on the host, by their registry digests, and the images that the containers of the compose projects run.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::engine::{ImageSummary, Images as _, SystemInfo, Usage as _};
 use super::{ComposeContainers, Docker, DockerError};
@@ -13,9 +13,9 @@ use super::{ComposeContainers, Docker, DockerError};
 /// names a newer one, and an image built on the host has none. On containerd's, Docker 29's default, an image's id is
 /// the digest of what was pulled, which its registry digest names too, and an image built on the host has one of its
 /// own id alike; an image pulled whose reference names a newer one has none left. The daemon says which it keeps.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct ImageDigests {
-    by_id: HashMap<String, Vec<String>>,
+    by_id: BTreeMap<String, Vec<String>>,
     /// Whether the daemon keeps its images in containerd's store.
     is_containerd: bool,
 }
