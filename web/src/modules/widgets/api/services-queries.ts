@@ -20,7 +20,7 @@ import {
   type ServicesMinifluxParams,
   type ServicesTcgCollectorParams,
 } from "#libs/api";
-import { readValue } from "#modules/common/helpers/read-value.ts";
+import { valueRead } from "#modules/common/api/value-read.ts";
 
 /** What every read of a service is given: no retry. */
 const serviceRead = { retry: false } as const;
@@ -34,23 +34,23 @@ const serviceRead = { retry: false } as const;
  */
 export const servicesQueries = {
   backrest: (widget: string, read: ServicesBackrestParams) =>
-    getServicesBackrestQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesBackrestQueryOptions(widget, read, { query: serviceRead })),
   beszel: (widget: string, read: ServicesBeszelParams) =>
-    getServicesBeszelQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesBeszelQueryOptions(widget, read, { query: serviceRead })),
   finnhub: (widget: string, read: ServicesFinnhubParams) =>
-    getServicesFinnhubQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesFinnhubQueryOptions(widget, read, { query: serviceRead })),
   forgejo: (widget: string, read: ServicesForgejoParams) =>
-    getServicesForgejoQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesForgejoQueryOptions(widget, read, { query: serviceRead })),
   frigate: (widget: string, read: ServicesFrigateParams) =>
-    getServicesFrigateQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesFrigateQueryOptions(widget, read, { query: serviceRead })),
   github: (widget: string, read: ServicesGithubParams) =>
-    getServicesGithubQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesGithubQueryOptions(widget, read, { query: serviceRead })),
   gluetun: (widget: string, read: ServicesGluetunParams) =>
-    getServicesGluetunQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesGluetunQueryOptions(widget, read, { query: serviceRead })),
   jellyfin: (widget: string, read: ServicesJellyfinParams) =>
-    getServicesJellyfinQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesJellyfinQueryOptions(widget, read, { query: serviceRead })),
   miniflux: (widget: string, read: ServicesMinifluxParams) =>
-    getServicesMinifluxQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesMinifluxQueryOptions(widget, read, { query: serviceRead })),
   tcgCollector: (widget: string, read: ServicesTcgCollectorParams) =>
-    getServicesTcgCollectorQueryOptions(widget, read, { query: { ...serviceRead, select: readValue } }),
+    valueRead(getServicesTcgCollectorQueryOptions(widget, read, { query: serviceRead })),
 };

@@ -1627,7 +1627,7 @@ async fn reloads_a_followed_swarm_every_9_s_and_no_more_once_its_stream_ends() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn tells_a_daemon_that_fails_once_over_its_failed_reloads_then_once_as_it_answers_again() {
+async fn tells_a_failing_daemon_once_its_containers_kept_expire_then_once_as_it_answers_again() {
     let fixture = Fixture::new();
     let (daemon, docker_host, _events) = FakeDaemon::serve().await;
     let (server, app) = fixture.serve(docker(&docker_host)).await;
@@ -1643,17 +1643,24 @@ async fn tells_a_daemon_that_fails_once_over_its_failed_reloads_then_once_as_it_
 
     daemon.set_down(true);
 
-    // The containers' reload 54 s after their load, then a wait of 2 s doubled up to 60 s: several failures.
-    let down = told(&mut changes, Duration::from_secs(240)).await;
+    // The containers' reload 54 s after their load, then a wait of 2 s doubled up to 60 s: several failures, while
+    // the reads are served the containers kept, fresh for 60 s then stale for 120 s.
+    let served = told(&mut changes, Duration::from_secs(150)).await;
 
-    assert!(daemon.asked().len() >= failed + 5, "{:?}", daemon.asked());
+    assert!(daemon.asked().len() >= failed + 4, "{:?}", daemon.asked());
+    assert!(of(&served, &Shown::Containers).is_empty(), "{served:?}");
+    assert!(api.docker().projects().await.is_ok(), "served");
+
+    let down = told(&mut changes, Duration::from_secs(90)).await;
+
     assert_eq!(
         of(&down, &Shown::Containers),
         [change(Shown::Containers, true)],
-        "the first failure of the row alone"
+        "once the containers kept expire, as the reads fail"
     );
+    assert!(api.docker().projects().await.is_err(), "the read fails");
 
-    // An app installed while the daemon fails: told, still failing, so that the page keeps its mark.
+    // An app installed while the daemon fails: the reads still fail, which is no change.
     let installed = reqwest::Client::new()
         .post(format!("{}/api/store/apps/beta/install", server.url))
         .header(COOKIE, &server.cookie)
@@ -1663,12 +1670,12 @@ async fn tells_a_daemon_that_fails_once_over_its_failed_reloads_then_once_as_it_
         .expect("the server answers");
 
     assert_eq!(installed.status(), StatusCode::OK);
-    assert_eq!(
+    assert!(
         of(
             &told(&mut changes, Duration::from_secs(1)).await,
             &Shown::Containers
-        ),
-        [change(Shown::Containers, true)]
+        )
+        .is_empty()
     );
 
     daemon.set_down(false);
@@ -1763,9 +1770,10 @@ async fn tells_the_containers_as_the_apps_read_whole_after_a_stream_opened_on_ap
             &told(&mut changes, Duration::from_millis(500)).await,
             &Shown::Containers
         ),
-        [change(Shown::Containers, false)],
-        "the containers' state alone: the apps' failure is no change"
+        [change(Shown::Containers, true)],
+        "the apps served nothing: the reads fail"
     );
+    assert!(api.docker().projects().await.is_err(), "the read fails");
 
     fs::remove_file(&installed).expect("removed");
     fs::create_dir(&installed).expect("created");
@@ -1872,5 +1880,82 @@ async fn tells_each_value_at_the_version_its_next_read_gives_the_same_through_an
         "the version of the containers the read served"
     );
     clock.abort();
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn tells_the_containers_at_the_version_the_reads_serve_while_hangar_yml_does_not_read()
+-> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, events) = FakeDaemon::serve().await;
+    let (server, app) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let clock = advancing_clock(FINE);
+
+    app.start().await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    let mut changes = follow(&api, false).await;
+    let state = told(&mut changes, Duration::from_secs(1)).await;
+    let file = fixture.data.join("app-store/config/hangar.yml");
+    let source = fs::read_to_string(&file).expect("read");
+
+    // Not YAML: the reads serve the apps last read whole, which is no change.
+    fs::write(&file, "categories: [").expect("written");
+
+    let broken = told(&mut changes, Duration::from_secs(2)).await;
+
+    assert!(of(&broken, &Shown::Containers).is_empty(), "{broken:?}");
+    assert_eq!(
+        api.docker().projects().await?.version(&Shown::Containers),
+        told_version(&state, &Shown::Containers).as_deref(),
+        "the apps kept"
+    );
+
+    // A container stops meanwhile: told at the version of the read that shows it.
+    daemon.set_state(&alpha_id(), "exited");
+    events.send(alpha_died()).expect("the daemon follows");
+
+    let stopped = told(&mut changes, Duration::from_secs(2)).await;
+    let read = api.docker().projects().await?;
+
+    assert_eq!(
+        of(&stopped, &Shown::Containers),
+        [change(Shown::Containers, false)]
+    );
+    assert_eq!(read.value[0].running_count, 0, "the read shows the change");
+    assert_eq!(
+        told_version(&stopped, &Shown::Containers).as_deref(),
+        read.version(&Shown::Containers)
+    );
+    fs::write(&file, source).expect("written");
+    clock.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn tells_nothing_of_a_change_to_an_app_that_is_not_installed() -> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (_daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, _) = fixture.serve(docker(&docker_host)).await;
+    let api = server.api();
+    let before = api.docker().projects().await?;
+    let mut changes = follow(&api, false).await;
+    let _state = told(&mut changes, Duration::from_millis(500)).await;
+
+    fs::write(
+        fixture.data.join("app-store/store/beta/compose.yml"),
+        "x-hangar:\n  icon: beta.svg\nservices:\n  web:\n    image: nginx:alpine\n",
+    )
+    .expect("written");
+
+    let edited = told(&mut changes, Duration::from_secs(2)).await;
+
+    assert!(of(&edited, &Shown::Containers).is_empty(), "{edited:?}");
+    assert_eq!(
+        api.docker().projects().await?.version(&Shown::Containers),
+        before.version(&Shown::Containers),
+        "what the reads answer is the same"
+    );
     Ok(())
 }

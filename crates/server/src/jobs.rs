@@ -76,7 +76,7 @@ impl HangarJobs {
         while let Some(change) = changes.next().await {
             match change {
                 Ok(config) => Self::schedule_backups(&jobs, &config),
-                // The first failure of a row, its cause logged with its code: the last whole file stands.
+                // No whole file read yet, its cause logged with its code: none of the crons is scheduled.
                 Err(error) => tracing::warn!(
                     code = StoreFiles::code(ErrorCode::ConfigUnreadable, &error).code(),
                     "hangar.yml not read whole: the crons of the backups stay as they were"

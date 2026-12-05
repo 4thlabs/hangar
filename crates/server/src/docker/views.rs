@@ -2,7 +2,6 @@
 //! and whether it has an update.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use hangar_api::{
     AppCategory, ContainerCounts, ContainerHealth, ContainerMetrics, ContainerState,
@@ -11,14 +10,10 @@ use hangar_api::{
 };
 use hangar_core::{Category, StoreApp};
 
-use crate::store_files::Apps;
-
 /// What the store knows of the installed apps that Docker does not: their icons, and the categories of `hangar.yml`.
 pub(crate) struct Installed {
     pub(crate) apps: Vec<StoreApp>,
     pub(crate) categories: Vec<Category>,
-    /// The store's apps both were read from, which the containers' version hashes.
-    pub(crate) read: Arc<Apps>,
 }
 
 impl Installed {

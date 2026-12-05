@@ -5,7 +5,7 @@ import {
   type UseQueryOptions,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import type { ShownVersion } from "#libs/api";
+import type { VersionedAnswer } from "#modules/common/api/value-read.ts";
 import { readValue } from "#modules/common/helpers/read-value.ts";
 
 /**
@@ -21,17 +21,16 @@ export type ServiceParts<Data, Read> = Omit<Data, AskedParts<Read> & keyof Data>
   readonly [Part in AskedParts<Read> & keyof Data]-?: NonNullable<Data[Part]>;
 };
 
-/** What a service's route answers: its card `Data`, and the version it was built from. */
-type ServiceAnswer<Data> = { value: Data; versions: ShownVersion[] };
-
 /**
  * A service's read, as `servicesQueries` writes it: the query options of the placement `widget`, asked `read`, which
- * give the card of the route's answer.
+ * give the card of the route's answer. Its key is tagged with the answer, which the cache holds.
  */
 export type ServiceQuery<Data, Failure, Params> = (
   widget: string,
   read: Params,
-) => UseQueryOptions<ServiceAnswer<Data>, Failure, Data> & { queryKey: DataTag<QueryKey, Data, Failure> };
+) => UseQueryOptions<VersionedAnswer<Data>, Failure, Data> & {
+  queryKey: DataTag<QueryKey, VersionedAnswer<Data>, Failure>;
+};
 
 /** Whether `data` holds each part `read` asked for. */
 export function hasParts<Data extends object, Read extends object>(
@@ -67,7 +66,7 @@ export function useServiceRead<Data extends object, Failure extends Error, Param
 ): UseQueryResult<ServiceParts<Data, Read>, Failure | Error> {
   return useQuery({
     ...query(widget, read),
-    select: (answer: ServiceAnswer<Data>) => {
+    select: (answer: VersionedAnswer<Data>) => {
       const data = readValue(answer);
 
       if (!hasParts(data, read)) {
