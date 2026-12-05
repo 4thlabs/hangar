@@ -1,4 +1,5 @@
 import {
+  http,
   isCommonAssetRequest,
   RequestHandler,
   sse,
@@ -8,13 +9,14 @@ import {
 } from "msw";
 import { setupServer } from "msw/node";
 import { onTestFinished } from "vitest";
-import type { ErrorDetail, ShownVersion } from "#libs/api";
+import type { Change, ErrorDetail, ShownVersion } from "#libs/api";
 import {
   getAuthOptionsMockHandler,
   getAuthSessionMockHandler,
   getNotificationsListMockHandler,
   getStoreAppsMockHandler,
 } from "#libs/api/mock";
+import { followedShown } from "#modules/common/api/follow-queries.ts";
 
 /**
  * The answer of a read a follow stream tells the changes of, for orval's handler of its route: `value`, with no version,
@@ -29,13 +31,15 @@ export const ana = { name: "Ana Lima", email: "ana@example.com" };
 
 /**
  * What the shell calls on every page: a signed-in session, no provider to sign in with, an empty bell, and its stream,
- * which stays open and sends nothing, and a store with no app, which the search palette's preload reads.
+ * which stays open and sends nothing, the follow stream, which sends the state of each value as it opens, then
+ * nothing, and a store with no app, which the search palette's preload reads.
  */
 const shell = [
   getAuthSessionMockHandler(ana),
   getAuthOptionsMockHandler({ oidc: false }),
   getNotificationsListMockHandler({ epoch: "first", notifications: [] }),
   sse("*/api/notifications/events", () => {}),
+  followFeed().handler,
   getStoreAppsMockHandler({ apps: [], counts: { installed: 0, available: 0 } }),
 ];
 
@@ -200,6 +204,125 @@ export function feed<T>(path: string, opened: Promise<void> = Promise.resolve())
     },
   };
 }
+
+/** The head of a stream of server-sent events. */
+const eventStreamHeaders = { "Content-Type": "text/event-stream" };
+
+const encoder = new TextEncoder();
+
+/**
+ * A stream of server-sent events that stays open, as the server's: it opens with an empty comment, as the server sends
+ * with the head, and `send` writes each item as the JSON `data` of an event, until `end` or the page closes it.
+ */
+function openStream() {
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let isOpen = true;
+
+  const body = new ReadableStream<Uint8Array>({
+    start(started) {
+      controller = started;
+      started.enqueue(encoder.encode(":\n\n"));
+    },
+    cancel() {
+      isOpen = false;
+    },
+  });
+
+  return {
+    body,
+    /** Whether the page still reads it, and the test did not end it. */
+    isOpen: () => isOpen,
+    send(item: unknown) {
+      controller?.enqueue(encoder.encode(`data: ${JSON.stringify(item)}\n\n`));
+    },
+    end() {
+      isOpen = false;
+      controller?.close();
+    },
+  };
+}
+
+/**
+ * An `Events` route at `path` that the page reads with a `POST`, as the follow stream: msw's `sse()` answers a `GET`
+ * alone. Each stream the page opens sends first what `opening` gives of its body, then stays open until the page
+ * closes it or the test ends it; the test sends items on the last one.
+ *
+ * @returns Its `handler`, for `network.use`, the bodies the page opened it with, parsed, how many of its streams are
+ *   open, `send(item)` and `end()`.
+ */
+export function postedFeed<T>(path: string, opening: (body: unknown) => readonly T[] = () => []) {
+  const streams: ReturnType<typeof openStream>[] = [];
+  const bodies: unknown[] = [];
+
+  const handler = http.post(`*${path}`, async ({ request }) => {
+    const body: unknown = await request.json();
+    const stream = openStream();
+
+    bodies.push(body);
+    streams.push(stream);
+
+    for (const item of opening(body)) {
+      stream.send(item);
+    }
+
+    return new Response(stream.body, { headers: eventStreamHeaders });
+  });
+
+  /** The last stream the page opened, which the test drives; throws when it opened none. */
+  const last = () => {
+    const stream = streams.at(-1);
+
+    if (stream === undefined) {
+      throw new Error(`the page opened no stream of ${path}`);
+    }
+
+    return stream;
+  };
+
+  return {
+    handler,
+    bodies,
+    /** How many of the streams the page opened are open still. */
+    open: () => streams.filter(stream => stream.isOpen()).length,
+    /** Sends `item` on the last stream the page opened, as its JSON, as the server sends every item. */
+    send: (item: T) => last().send(item),
+    /** Ends the last stream the page opened, as a server that stops does. */
+    end: () => last().end(),
+  };
+}
+
+/**
+ * The page's follow stream, `POST /api/follow`, which the test tells changes on, as the server does. Each stream opens
+ * as the server's does, with the state of each value it follows, none failing: the Docker values and the batches, the
+ * swarm when its body asks, and each card it names.
+ */
+export function followFeed() {
+  return postedFeed<Change>("/api/follow", followedState);
+}
+
+/** The state the server tells first on a follow stream opened with `body`, every value well. */
+export function followedState(body: unknown): Change[] {
+  const swarm = typeof body === "object" && body !== null && "swarm" in body && body.swarm === true;
+
+  const cards =
+    typeof body === "object" && body !== null && "cards" in body && Array.isArray(body.cards) ? body.cards : [];
+
+  return followedShown({ swarm, cards: cards.flatMap(namedCard) }).map(shown => ({ ...shown, failing: false }));
+}
+
+/** A card a follow body names, as `{ service, widget }`; none for anything else. */
+function namedCard(card: unknown): { service: string; widget: string }[] {
+  if (typeof card !== "object" || card === null || !("service" in card) || !("widget" in card)) {
+    return [];
+  }
+
+  const { service, widget } = card;
+
+  return typeof service === "string" && typeof widget === "string" ? [{ service, widget }] : [];
+}
+
+/** A follow stream the test drives. */
+export type FollowFeed = ReturnType<typeof followFeed>;
 
 /**
  * The body of an `Events` route that ends, for orval's handler of it: an empty comment, as the server opens with, then

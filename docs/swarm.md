@@ -118,7 +118,9 @@ The daemon must still hold the logs, as with the default `json-file` driver, `lo
 does not stop it, and a notification says how it ended. Removing the stack keeps the app installed and
 its volumes on disk: it goes back to **Not deployed**.
 
-The page reloads every 10 seconds: Docker emits no event when a task starts or stops.
+The page shows a change of the swarm within about 10 seconds, as Hangar reloads it every 9 seconds while a page shows
+it: Docker emits no event when a task starts or stops. A stack's open tasks are read again every 10 seconds. While
+Hangar's reloads of the swarm fail, the page keeps its last read and marks it **Disconnected**.
 
 ### What a change holds
 

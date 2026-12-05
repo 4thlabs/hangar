@@ -23,8 +23,8 @@ import {
   getSwarmTasksMockHandler,
   getSwarmViewMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, events, network, versioned } from "#mock/network.ts";
-import { renderAt } from "#mock/page.tsx";
+import { coded, countCalls, events, followFeed, network, versioned } from "#mock/network.ts";
+import { followed, renderAt, tell } from "#mock/page.tsx";
 
 /** A ready, active node `id`, of `role`. */
 function node(id: string, role: SwarmNode["role"], overrides: Partial<SwarmNode> = {}): SwarmNode {
@@ -92,7 +92,7 @@ function clusterPage(view: SwarmView = manager) {
   network.use(getSwarmViewMockHandler(versioned(view)));
 }
 
-/** The swarm's poll, its 10 seconds passed on timers the test fakes. */
+/** An open stack's tasks' poll, its 10 seconds passed on timers the test fakes. */
 async function nextPoll() {
   await act(() => vi.advanceTimersByTimeAsync(10_000));
 }
@@ -301,13 +301,12 @@ describe("/cluster", () => {
     expect(saved).toEqual([{ set: { gpu: "nvidia" }, remove: [] }]);
   });
 
-  it("reads the join commands when asked, again each time the dialog opens, and never as the swarm is polled", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-
+  it("reads the join commands when asked, again each time the dialog opens, and never as the swarm changes", async () => {
     const calls = countCalls();
+    const follow = followFeed();
 
     clusterPage();
-
+    network.use(follow.handler);
     network.use(
       getSwarmJoinCommandsMockHandler({
         worker: "docker swarm join --token SWMTKN-1-worker 10.0.0.1:2377",
@@ -325,7 +324,9 @@ describe("/cluster", () => {
 
     const reads = calls("GET /api/docker/swarm");
 
-    await nextPoll();
+    // Opened again as the page shows the swarm.
+    await followed(follow, 2);
+    await tell(follow, { kind: "swarm", failing: false });
     await waitFor(() => expect(calls("GET /api/docker/swarm")).toBeGreaterThan(reads));
     expect(calls("GET /api/docker/swarm/join-commands")).toBe(1);
 
@@ -338,6 +339,43 @@ describe("/cluster", () => {
 
     await screen.findByText("docker swarm join --token SWMTKN-1-worker 10.0.0.1:2377");
     expect(calls("GET /api/docker/swarm/join-commands")).toBe(2);
+  });
+
+  it("marks the swarm disconnected while the server's reloads of it fail, its last read kept", async () => {
+    const follow = followFeed();
+
+    clusterPage();
+    network.use(follow.handler);
+    renderAt("/cluster");
+    await screen.findByRole("region", { name: "nas" });
+
+    // Opened again as the page shows the swarm.
+    await followed(follow, 2);
+    await tell(follow, { kind: "swarm", failing: true });
+
+    expect(await screen.findByRole("status")).toHaveProperty("textContent", "Disconnected");
+    expect(screen.getByRole("region", { name: "nas" })).toBeDefined();
+
+    await tell(follow, { kind: "swarm", failing: false });
+
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  it("reads the swarm again as the containers change, which apps are installed with them", async () => {
+    const calls = countCalls();
+    const follow = followFeed();
+
+    clusterPage();
+    network.use(follow.handler);
+    renderAt("/cluster");
+    await screen.findByRole("region", { name: "nas" });
+    expect(calls("GET /api/docker/swarm")).toBe(1);
+
+    // Opened again as the page shows the swarm.
+    await followed(follow, 2);
+    await tell(follow, { kind: "containers", failing: false });
+
+    await waitFor(() => expect(calls("GET /api/docker/swarm")).toBe(2));
   });
 
   it("deploys an app no stack runs yet, its output as it comes, then reads the swarm again", async () => {
@@ -619,10 +657,11 @@ describe("/cluster", () => {
       ),
     };
 
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    clusterPage();
+    const follow = followFeed();
 
+    clusterPage();
     network.use(
+      follow.handler,
       getSwarmChangeLabelsMockHandler(async ({ request }) => {
         saved.push(await request.json());
       }),
@@ -634,9 +673,11 @@ describe("/cluster", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a label" }));
     fireEvent.change(screen.getAllByLabelText("Key").at(-1)!, { target: { value: "gpu" } });
 
-    // Another operator adds `zone` meanwhile: the swarm is polled under the open dialog.
+    // Another operator adds `zone` meanwhile: the swarm is read again under the open dialog.
     network.use(getSwarmViewMockHandler(versioned(relabelled)));
-    await nextPoll();
+    // Opened again as the page shows the swarm.
+    await followed(follow, 2);
+    await tell(follow, { kind: "swarm", failing: false });
     await screen.findByText("zone=attic");
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

@@ -13,7 +13,7 @@ export type ShownBatch = { action: ComposeAction; apps: readonly string[] };
  * The compose commands of the table and of an app's page, on `apps`: the confirmation, Up's options, the batches the
  * server runs, whichever page started them, whose apps' buttons are disabled, and the output of the batch the panel
  * shows, one this page started or one the server ran already. No toast: the server notifies each app's end, and the
- * page reads the apps again as a batch it shows ends, and at each poll.
+ * page reads the apps again as a batch it shows ends, and as the follow stream says they changed.
  */
 export function useComposeCommand(apps: readonly string[]) {
   const stream = useComposeStream();
@@ -23,7 +23,8 @@ export function useComposeCommand(apps: readonly string[]) {
   // forced recreate never carries over to the next Up.
   const [flags, setFlags] = useState<ReadonlySet<UpFlag>>(() => new Set());
 
-  // Polled, whichever page started a batch, and read again as one this page started opens and ends.
+  // Read again as the follow stream says the batches changed, whichever page started one, and as one this page started
+  // opens and ends.
   const { data: batches } = useQuery(composeQueries.batches());
 
   const running = (batches ?? []).filter(batch => batch.report === null);

@@ -2,6 +2,10 @@
 
 - **Status:** Accepted (1A, 2A, 3A, 4A)
 - **Date:** 2026-10-06
+- **Superseded in part:** on 2026-12-02, the maintainer's decisions of #267, recorded by #281: 4A, which kept warm every
+  value read once, no longer holds for the widgets' cards. A card is not warm and not loaded at the start; it is kept
+  warm while a page follows it, on its follow stream (`POST /api/follow`, ADR 0002, decision 3), and never while none
+  does. 4A still holds for Docker, whose values the server keeps warm from its start and reloads at the daemon's events.
 - **Deciders:** Thomas
 
 ## Context

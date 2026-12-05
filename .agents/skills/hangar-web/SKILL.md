@@ -100,14 +100,18 @@ site:
 
 ```ts
 // common/api/docker-queries.ts: common's, as the apps' pages and the dashboard's Docker card both read Docker
-// polled every 10 s while the tab is visible, from the cache the server keeps warm (#265)
-export const dockerPollMs = 10_000;
+// not polled: the tab's follow stream says when the server's value changed (#281)
 export const dockerQueries = {
-  projects: () => getDockerProjectsQueryOptions({ query: { refetchInterval: dockerPollMs } }),
-  project: (project: string) => getDockerProjectQueryOptions(project, { query: { refetchInterval: dockerPollMs } }),
-  overview: () => getDockerOverviewQueryOptions({ query: { refetchInterval: dockerPollMs } }),
+  projects: () => getDockerProjectsQueryOptions(),
+  project: (project: string) => getDockerProjectQueryOptions(project),
+  overview: () => getDockerOverviewQueryOptions(),
 };
 export const allDockerQueries: QueryKey = ["api", "docker"];
+
+// widgets/api/services-queries.ts: a card's read names it for the follow stream, which follows it while it is active
+function serviceRead(card: ShownCard) {
+  return { retry: false, meta: { followed: card } } as const;
+}
 
 // settings/api/settings-queries.ts
 export const settingsQueries = {
@@ -224,7 +228,8 @@ loader: ({ context }) => {
 - A warmed read keeps a `staleTime` at least the warm one, so that the loader and the card's `useQuery` both take
   it: the client's default, 15 seconds (`createQueryClient`, #261), which no module restates, or `Infinity` in its
   options for a read that does not change. A page seen again within 15 seconds is not read again either; a mutation's
-  `meta.invalidates` still makes its reads stale at once, and a poll reads again whatever the `staleTime`. With 0, the
+  `meta.invalidates` and the follow stream's events still make their reads stale at once, and a poll reads again
+  whatever the `staleTime`. With 0, the
   card reads again what the loader just read, and the click that
   follows a hover reads it a third time (`defaultPreloadStaleTime: 0` runs the loader again). ADR 0002, rule 15, as
   #203 and #261 amended it.
@@ -301,9 +306,10 @@ loader: ({ context }) => {
 - **Local UI state** is in the component or hook that owns it. **A form's values** are in the form.
 - **No client store library** (jotai goes). A shared value that no server or URL holds is an instance created in
   `createPage`, like `Preferences`.
-- **Polling** where no event exists, the store sync and the jobs, and for the Docker reads, every 10 seconds from the
-  server's warm cache, read again at once after Hangar's own commands (#265). A feed is for data that flows: stats,
-  logs, compose output, notifications.
+- **Polling** where no event exists: the store sync, the jobs, the backups while one runs, and an open stack's tasks,
+  every 10 seconds (`swarmTasksPollMs`). The Docker reads, the swarm and the widgets' cards are not polled: the tab's
+  follow stream says when the server's value changed (#281, which supersedes #265's poll). A feed is for data that
+  flows (stats, logs, compose output, notifications), or, as the follow stream, for notices that carry no value.
 
 ## `createPage`, `Session`, `Preferences`
 
@@ -345,7 +351,8 @@ The transport is `#libs/api/server-events.ts`: `keepEvents`, `followEvents`, `re
 ```ts
 // A feed that does not end: connected again when lost, closed while the tab is hidden, none for a null url.
 // The handlers are the latest render's (useEffectEvent): changing them does not reconnect.
-useEventFeed<T>(url: string | null, { onItem, onOpen?, onDown?, onClose? }): { isDown: boolean }
+// With a body, a POST of it as JSON, connected again as the body changes: write it as a canonical string.
+useEventFeed<T>(url: string | null, { onItem, onOpen?, onDown?, onClose? }, body?: string): { isDown: boolean }
 
 // A stream that ends, as a compose run: its items folded into S, rendered once a frame. `read()` from a click or an effect.
 const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyComposeOutput([]), {
@@ -359,8 +366,21 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
 ```
 
 - A feed about server state writes the cache: it invalidates, or calls `setQueryData`. It never keeps a copy of its own.
+- **The follow stream** (#281): one per tab, `POST /api/follow`, opened in the frame by `useFollowChanges`
+  (`routes/_app/-shell/`), with `useEventFeed`'s `body`, a canonical string, so that it opens again only when what
+  the page shows changes. The body comes from the active queries: each card's `meta.followed`, and `swarm` while
+  `/cluster`'s view is read. Each `Change` names a value and sets `followQueries.failing(shown)`, a key of its own
+  under `["follow", ...]`, which `DisconnectedMark` (`common/components`) reads beside the value. Its first events
+  are the state of each value, which read nothing (#261: a page reads each value once per load) unless the stream
+  opens after a gap, lost or the tab hidden; a later `Change`, unless `failing`, invalidates what `staleAfter` names
+  with TanStack's default `cancelRefetch: true`, so that a read that runs is made again, and a read TanStack does not
+  cancel, a first read with no data or a prefetch no page observes, is made stale again once its `query.promise`
+  settles. A 401 goes to `/login`. A new value a page follows is a field of `Follow` and a kind of `Change`, never a
+  second stream.
 - The data no query holds (stats frames, log lines, compose output) stays in the hook's state.
-- On open, a feed invalidates everything under its prefix, to catch up on what it missed.
+- No feed reads everything again as it opens: the follow stream's state reads again only after a gap, and the
+  notifications resume from their cursor. A compose run or a deploy reads its batches or the swarm again as its stream
+  opens (`onOpen`).
 - Terminals (WebSocket) are outside this model and keep their own hook.
 
 ## Errors, toasts and regions
@@ -386,6 +406,10 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   `render` when the card threw: a widget says either that its service did not answer or that its card could not show
   the answer (`WidgetFailure`).
 - A read again that fails keeps the data on screen. A card that says so reads `query.error` beside its data.
+- **The disconnected mark** (#281): while the server's reloads of a value fail, as the follow stream says, the page
+  keeps the value with `DisconnectedMark` beside it, given the values it shows (`dockerShown.projects`, a card's
+  `shownCard`): on each widget card, through `FollowedWidget`, the dashboard's Docker card, `/apps`, an app's page and
+  `/cluster`. It goes at the first reload that succeeds.
 - **Loading** (#268, the maintainer's decisions of 2026-12-01), one rule for every page, card and widget, in
   `common/components/pending.tsx`. While a read waits, its place is a `<Pending className label>`: transparent, of the
   size its class gives, no fill and no pulse. Past 600 ms a `Spinner` with its label fades in, the delay in CSS alone.
@@ -429,15 +453,18 @@ export function DockerCard() {
   const overview = useQuery(dockerQueries.overview());
   const { data: projects } = useQuery(dockerQueries.projects());
 
+  // FollowedWidget puts the disconnected mark in its corner while the server's reloads of what it shows fail.
   return (
-    <QueryRegion
-      query={overview}
-      fallback={<WidgetPending look={look} />}
-      fade={false}
-      failure={failure => <WidgetFailure look={look} {...failure} />}
-    >
-      {host => <DockerHost overview={host} projects={projects ?? []} />}
-    </QueryRegion>
+    <FollowedWidget shown={[...dockerShown.overview, ...dockerShown.projects]}>
+      <QueryRegion
+        query={overview}
+        fallback={<WidgetPending look={look} />}
+        fade={false}
+        failure={failure => <WidgetFailure look={look} {...failure} />}
+      >
+        {host => <DockerHost overview={host} projects={projects ?? []} />}
+      </QueryRegion>
+    </FollowedWidget>
   );
 }
 ```
@@ -549,7 +576,11 @@ cache.
   `network.use` goes before the last: a test's own handlers, added after a page's defaults, win.
 - A refusal is thrown from the handler: `problem(status, detail)`, or `coded(status, error)`, typed by the contract.
 - An `Events` route that does not end is `feed<T>(path)`, on msw's `sse()`: orval's handler for it is useless. One
-  that ends, read with `fetch` (a log, a compose run), is orval's handler with `events(items)` as its body.
+  that ends, read with `fetch` (a log, a compose run), is orval's handler with `events(items)` as its body. One read
+  with a `POST` that does not end is `postedFeed<T>(path, opening)`, which sends `opening(body)` first: the shell's
+  defaults answer the follow stream with the state of what its body names, as the server does, and a test that drives
+  it adds `followFeed()`, waits for the opening it means with `followed(follow, opens)`, and sends with
+  `tell(follow, ...changes)` (`mock/page.tsx`).
 - `countCalls()` counts the calls the page made, by `METHOD /path`.
 
 ```ts

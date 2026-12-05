@@ -1,8 +1,17 @@
 import { MutationCache, QueryCache, QueryClient, type QueryKey } from "@tanstack/react-query";
 import { ApiError } from "./api-fetch.ts";
+import type { ShownCard } from "./generated.ts";
 
 declare module "@tanstack/react-query" {
   interface Register {
+    /** What a query's options say of it to the page. */
+    queryMeta: {
+      /**
+       * The card this read is of, as the page's follow stream names it: followed while the read is active, so that the
+       * server keeps it loaded and tells when to read it again (`POST /api/follow`).
+       */
+      followed?: ShownCard;
+    };
     /** What a mutation's options say of it to the client (ADR 0002, decision 2). */
     mutationMeta: {
       /**
@@ -55,8 +64,9 @@ export function createQueryClient(onUnauthorized: () => void = () => {}): QueryC
         retry: shouldRetry,
         // A read is fresh for 15 seconds, the maintainer's decision (#261): a read a route's loader prefetched is not
         // made again as its component mounts, nor by the click that follows a hover, which runs the loader again, and a
-        // page seen again within 15 seconds is not read again (ADR 0002, rule 15). A mutation's `meta.invalidates` still
-        // makes its reads stale at once, and a poll's `refetchInterval` reads again whatever the `staleTime`.
+        // page seen again within 15 seconds is not read again (ADR 0002, rule 15). A mutation's `meta.invalidates` and
+        // the follow stream's changes still make their reads stale at once, and a poll's `refetchInterval`, as a stack's
+        // tasks', reads again whatever the `staleTime`.
         staleTime: 15_000,
         // A read stays in the tab until the page is reloaded, the maintainer's decision (#255): a page seen once shows
         // its last data at once, never its loader again, and reads again behind it as its `staleTime` says. Query's

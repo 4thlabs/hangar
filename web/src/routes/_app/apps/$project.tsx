@@ -17,6 +17,8 @@ import { statusBadgeVariant } from "#modules/apps/helpers/project-status.ts";
 import { useComposeCommand } from "#modules/apps/hooks/use-compose-command.ts";
 import { useDockerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
+import { dockerShown } from "#modules/common/api/follow-queries.ts";
+import { DisconnectedMark } from "#modules/common/components/disconnected-mark.tsx";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
@@ -136,6 +138,7 @@ function AppHeader({ project, summary }: AppHeaderProps) {
         {summary === undefined && <span aria-hidden="true" className="size-7" />}
         {summary?.icon && <img src={summary.icon} alt="" className="size-7 object-contain" />}
         <h1 className="text-2xl font-semibold">{project}</h1>
+        <DisconnectedMark shown={dockerShown.projects} />
         {summary && (
           <FadeIn>
             <Badge variant={statusBadgeVariant(summary.status)}>{appsLabels.status[summary.status]()}</Badge>

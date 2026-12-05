@@ -45,8 +45,8 @@ function PlacedRegion({ placement }: { placement: WidgetPlacement }) {
 
 /**
  * The dashboard: the widgets `hangar.yml` places, in their columns, top to bottom in its order. Each card loads on its
- * own, a slow service holding its card alone; Docker's is read again every 10 seconds while the tab is visible, the
- * others as the page opens and as its tab is shown again.
+ * own, a slow service holding its card alone, and is read again as the page's follow stream says the server's value
+ * changed, the stream that keeps the cards shown loaded on the server.
  */
 function DashboardPage() {
   const { data: placements, error } = useQuery(widgetsQueries.placements());

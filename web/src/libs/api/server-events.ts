@@ -1,4 +1,5 @@
 import { ApiError } from "./api-fetch.ts";
+import { isUnauthorized } from "./create-query-client.ts";
 import type { Problem } from "./generated.ts";
 
 /** What a reader of an `Events` route is told. */
@@ -19,6 +20,11 @@ export type KeptHandlers<T> = {
   onOpen?: () => void;
   /** The stream was lost: it is connected again, and `onOpen` told once it is. */
   onDown?: () => void;
+  /**
+   * The server refused a stream read with a `request` with a 401, the session gone: it is not connected again. An
+   * `EventSource` says no status, so a stream without one is connected again whatever refused it.
+   */
+  onUnauthorized?: () => void;
 };
 
 // The `Events` routes of the server are its server-sent events: an item in the `data` of each event with no name, and
@@ -36,28 +42,46 @@ const longestWait = 30_000;
  * lost: `EventSource` itself after a clean end or a network failure, and this after an answer that closes the source
  * for good, a 502 while the server restarts, a 401, or a problem, after a wait from a second, doubled by each
  * failure in a row up to 30 seconds.
+ *
+ * `request` is the call, as a `POST` whose answer is the stream: each connection is then a `readEvents`, and this
+ * connects it again after the same wait, whatever ended it but a 401, which `onUnauthorized` is told instead. Its wait
+ * starts again from a second once an event stream answers, not at any 200: a proxy's page of its own is a failure.
  */
 export function keepEvents<T>(
   url: string,
-  { onItem, onOpen = () => {}, onDown = () => {} }: KeptHandlers<T>,
+  { onItem, onOpen = () => {}, onDown = () => {}, onUnauthorized = () => {} }: KeptHandlers<T>,
+  request?: RequestInit,
 ): () => void {
   let wait = firstWait;
   let stop = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  const opened = () => {
+    wait = firstWait;
+    onOpen();
+  };
+
+  const again = () => {
+    timer = setTimeout(connect, wait);
+    wait = Math.min(wait * 2, longestWait);
+  };
+
+  const ended = (error?: unknown) => {
+    if (isUnauthorized(error)) {
+      onUnauthorized();
+
+      return;
+    }
+
+    onDown();
+    again();
+  };
+
   const connect = () => {
-    stop = followEvents<T>(url, {
-      onItem,
-      onOpen: () => {
-        wait = firstWait;
-        onOpen();
-      },
-      onDown,
-      onEnd: () => {
-        timer = setTimeout(connect, wait);
-        wait = Math.min(wait * 2, longestWait);
-      },
-    });
+    stop =
+      request === undefined
+        ? followEvents<T>(url, { onItem, onOpen: opened, onDown, onEnd: again })
+        : readEvents<T>(url, { onItem, onOpen: opened, onEnd: ended }, request);
   };
 
   connect();
@@ -109,7 +133,8 @@ export function followEvents<T>(
 
 /**
  * Reads a stream once, with `fetch`, until it ends or the function it returns is called: an answer that is not a
- * 200 is its `ApiError`, which `onEnd` is told, and nothing connects again. `request` is the call, a `GET` unless it
+ * 200 is its `ApiError`, and a 200 that is no event stream an `Error`, which `onEnd` is told, and nothing connects
+ * again. `request` is the call, a `GET` unless it
  * says otherwise, as a `POST` whose answer is the stream.
  */
 export function readEvents<T>(
@@ -142,15 +167,35 @@ async function readAll<T>(url: string, request: RequestInit, onItem: (item: T) =
     return;
   }
 
-  onOpen();
+  // A 200 of something else, as a proxy's page of its own, is no stream that opened.
+  if (!response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
+    throw new Error(`the server answered ${url} with no event stream`);
+  }
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
+
+  // A stream closed as it answered, or as a chunk came, tells nothing: its caller may already follow another.
+  const isClosed = () => request.signal?.aborted === true;
+
+  if (isClosed()) {
+    await reader.cancel();
+
+    return;
+  }
+
+  onOpen();
 
   for (;;) {
     const { done, value } = await reader.read();
 
     if (done) {
+      return;
+    }
+
+    if (isClosed()) {
+      await reader.cancel();
+
       return;
     }
 

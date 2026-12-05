@@ -11,6 +11,8 @@ export type FeedHandlers<T> = {
   onDown?: () => void;
   /** The feed was closed, as the tab is hidden, its URL changes or the component goes. */
   onClose?: () => void;
+  /** The server refused a feed given a `body` with a 401: the session is gone, and it is not connected again. */
+  onUnauthorized?: () => void;
 };
 
 /**
@@ -18,12 +20,15 @@ export type FeedHandlers<T> = {
  * wait from a second doubled up to 30, and closed while the tab is hidden, as nobody reads it; none for a `null` url.
  * The handlers are the latest render's: changing them does not connect again.
  *
+ * A feed given a `body` is a `POST` of it, as JSON, whose answer is the stream: it connects again as the body changes,
+ * so the body is written the same way for the same request, as a canonical string.
+ *
  * A feed about what the server holds writes the query cache, which it invalidates or sets, and keeps no copy of its
  * own (ADR 0002, decision 3).
  *
  * @returns Whether the feed is lost, so that what it keeps up to date may be stale until it is back.
  */
-export function useEventFeed<T>(url: string | null, handlers: FeedHandlers<T>): { isDown: boolean } {
+export function useEventFeed<T>(url: string | null, handlers: FeedHandlers<T>, body?: string): { isDown: boolean } {
   const [isDown, setDown] = useState(false);
 
   const opened = useEffectEvent(() => {
@@ -43,6 +48,11 @@ export function useEventFeed<T>(url: string | null, handlers: FeedHandlers<T>): 
 
   const received = useEffectEvent((item: T) => handlers.onItem(item));
 
+  const refused = useEffectEvent(() => {
+    setDown(true);
+    handlers.onUnauthorized?.();
+  });
+
   useEffect(() => {
     if (url === null) {
       return;
@@ -51,11 +61,16 @@ export function useEventFeed<T>(url: string | null, handlers: FeedHandlers<T>): 
     let stop: (() => void) | undefined;
 
     const open = () => {
-      stop ??= keepEvents<T>(url, {
-        onItem: item => received(item),
-        onOpen: () => opened(),
-        onDown: () => lost(),
-      });
+      stop ??= keepEvents<T>(
+        url,
+        {
+          onItem: item => received(item),
+          onOpen: () => opened(),
+          onDown: () => lost(),
+          onUnauthorized: () => refused(),
+        },
+        body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body },
+      );
     };
 
     const close = () => {
@@ -73,7 +88,7 @@ export function useEventFeed<T>(url: string | null, handlers: FeedHandlers<T>): 
       document.removeEventListener("visibilitychange", sync);
       close();
     };
-  }, [url]);
+  }, [url, body]);
 
   return { isDown };
 }
