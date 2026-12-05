@@ -25,6 +25,11 @@ export type KeptHandlers<T> = {
    * `EventSource` says no status, so a stream without one is connected again whatever refused it.
    */
   onUnauthorized?: () => void;
+  /**
+   * The server refused a stream read with a `request` with another 4xx, as a body it does not take, which the same
+   * request would get again: it is not connected again.
+   */
+  onRefused?: () => void;
 };
 
 // The `Events` routes of the server are its server-sent events: an item in the `data` of each event with no name, and
@@ -44,12 +49,13 @@ const longestWait = 30_000;
  * failure in a row up to 30 seconds.
  *
  * `request` is the call, as a `POST` whose answer is the stream: each connection is then a `readEvents`, and this
- * connects it again after the same wait, whatever ended it but a 401, which `onUnauthorized` is told instead. Its wait
+ * connects it again after the same wait, whatever ended it but a 4xx: a 401, which `onUnauthorized` is told instead,
+ * or another, which `onRefused` is, as the same request would get it again. Its wait
  * starts again from a second once an event stream answers, not at any 200: a proxy's page of its own is a failure.
  */
 export function keepEvents<T>(
   url: string,
-  { onItem, onOpen = () => {}, onDown = () => {}, onUnauthorized = () => {} }: KeptHandlers<T>,
+  { onItem, onOpen = () => {}, onDown = () => {}, onUnauthorized = () => {}, onRefused = () => {} }: KeptHandlers<T>,
   request?: RequestInit,
 ): () => void {
   let wait = firstWait;
@@ -73,6 +79,12 @@ export function keepEvents<T>(
       return;
     }
 
+    if (isRefused(error)) {
+      onRefused();
+
+      return;
+    }
+
     onDown();
     again();
   };
@@ -90,6 +102,11 @@ export function keepEvents<T>(
     clearTimeout(timer);
     stop();
   };
+}
+
+/** Whether `error` is the server's answer below 500, which the same request gets again: a body it does not take. */
+function isRefused(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500;
 }
 
 /**

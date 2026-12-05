@@ -384,9 +384,14 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   the page ends on. **Amended by #281 on the maintainer's decisions of 2026-12-05 (its third review):** TanStack's own
   reads again on a focus and on a reconnect are off for the reads `staleAfter` names, in their options (`valueRead`):
   the stream opens again then, and the version rule alone reads them again, so a tab shown again past 15 seconds, or a
-  network back, reads only what changed; other reads keep them. The containers no longer make the swarm view stale:
-  the server's swarm read lists the swarm's version alone (#297), which superseded #281's Q9. `staleAfter` names the
-  swarm view by its key alone, and not the tasks of a stack under it, which hold no version and are polled.
+  network back, reads only what changed; other reads keep them. The containers no longer make the swarm view stale: the
+  server's swarm read lists the swarm's version alone (#297), which superseded #281's Q9. `staleAfter` names the swarm
+  view by its key alone, and not the tasks of a stack under it, which hold no version and are polled. **Amended by #281
+  on the maintainer's decision of 2026-12-05 (its fourth review):** the version a read holds is that of what the page
+  shows, so a read in error holds none, though TanStack keeps its last data, and is read again once the stream tells a
+  version, as a read with no data is: a page whose read failed while Hangar restarted recovers once the stream is back,
+  with no Retry. A follow body the server refuses with a 4xx other than 401 is not posted again, as it would get the
+  same answer: every value the page follows shows its disconnected mark until the body changes.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
   feeds was not chosen either: it changes the contract for no gain at this size.

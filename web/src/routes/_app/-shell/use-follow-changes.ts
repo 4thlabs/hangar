@@ -2,7 +2,7 @@ import { hashKey, useQueryClient, type Query, type QueryCache, type QueryClient 
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 import { getChangesFollowUrl, getSwarmViewQueryKey, type Change, type Follow, type ShownCardInput } from "#libs/api";
-import { followQueries, shownOf, type Shown } from "#modules/common/api/follow-queries.ts";
+import { followedShown, followQueries, shownOf, type Shown } from "#modules/common/api/follow-queries.ts";
 import type { VersionedAnswer } from "#modules/common/api/value-read.ts";
 import { useEventFeed } from "#modules/common/hooks/use-event-feed.ts";
 import { staleAfter } from "./stale-after.ts";
@@ -17,7 +17,8 @@ import { staleAfter } from "./stale-after.ts";
  * again on its own as the tab is shown or the network is back (`valueRead`). So a page reads each value once per load,
  * and after a gap, the stream lost, the tab hidden or the network gone, only what changed meanwhile. A value whose
  * route fails keeps what it showed, with its mark (`DisconnectedMark`). A stream the server refuses with a 401 goes to
- * `/login`, as any read refused so.
+ * `/login`, as any read refused so; with another 4xx, which its body would get again, every value it follows shows its
+ * mark until the body changes.
  */
 export function useFollowChanges() {
   const queryClient = useQueryClient();
@@ -32,9 +33,23 @@ export function useFollowChanges() {
 
   useEventFeed<Change>(
     getChangesFollowUrl(),
-    { onItem: change => tell(queryClient, change), onUnauthorized: () => session.signedOut(router) },
+    {
+      onItem: change => tell(queryClient, change),
+      onUnauthorized: () => session.signedOut(router),
+      onRefused: () => refused(queryClient),
+    },
     body,
   );
+}
+
+/**
+ * Marks every value the page follows as failing, as the server refused its body: no stream tells them, and none is
+ * posted again until the body changes.
+ */
+function refused(queryClient: QueryClient) {
+  for (const shown of followedShown(followOf(queryClient.getQueryCache()))) {
+    queryClient.setQueryData(followQueries.of(shown).queryKey, { failing: true, version: null });
+  }
 }
 
 /**
@@ -86,18 +101,28 @@ function tell(queryClient: QueryClient, change: Change) {
 /**
  * Reads `query` again when the version it holds of `shown` differs from the one the stream told last, once it no
  * longer fetches: a read that ran as the change came is compared with what it answered. A read that holds no version
- * of it, as one with no data, differs; a value the server serves none of, told with no version, reads nothing.
+ * of it, as one with no data or in error, differs; a value the server serves none of, told with no version, reads
+ * nothing.
  */
 async function compare(queryClient: QueryClient, query: Query, shown: Shown) {
   for (let read = query.promise; query.state.fetchStatus === "fetching" && read; read = query.promise) {
-    await read.catch(() => {});
+    // Its end alone matters here, answered or failed: a failure is the query's own, which its region shows.
+    await Promise.allSettled([read]);
   }
 
   const told = queryClient.getQueryData(followQueries.of(shown).queryKey)?.version;
 
-  if (told != null && versionOf(query.state.data, shown) !== told) {
+  if (told != null && heldVersion(query, shown) !== told) {
     await queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
   }
+}
+
+/**
+ * The version of `shown` a read holds, that of what the page shows: none for a read in error, which shows its error
+ * though TanStack keeps its last data, as for a read with no data (the maintainer's decision of 2026-12-05).
+ */
+function heldVersion(query: Query, shown: Shown): string | undefined {
+  return query.state.status === "error" ? undefined : versionOf(query.state.data, shown);
 }
 
 /** The version of `shown` a read's answer was built from, as its `versions` say; none for any other data. */
