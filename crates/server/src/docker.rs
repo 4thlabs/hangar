@@ -228,12 +228,12 @@ impl DockerState {
         self.swarm.changes()
     }
 
-    /// The images as a read is served them, with what the registries served at the last image checks: none read before
-    /// the first check, as no app shows an update then, nor while they cannot be read or not in time, as the update
-    /// badge must not fail a page.
+    /// The images as a read is served them, with what the registries served at the last image checks: none while they
+    /// cannot be read or not in time, as the update badge must not fail a page.
     pub(crate) async fn images_view(&self) -> ImagesView {
         let registry = self.registry_digests();
 
+        // Before the first check, `ImagesView::of` takes no digest: the images are not waited for.
         if registry.is_empty() {
             return ImagesView::of(None, registry);
         }
@@ -350,13 +350,17 @@ pub(crate) struct ImagesView {
 
 impl ImagesView {
     /// The view of the `images` as a read is served them, `None` when they were not read, with the digests the
-    /// `registry` served: a failure serves no digest.
+    /// `registry` served: a failure serves no digest, and before the first image check no digest counts, as no app
+    /// shows an update then.
     pub(crate) fn of(
         images: Option<&Served<Arc<ImageDigests>>>,
         registry: Arc<RegistryDigests>,
     ) -> Self {
         Self {
-            digests: images.and_then(|served| served.as_ref().ok()).cloned(),
+            digests: images
+                .filter(|_| !registry.is_empty())
+                .and_then(|served| served.as_ref().ok())
+                .cloned(),
             registry,
         }
     }
@@ -374,10 +378,10 @@ impl ImagesView {
         apps: &[StoreApp],
     ) -> BTreeSet<String> {
         match &self.digests {
-            Some(digests) if !self.registry.is_empty() => self
+            Some(digests) => self
                 .registry
                 .outdated(&DockerState::registry_images(containers, apps, digests)),
-            _ => BTreeSet::new(),
+            None => BTreeSet::new(),
         }
     }
 }

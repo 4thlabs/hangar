@@ -10,9 +10,11 @@
 //! version, whichever load kept it.
 //!
 //! A read made of several values, the containers or the swarm with the store's apps, and the images with what the
-//! registries served, is built by one function from its parts as served, a value or an error each: the route calls it
-//! on what it reads, and the stream on what each follower told last. A read that fails lists no version, and the
-//! stream tells `failing` for the kind whose part serves nothing.
+//! registries served, is built by one function from the parts read so far, a value or an error each as served, which
+//! says whether the read waits for a part: the route runs it on what it reads, and the stream on what each follower
+//! tells, through the same fold, so that the route answers when the stream tells. A read takes only the parts its value
+//! is made of. A read that fails lists no version, and the stream tells `failing` for the kind whose part serves
+//! nothing.
 
 use std::collections::BTreeSet;
 use std::future::ready;
@@ -21,7 +23,7 @@ use std::sync::Arc;
 
 use futures::future::Either;
 use futures::stream::{self, BoxStream};
-use futures::{Stream, StreamExt};
+use futures::{FutureExt, Stream, StreamExt};
 use hangar_api::{Change, ChangesServer, ComposeBatch, ErrorCode, Follow, Shown, ShownVersion};
 use hangar_core::{
     Category, ComposeContainers, DockerOverview, ImageDigests, RegistryDigests, StoreApp, SwarmView,
@@ -65,27 +67,85 @@ impl NotServed {
     }
 }
 
-/// A followed read made of two values, built from both as a read is served them: the one function that the route
-/// calls on what it reads and the stream on what the followers told last, so that what the stream tells is what the
-/// next read answers, a failure included.
+/// A followed read made of two values, built from the parts read so far, each as it is served: the one function that
+/// the route calls on what it reads and the stream on what the followers told, through the same fold, [`Parts`], so
+/// that the route answers when the stream tells, and what it answers, a failure included.
 pub(crate) trait Joined: Sized {
     /// The first value.
     type First: Clone + Send + Sync + 'static;
     /// The second value.
     type Second: Clone + Send + Sync + 'static;
 
-    /// What a read made of `first` and `second`, each as it is served, answers.
-    ///
-    /// # Errors
-    ///
-    /// The part the read fails on.
+    /// What a read answers from `first` and `second`, each as it is served, `None` for a part not read yet: `None`
+    /// while the read waits for a part it needs, an answer once it has them all. A part it does not need, as the apps
+    /// of a node that manages no stack, is never waited for.
     fn of(
-        first: &Served<Self::First>,
-        second: &Served<Self::Second>,
-    ) -> std::result::Result<Self, NotServed>;
+        first: Option<&Served<Self::First>>,
+        second: Option<&Served<Self::Second>>,
+    ) -> Option<std::result::Result<Self, NotServed>>;
 
     /// The version a read of it lists.
     fn version(&self) -> String;
+}
+
+/// The parts of one read of `J` read so far, the last served of each: kept by one read or one stream, and dropped with
+/// it, as RxJS's `combineLatest` keeps them.
+struct Parts<J: Joined> {
+    first: Option<Served<J::First>>,
+    second: Option<Served<J::Second>>,
+}
+
+impl<J: Joined> Default for Parts<J> {
+    fn default() -> Self {
+        Self {
+            first: None,
+            second: None,
+        }
+    }
+}
+
+impl<J: Joined> Parts<J> {
+    /// What the read answers once `next` is read: `None` while it waits for a part.
+    fn with(
+        &mut self,
+        next: Either<Served<J::First>, Served<J::Second>>,
+    ) -> Option<std::result::Result<J, NotServed>> {
+        match next {
+            Either::Left(first) => self.first = Some(first),
+            Either::Right(second) => self.second = Some(second),
+        }
+
+        J::of(self.first.as_ref(), self.second.as_ref())
+    }
+}
+
+/// What a read of `J` answers: both parts read at once, with `get`, the answer as soon as [`Joined::of`] gives one, as
+/// the stream tells it. A part `of` does not wait for is not waited for.
+///
+/// # Errors
+///
+/// The part the read fails on.
+///
+/// # Panics
+///
+/// When `J::of` gives no answer with both parts read, which breaks its contract.
+pub(crate) async fn read_joined<J: Joined>(
+    first: impl Future<Output = Served<J::First>>,
+    second: impl Future<Output = Served<J::Second>>,
+) -> std::result::Result<J, NotServed> {
+    let mut parts = Parts::<J>::default();
+    let mut read = std::pin::pin!(stream::select(
+        first.into_stream().map(Either::Left),
+        second.into_stream().map(Either::Right),
+    ));
+
+    while let Some(next) = read.next().await {
+        if let Some(answer) = parts.with(next) {
+            return answer;
+        }
+    }
+
+    unreachable!("`of` answers once both parts are read")
 }
 
 /// The version of `value`: a hash of its content, by its `Hash`, which is consistent with its `PartialEq`. Equal for
@@ -108,11 +168,9 @@ pub(crate) fn containers_version(
     version(&(containers, installed, categories))
 }
 
-/// The version of [`Shown::Images`]: the image `digests` read, `None` when a read did not get them in time, and the
-/// digests the `registry` served at the image checks, not which check served them. Before the first check no app shows
-/// an update, whatever the digests: a read takes none then, and neither does its version.
+/// The version of [`Shown::Images`]: the image `digests` a read takes, `None` when it takes none, and the digests the
+/// `registry` served at the image checks, not which check served them.
 pub(crate) fn images_version(digests: Option<&ImageDigests>, registry: &RegistryDigests) -> String {
-    let digests = digests.filter(|_| !registry.is_empty());
     let served: Vec<(&str, &str)> = registry.served().collect();
 
     version(&(digests, served))
@@ -192,73 +250,35 @@ pub(crate) fn containers_told(
 }
 
 /// What tells `shown`, a read made of two values as `J` joins them, each as the follower of `first` or `second` tells
-/// what a read is served: once both have told it, each change of either that changes what the reads answer, its
-/// version, or `failing` while they fail. A part not told yet tells nothing, as a read waits for it.
-pub(crate) fn told_joined<J: Joined>(
+/// what a read is served: through [`Parts`], as [`read_joined`] reads them, each change of what the reads answer, its
+/// version, or `failing` while they fail. Nothing while the read waits for a part, as a read then waits.
+pub(crate) fn told_joined<J: Joined + 'static>(
     shown: Shown,
     first: Changes<J::First>,
     second: Changes<J::Second>,
 ) -> Told {
-    let first = served(first).map(Either::Left);
-    let second = served(second).map(Either::Right);
+    let parts = stream::select(
+        served(first).map(Either::Left),
+        served(second).map(Either::Right),
+    );
 
-    stream::select(first, second)
-        .scan(BothServed::default(), move |both, next| {
-            ready(Some(both.told(&shown, next, |first, second| {
-                J::of(first, second).ok().map(|joined| joined.version())
-            })))
-        })
+    parts
+        .scan(
+            (Parts::<J>::default(), None::<Change>),
+            move |(parts, told), next| {
+                let change = parts.with(next).map(|answer| Change {
+                    shown: shown.clone(),
+                    failing: answer.is_err(),
+                    version: answer.ok().map(|joined| joined.version()),
+                });
+
+                ready(Some(change.filter(|change| {
+                    told.replace(change.clone()).as_ref() != Some(change)
+                })))
+            },
+        )
         .filter_map(ready)
         .boxed()
-}
-
-/// What the two followers of [`told_joined`] told last, and the change told from them: the last value served of each
-/// part of one read, kept by one stream and dropped with it, as RxJS's `combineLatest` keeps them.
-struct BothServed<A, B> {
-    first: Option<Served<A>>,
-    second: Option<Served<B>>,
-    told: Option<Change>,
-}
-
-impl<A, B> Default for BothServed<A, B> {
-    fn default() -> Self {
-        Self {
-            first: None,
-            second: None,
-            told: None,
-        }
-    }
-}
-
-impl<A, B> BothServed<A, B> {
-    /// The change of `shown` that `next` makes, at the `version` of both: none while one of the two has told nothing
-    /// yet, or when what the reads answer stays the same.
-    fn told(
-        &mut self,
-        shown: &Shown,
-        next: Either<Served<A>, Served<B>>,
-        version: impl Fn(&Served<A>, &Served<B>) -> Option<String>,
-    ) -> Option<Change> {
-        match next {
-            Either::Left(first) => self.first = Some(first),
-            Either::Right(second) => self.second = Some(second),
-        }
-
-        let version = version(self.first.as_ref()?, self.second.as_ref()?);
-        let change = Change {
-            shown: shown.clone(),
-            failing: version.is_none(),
-            version,
-        };
-
-        if self.told.as_ref() == Some(&change) {
-            return None;
-        }
-
-        self.told = Some(change.clone());
-
-        Some(change)
-    }
 }
 
 impl App {
@@ -325,29 +345,39 @@ impl App {
 
     /// Tells the images as a read is served them, at each change of the images and at each image check of `checks`,
     /// joined with what the registries served as [`ImagesView`] joins them for the reads: never `failing`, as a read of
-    /// the apps does not fail on the images. A check before the images' first load tells them as not read, as a read
-    /// that does not get them in time.
+    /// the apps does not fail on the images. The images are a part a read does without: its first state is told at
+    /// once, the images not told yet taken as not read, as a read that does not get them in time.
     fn images_told(docker: Arc<DockerState>, checks: broadcast::Receiver<DockerChange>) -> Told {
-        let loads = served(docker.images_changes()).map(Some);
+        let mut images = docker.images_changes();
+        // What the follower tells on its first poll: the images served now, none while a read would wait for them.
+        let now = images.next().now_or_never().flatten();
+        let loads = served(images).map(Some);
         let checks = Self::each(checks, DockerChange::Images).map(|()| None);
 
-        stream::select(loads, checks)
+        stream::once(ready(now))
+            .chain(stream::select(loads, checks))
             .scan(
-                None,
-                move |images: &mut Option<Served<Arc<ImageDigests>>>, next| {
+                (None, None),
+                move |(images, told): &mut (Option<Served<Arc<ImageDigests>>>, Option<String>),
+                      next| {
                     if let Some(served) = next {
                         *images = Some(served);
                     }
 
-                    let view = ImagesView::of(images.as_ref(), docker.registry_digests());
-
-                    ready(Some(Change {
+                    let version =
+                        ImagesView::of(images.as_ref(), docker.registry_digests()).version();
+                    let change = (told.as_ref() != Some(&version)).then(|| Change {
                         shown: Shown::Images,
                         failing: false,
-                        version: Some(view.version()),
-                    }))
+                        version: Some(version.clone()),
+                    });
+
+                    *told = Some(version);
+
+                    ready(Some(change))
                 },
             )
+            .filter_map(ready)
             .boxed()
     }
 }
@@ -363,6 +393,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::convert::Infallible;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use futures::{FutureExt, StreamExt};
     use hangar_api::{ComposeAction, ComposeBatch, FinnhubData, FinnhubQuote, Float, Shown};
@@ -371,12 +402,15 @@ mod tests {
         RegistryDigests, SwarmLocalState, SwarmView, VolumeCounts,
     };
     use quoll_cache::Cache;
+    use tokio::time::timeout;
 
     use super::{
-        batches_version, card_version, containers_told, containers_version, images_version,
-        overview_version, swarm_version, told,
+        Joined, Served, batches_version, card_version, containers_told, containers_version,
+        images_version, overview_version, read_joined, swarm_version, told, told_joined,
     };
+    use crate::docker::ImagesView;
     use crate::store_files::Apps;
+    use crate::swarm::SwarmRead;
 
     /// Checks the versions of a value kept by quoll-cache, loaded from `first`, then from `changed`, as `version`
     /// gives them: the one a follower is told equals the one of the next read, a reload with an equal content keeps
@@ -571,23 +605,62 @@ mod tests {
     }
 
     #[test]
-    fn the_images_version_takes_the_digests_only_once_the_registries_served_some() {
-        let digests = ImageDigests::default();
-        let none = RegistryDigests::default();
-        let served: RegistryDigests = [("nginx:alpine".to_owned(), "sha256:new".to_owned())]
-            .into_iter()
-            .collect();
+    fn the_images_view_takes_the_digests_only_once_the_registries_served_some() {
+        let digests: Served<Arc<ImageDigests>> = Ok(Arc::new(ImageDigests::default()));
+        let none = Arc::new(RegistryDigests::default());
+        let served: Arc<RegistryDigests> = Arc::new(
+            [("nginx:alpine".to_owned(), "sha256:new".to_owned())]
+                .into_iter()
+                .collect(),
+        );
 
         assert_eq!(
-            images_version(Some(&digests), &none),
-            images_version(None, &none),
+            ImagesView::of(Some(&digests), Arc::clone(&none)).version(),
+            ImagesView::of(None, none).version(),
             "no update to find before the first check"
         );
         assert_ne!(
-            images_version(Some(&digests), &served),
-            images_version(None, &served),
+            ImagesView::of(Some(&digests), Arc::clone(&served)).version(),
+            ImagesView::of(None, served).version(),
             "a read that did not get them in time"
         );
+    }
+
+    /// A cache whose load never ends, as the store's apps on a stalled mount.
+    fn never_loaded<T: Send + Sync + 'static>() -> Cache<Arc<T>> {
+        Cache::builder().build(|(), _| futures::future::pending::<Result<Arc<T>, Infallible>>())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_node_that_manages_no_stack_reads_and_tells_its_swarm_while_the_apps_never_load() {
+        // Waited for at most: the paused clock reaches it as soon as nothing else runs.
+        let at_once = Duration::from_secs(1);
+        let unmanaged = [
+            SwarmView::Outside {
+                state: SwarmLocalState::Inactive,
+                error: String::new(),
+            },
+            SwarmView::Worker {
+                managers: vec!["10.0.0.1:2377".to_owned()],
+            },
+        ];
+
+        for node in unmanaged {
+            let swarm = cache_of(&Arc::new(Mutex::new(Some(Arc::new(node.clone())))));
+            let apps = never_loaded::<Apps>();
+            let read = timeout(at_once, read_joined::<SwarmRead>(swarm.get(), apps.get()))
+                .await
+                .expect("read without the apps")
+                .expect("the swarm served");
+            let mut told = told_joined::<SwarmRead>(Shown::Swarm, swarm.changes(), apps.changes());
+            let state = timeout(at_once, told.next())
+                .await
+                .expect("told without the apps")
+                .expect("the state");
+
+            assert!(!state.failing, "{node:?}");
+            assert_eq!(state.version, Some(read.version()), "{node:?}: the read's");
+        }
     }
 
     #[tokio::test]

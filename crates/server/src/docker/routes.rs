@@ -18,7 +18,7 @@ use super::views::{ContainersView, Installed, Views};
 use super::{DockerState, ImagesView};
 use crate::App;
 use crate::auth::SignedIn;
-use crate::changes::{Joined, NotServed, overview_version, shown_version};
+use crate::changes::{Joined, NotServed, overview_version, read_joined, shown_version};
 use crate::failure::Failure;
 
 impl DockerState {
@@ -37,9 +37,9 @@ impl DockerState {
     /// The containers and the store's apps, each as a read is served it, joined by [`ContainersView::of`] as the follow
     /// stream joins them.
     async fn containers_view(&self) -> Result<ContainersView> {
-        let (containers, apps) = tokio::join!(self.containers(), self.files.apps());
-
-        ContainersView::of(&containers, &apps).map_err(|failed| failed.answer())
+        read_joined::<ContainersView>(self.containers(), self.files.apps())
+            .await
+            .map_err(|failed| failed.answer())
     }
 
     /// The 404 of `project` when it is not an installed app.

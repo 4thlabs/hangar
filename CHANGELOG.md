@@ -51,9 +51,10 @@ All notable changes to Hangar are written in this file. The format follows
   An invalid `hangar.yml` that follows a missing or empty one keeps the apps last listed, as it does after a whole one.
   `hangar.yml` is read by one value, which the apps read again at each load, so the apps never go back to an older
   `hangar.yml`, and a hand edit that the apps see reaches the crons of the backups too. The swarm's version covers the
-  stacks it marks manageable, so installing an app that can run in the swarm tells `/cluster`. A worker's swarm read,
-  or one outside a swarm, waits 5 seconds at most for the store's apps, which it takes for the containers' version
-  alone. An image check that finds the same digests tells nothing. A card's event names its read, beside its service
+  stacks it marks manageable, so installing an app that can run in the swarm tells `/cluster`. A followed read made of
+  several values answers when the stream tells it, and reads only the values it is made of: `/api/docker/swarm` lists
+  the swarm's version alone and reads no containers, a worker's swarm read, or one outside a swarm, does not wait for
+  the store's apps, and the images' first state is told at once. An image check that finds the same digests tells nothing. A card's event names its read, beside its service
   and widget (#297).
 - A card whose reloads fail is tried again within 10 minutes at most, rather than within its `ttl`. The containers, the
   images or the overview, when their first load fails, are tried again by quoll-cache until one succeeds, and each

@@ -1863,9 +1863,9 @@ async fn tells_each_value_at_the_version_its_next_read_gives_the_same_through_an
     assert_eq!(containers.as_deref(), projects.version(&Shown::Containers));
     assert_eq!(containers.as_deref(), project.version(&Shown::Containers));
     assert_eq!(
-        containers.as_deref(),
         swarm.version(&Shown::Containers),
-        "the swarm lists the installed apps"
+        None,
+        "the swarm lists its own version alone, which covers the installed apps"
     );
     assert_eq!(
         told_version(&state, &Shown::Images).as_deref(),
