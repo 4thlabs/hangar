@@ -13,6 +13,11 @@ export type FeedHandlers<T> = {
   onClose?: () => void;
   /** The server refused a feed given a `body` with a 401: the session is gone, and it is not connected again. */
   onUnauthorized?: () => void;
+  /**
+   * The server refused a feed given a `body` with another 4xx, which the same body would get again: it is not
+   * connected again until the body changes.
+   */
+  onRefused?: () => void;
 };
 
 /**
@@ -53,6 +58,11 @@ export function useEventFeed<T>(url: string | null, handlers: FeedHandlers<T>, b
     handlers.onUnauthorized?.();
   });
 
+  const rejected = useEffectEvent(() => {
+    setDown(true);
+    handlers.onRefused?.();
+  });
+
   useEffect(() => {
     if (url === null) {
       return;
@@ -68,6 +78,7 @@ export function useEventFeed<T>(url: string | null, handlers: FeedHandlers<T>, b
           onOpen: () => opened(),
           onDown: () => lost(),
           onUnauthorized: () => refused(),
+          onRefused: () => rejected(),
         },
         body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body },
       );

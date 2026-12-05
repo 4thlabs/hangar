@@ -1,17 +1,18 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-  Change,
-  Follow,
-  GluetunData,
-  ProjectDetail,
-  ProjectSummary,
-  ShownCardOutput,
-  ShownVersion,
-  StatsFrame,
-  SwarmView,
-  WidgetPlacement,
+import {
+  getServicesGluetunQueryKey,
+  type Change,
+  type Follow,
+  type GluetunData,
+  type ProjectDetail,
+  type ProjectSummary,
+  type ShownCardOutput,
+  type ShownVersion,
+  type StatsFrame,
+  type SwarmView,
+  type WidgetPlacement,
 } from "#libs/api";
 import {
   getBackupsStatusMockHandler,
@@ -82,6 +83,9 @@ function server() {
     frigate: "f1",
   };
 
+  /** Whether Hangar is down, as it restarts: every read and every stream it is asked for fails with a 502. */
+  const outage = { isDown: false };
+
   const valueOf = (shown: Shown): Value =>
     shown.kind !== "card" ? shown.kind : shown.widget === gluetunCard.widget ? "gluetun" : "frigate";
 
@@ -97,6 +101,10 @@ function server() {
     values.map(value => {
       const version = now[value];
 
+      if (outage.isDown) {
+        throw problem(502, "Hangar is restarting");
+      }
+
       if (version === null) {
         throw problem(502, `${value} is not served`);
       }
@@ -106,6 +114,7 @@ function server() {
 
   return {
     now,
+    outage,
     /** What the server says of `shown` as a stream opens: whether it serves it, and the version it keeps. */
     stateOf: (shown: Shown): Told => ({ failing: now[valueOf(shown)] === null, version: now[valueOf(shown)] }),
     /** What the stream tells as `value` changes, or as its route starts or stops failing. */
@@ -198,6 +207,8 @@ function pages(shown: WidgetPlacement[] = placements, values: Server = server())
   const follow = followFeed(values.stateOf);
 
   network.use(
+    // Down, the server refuses every stream; up, the stream that follows answers.
+    http.post("*/api/follow", () => (values.outage.isDown ? problem(502, "Hangar is restarting") : undefined)),
     follow.handler,
     getWidgetsPlacementsMockHandler(shown),
     getServicesGluetunMockHandler(values.gluetun),
@@ -232,6 +243,26 @@ async function dashboardFollowed(follow: FollowFeed) {
   expect(follow.bodies.at(-1)).toEqual({ cards: followedCards, swarm: false });
 
   return router;
+}
+
+/**
+ * Hangar down while the page shows something else, past the reads' 15 seconds, then `back`, whose reads fail, each
+ * tried again as its query says, then Hangar up again with every value as it was: its stream, lost with it, opens again
+ * with the versions it told before.
+ */
+async function outage(values: Server, follow: FollowFeed, back: () => Promise<void>, failed: () => Promise<unknown>) {
+  values.outage.isDown = true;
+  act(() => follow.end());
+  await act(() => vi.advanceTimersByTimeAsync(16_000));
+  await back();
+  await act(() => vi.advanceTimersByTimeAsync(8_000));
+  await failed();
+
+  const opened = follow.bodies.length;
+
+  values.outage.isDown = false;
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  await followed(follow, opened + 1);
 }
 
 /** Gives the page time to read what it would read: a read with no answer held takes a few milliseconds. */
@@ -440,6 +471,19 @@ describe("useFollowChanges", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     await act(() => vi.advanceTimersByTimeAsync(60_000));
 
+    expect(calls("POST /api/follow")).toBe(1);
+  });
+
+  it("marks what the page shows, and posts its body no more, when the server refuses it with another 4xx", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const { calls } = pages();
+
+    network.use(http.post("*/api/follow", () => problem(422, "the body names a read the server does not take")));
+    renderAt("/apps");
+
+    expect(await screen.findByText("Disconnected")).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(calls("POST /api/follow")).toBe(1);
   });
 });
@@ -778,5 +822,101 @@ describe("useFollowChanges, a read and a notice that cross", () => {
 
     await settle();
     expect(dashboardReads(calls)).toEqual([5, 1, 1, 1]);
+  });
+
+  it("13. reads the apps again as the stream comes back with the version they held before their read failed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const values = server();
+    const { follow } = pages(placements, values);
+
+    values.now.containers = "c2";
+
+    const router = renderAt("/apps");
+
+    expect(await screen.findByText("app-1")).toBeDefined();
+    await act(() => router.navigate({ to: "/cluster" }));
+    await followed(follow, 2);
+
+    await outage(
+      values,
+      follow,
+      () => act(() => router.navigate({ to: "/apps" })),
+      () => screen.findByText("Could not read the apps"),
+    );
+
+    expect(await screen.findByText("app-1")).toBeDefined();
+    expect(screen.queryByText("Could not read the apps")).toBeNull();
+  });
+
+  it("13b. reads an app's page again as the stream comes back with the version it held before its read failed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const values = server();
+    const { follow } = pages(placements, values);
+
+    values.now.containers = "c2";
+
+    const router = renderAt("/apps/app-1");
+
+    expect(await screen.findByRole("heading", { name: "app-1" })).toBeDefined();
+    await act(() => router.navigate({ to: "/cluster" }));
+    await followed(follow, 2);
+
+    await outage(
+      values,
+      follow,
+      () => act(() => router.navigate({ to: "/apps/$project", params: { project: "app-1" } })),
+      () => screen.findByText("Could not read this app"),
+    );
+
+    await waitFor(() => expect(screen.queryByText("Could not read this app")).toBeNull());
+    expect(screen.getByRole("heading", { name: "app-1" })).toBeDefined();
+  });
+
+  it("13c. reads the swarm again as the stream comes back with the version it held before its read failed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const values = server();
+    const { follow } = pages(placements, values);
+    const router = renderAt("/cluster");
+
+    await followed(follow, 2);
+    await act(() => router.navigate({ to: "/apps" }));
+    await followed(follow, 3);
+
+    await outage(
+      values,
+      follow,
+      () => act(() => router.navigate({ to: "/cluster" })),
+      () => screen.findByText("Swarm unavailable"),
+    );
+
+    await waitFor(() => expect(screen.queryByText("Swarm unavailable")).toBeNull());
+  });
+
+  it("13d. reads a card again as the stream comes back with the version it held before its read failed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const values = server();
+    const { calls, follow } = pages(placements, values);
+    const router = await dashboardFollowed(follow);
+    const { queryClient } = router.options.context;
+    const gluetun = () => queryClient.getQueryState(getServicesGluetunQueryKey(gluetunCard.widget, gluetunCard.read));
+
+    await screen.findByText(/Amsterdam/);
+    await act(() => router.navigate({ to: "/apps" }));
+    await followed(follow, 3);
+
+    await outage(
+      values,
+      follow,
+      () => act(() => router.navigate({ to: "/" })),
+      () => waitFor(() => expect(gluetun()?.status).toBe("error")),
+    );
+
+    await waitFor(() => expect(gluetun()?.status).toBe("success"));
+    expect(screen.getByText(/Amsterdam/)).toBeDefined();
+    expect(dashboardReads(calls)[0]).toBe(3);
   });
 });

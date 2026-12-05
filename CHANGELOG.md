@@ -147,8 +147,9 @@ All notable changes to Hangar are written in this file. The format follows
   differs: it reads each value once per load, and no change is lost, even one that comes while a read of it runs. A
   stream lost connects again a second later, doubled up to 30 seconds, with no notice, and once back, as once a tab is
   shown again or the network is back, the page reads again only what changed meanwhile: TanStack's own reads again on a
-  focus or a reconnect are off for the values the stream follows. A session that expired while the stream was open goes
-  to the sign-in page (#281).
+  focus or a reconnect are off for the values the stream follows. A page whose read failed while Hangar restarted reads
+  it again once the stream is back, with no Retry. A session that expired while the stream was open goes to the sign-in
+  page (#281).
 
 ### Removed
 
