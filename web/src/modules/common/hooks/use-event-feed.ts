@@ -15,7 +15,7 @@ export type FeedHandlers<T> = {
   onUnauthorized?: () => void;
   /**
    * The server refused a feed given a `body` with another 4xx, which the same body would get again: it is not
-   * connected again until the body changes.
+   * connected again on its own, only as the body changes or the tab is shown again, as any feed closed while hidden.
    */
   onRefused?: () => void;
 };

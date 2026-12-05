@@ -18,7 +18,7 @@ import { staleAfter } from "./stale-after.ts";
  * and after a gap, the stream lost, the tab hidden or the network gone, only what changed meanwhile. A value whose
  * route fails keeps what it showed, with its mark (`DisconnectedMark`). A stream the server refuses with a 401 goes to
  * `/login`, as any read refused so; with another 4xx, which its body would get again, every value it follows shows its
- * mark until the body changes.
+ * mark, and the body is posted again only as it changes or the tab is shown again.
  */
 export function useFollowChanges() {
   const queryClient = useQueryClient();
@@ -43,8 +43,8 @@ export function useFollowChanges() {
 }
 
 /**
- * Marks every value the page follows as failing, as the server refused its body: no stream tells them, and none is
- * posted again until the body changes.
+ * Marks every value the page follows as failing, as the server refused its body: no stream tells them, and the body
+ * is posted again only as it changes or the tab is shown again, when the next stream tells their state.
  */
 function refused(queryClient: QueryClient) {
   for (const shown of followedShown(followOf(queryClient.getQueryCache()))) {

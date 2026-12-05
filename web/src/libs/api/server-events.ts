@@ -26,8 +26,8 @@ export type KeptHandlers<T> = {
    */
   onUnauthorized?: () => void;
   /**
-   * The server refused a stream read with a `request` with another 4xx, as a body it does not take, which the same
-   * request would get again: it is not connected again.
+   * The server refused a stream read with a `request` with another 4xx than a 401, a 408 or a 429, as a body it does
+   * not take, which the same request would get again: this does not connect it again.
    */
   onRefused?: () => void;
 };
@@ -49,9 +49,10 @@ const longestWait = 30_000;
  * failure in a row up to 30 seconds.
  *
  * `request` is the call, as a `POST` whose answer is the stream: each connection is then a `readEvents`, and this
- * connects it again after the same wait, whatever ended it but a 4xx: a 401, which `onUnauthorized` is told instead,
- * or another, which `onRefused` is, as the same request would get it again. Its wait
- * starts again from a second once an event stream answers, not at any 200: a proxy's page of its own is a failure.
+ * connects it again after the same wait, whatever ended it but a 4xx: a 401, which `onUnauthorized` is told instead, or
+ * another, which `onRefused` is, as the same request would get it again; a 408 or a 429, which say to try again later,
+ * wait as a lost stream does. Its wait starts again from a second once an event stream answers, not at any 200: a
+ * proxy's page of its own is a failure.
  */
 export function keepEvents<T>(
   url: string,
@@ -104,9 +105,17 @@ export function keepEvents<T>(
   };
 }
 
-/** Whether `error` is the server's answer below 500, which the same request gets again: a body it does not take. */
+/** The answers below 500 that say to try again later, a timeout or too many requests, as a proxy may send. */
+const transientStatuses: readonly number[] = [408, 429];
+
+/**
+ * Whether `error` is the server's answer below 500 that the same request gets again, as a body it does not take: not a
+ * 408 nor a 429, which are tried again after the same wait as a lost stream.
+ */
 function isRefused(error: unknown): boolean {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+  return (
+    error instanceof ApiError && error.status >= 400 && error.status < 500 && !transientStatuses.includes(error.status)
+  );
 }
 
 /**

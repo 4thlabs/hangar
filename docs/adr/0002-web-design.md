@@ -390,8 +390,9 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   on the maintainer's decision of 2026-12-05 (its fourth review):** the version a read holds is that of what the page
   shows, so a read in error holds none, though TanStack keeps its last data, and is read again once the stream tells a
   version, as a read with no data is: a page whose read failed while Hangar restarted recovers once the stream is back,
-  with no Retry. A follow body the server refuses with a 4xx other than 401 is not posted again, as it would get the
-  same answer: every value the page follows shows its disconnected mark until the body changes.
+  with no Retry. A follow body the server refuses with a 4xx other than 401 is not posted again on its own, as it would
+  get the same answer: every value the page follows shows its disconnected mark, and the body is posted again only as it
+  changes or the tab is shown again. A 408 or a 429, which say to try again later, is tried again as a lost stream is.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
   feeds was not chosen either: it changes the contract for no gain at this size.

@@ -338,28 +338,29 @@ read. It is written as one canonical string, each card once, in one order, the f
 body with more, so the stream opens again only when the set of values changes: as the dashboard's cards mount, or as the
 page leaves them. It is closed while the tab is hidden, and connected again a second after it is lost, doubled up to 30
 seconds; a 401 goes to `/login`, as any read refused so, a 200 that is no event stream counts as a failure, and another
-4xx, a body the server refuses, is not posted again: every value the page follows shows its mark until the body changes.
-Each event, the first ones of an opening the state of each value, keeps the version it tells under the value's key of
-its own, `["follow", kind, ...]`, a card by its service and its placement's key, and compares each read `staleAfter`
-names for its value, once that read no longer fetches: the read is made again only when the version of that value it
-holds, in its `versions`, differs from the last one told. That one rule covers every way a read and an event cross. A
-page reads each value once as it loads, as its stream's state tells the versions it just read, and a page seen again
-within 15 seconds is not read again (#261). After a gap, the stream lost, the tab hidden or a new body as cards mount or
-the page changes, the state of the next opening reads only what changed meanwhile. TanStack's own reads again on a focus
-and on a reconnect are off for these reads, in their options (`valueRead`), so a tab shown again past 15 seconds, or a
-network back, reads only what the stream says changed. A read that ran as the event came is compared with what it
-answered, a first read, which TanStack does not cancel, or a prefetch as a link is hovered, which no page observes,
-included, so no change is lost; and an event that comes after a read that already holds its version reads nothing. A
-read with no data, as one whose first load failed, or in error, as one whose read again failed while Hangar restarted,
-holds no version and is read again: the version a read holds is that of what the page shows. So the page of an app that
-is not installed, whose 404 carries no version, is read again at each notice of the containers or the images, twice as a
-stream opens, which tells both. The containers and the images make the apps stale, an app's page included, the overview
-the host, the batches the compose batches, a card its reads, and the swarm the swarm view by its key alone: its read
-lists the swarm's version alone, and a stack's tasks under it hold none and are polled. Each event also keeps whether
-its value fails under that key, which no route serves: `DisconnectedMark` (`web/src/modules/common/components/`) reads
-it beside the value. A `failing` event tells no version, so it reads nothing and the page keeps its last value; the
-marks stay as they were while the stream is closed. A card is named there by its service and its placement's key alone,
-as a page shows one read of each placement.
+4xx, a body the server refuses, is not posted again on its own: every value the page follows shows its mark, and the
+body is posted again only as it changes or the tab is shown again. A 408 or a 429, which a proxy may answer, is tried
+again as a lost stream is. Each event, the first ones of an opening the state of each value, keeps the version it tells
+under the value's key of its own, `["follow", kind, ...]`, a card by its service and its placement's key, and compares
+each read `staleAfter` names for its value, once that read no longer fetches: the read is made again only when the
+version of that value it holds, in its `versions`, differs from the last one told. That one rule covers every way a read
+and an event cross. A page reads each value once as it loads, as its stream's state tells the versions it just read, and
+a page seen again within 15 seconds is not read again (#261). After a gap, the stream lost, the tab hidden or a new body
+as cards mount or the page changes, the state of the next opening reads only what changed meanwhile. TanStack's own
+reads again on a focus and on a reconnect are off for these reads, in their options (`valueRead`), so a tab shown again
+past 15 seconds, or a network back, reads only what the stream says changed. A read that ran as the event came is
+compared with what it answered, a first read, which TanStack does not cancel, or a prefetch as a link is hovered, which
+no page observes, included, so no change is lost; and an event that comes after a read that already holds its version
+reads nothing. A read with no data, as one whose first load failed, or in error, as one whose read again failed while
+Hangar restarted, holds no version and is read again: the version a read holds is that of what the page shows. So the
+page of an app that is not installed, whose 404 carries no version, is read again at each notice of the containers or
+the images, twice as a stream opens, which tells both. The containers and the images make the apps stale, an app's page
+included, the overview the host, the batches the compose batches, a card its reads, and the swarm the swarm view by its
+key alone: its read lists the swarm's version alone, and a stack's tasks under it hold none and are polled. Each event
+also keeps whether its value fails under that key, which no route serves: `DisconnectedMark`
+(`web/src/modules/common/components/`) reads it beside the value. A `failing` event tells no version, so it reads
+nothing and the page keeps its last value; the marks stay as they were while the stream is closed. A card is named there
+by its service and its placement's key alone, as a page shows one read of each placement.
 
 **Apps → Up**, **Restart** and **Down** run `docker compose up -d`, with `--pull always` and `--force-recreate` as Up's
 menu ticks them, `restart` or `down` on the apps selected, or on an app from its page, as a batch: `POST
