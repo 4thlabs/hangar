@@ -19,12 +19,12 @@ import {
   type ServicesJellyfinParams,
   type ServicesMinifluxParams,
   type ServicesTcgCollectorParams,
-  type ShownCard,
+  type ShownCardInput,
 } from "#libs/api";
 import { valueRead } from "#modules/common/api/value-read.ts";
 
 /** What every read of a service is given: no retry, and the card it is of, which the page follows while it shows it. */
-function serviceRead(card: ShownCard) {
+function serviceRead(card: ShownCardInput) {
   return { retry: false, meta: { followed: card } } as const;
 }
 

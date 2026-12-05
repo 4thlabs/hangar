@@ -42,7 +42,8 @@ All notable changes to Hangar are written in this file. The format follows
   `/api/docker/overview`, `/api/docker/compose`, `/api/docker/swarm` and the cards of `/api/services/<service>/{widget}`,
   answer `{ value, versions }`: their value as before, and the version of each value they were built from, a hash of its
   content. Each event of `POST /api/follow` carries the `version` of the value a read is served, `null` while the server
-  serves none. The page reads `value`, and does not compare the versions yet (#297).
+  serves none. The page reads `value`, and reads a value again only when its version differs from the one told
+  (#297, #281).
 - Hangar is built on quoll v0.16.0, and `cargo quoll` is installed at that tag (#280, #297). An event of
   `POST /api/follow` is `failing` only while its route fails, the server serving no value of it: a reload that fails
   while a value is still served is told nothing, as a card or the swarm through its service's outage. The containers
@@ -142,9 +143,10 @@ All notable changes to Hangar are written in this file. The format follows
   server has it, a card shown being read again before its `ttl` runs out. The swarm is no longer read on a timer by
   the page: the server reads it every 9 seconds while `/cluster` is open, and an open stack's tasks are still read
   every 10 seconds. The stream is closed while the tab is hidden, so nothing calls a widget's API while no visible tab
-  shows its card. A page still reads each value once per load: the stream's opening reads nothing again. A stream lost
-  connects again a second later, doubled up to 30 seconds, with no notice, and once back the page reads again what it
-  shows. A session that expired while the stream was open goes to the sign-in page (#281).
+  shows its card. The page compares the version each event tells with the version its read holds, and reads again only
+  what differs: it reads each value once per load, and no change is lost, even one that comes while a read of it runs.
+  A stream lost connects again a second later, doubled up to 30 seconds, with no notice, and once back, as once a tab
+  is shown again, the page reads again only what changed meanwhile. A session that expired while the stream was open goes to the sign-in page (#281).
 
 ### Removed
 

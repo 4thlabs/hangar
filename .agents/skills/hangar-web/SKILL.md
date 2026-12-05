@@ -369,17 +369,17 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
 - **The follow stream** (#281): one per tab, `POST /api/follow`, opened in the frame by `useFollowChanges`
   (`routes/_app/-shell/`), with `useEventFeed`'s `body`, a canonical string, so that it opens again only when what
   the page shows changes. The body comes from the active queries: each card's `meta.followed`, and `swarm` while
-  `/cluster`'s view is read. Each `Change` names a value and sets `followQueries.failing(shown)`, a key of its own
-  under `["follow", ...]`, which `DisconnectedMark` (`common/components`) reads beside the value. Its first events
-  are the state of each value, which read nothing (#261: a page reads each value once per load) unless the stream
-  opens after a gap, lost or the tab hidden; a later `Change`, unless `failing`, invalidates what `staleAfter` names
-  with TanStack's default `cancelRefetch: true`, so that a read that runs is made again, and a read TanStack does not
-  cancel, a first read with no data or a prefetch no page observes, is made stale again once its `query.promise`
-  settles. A 401 goes to `/login`. A new value a page follows is a field of `Follow` and a kind of `Change`, never a
-  second stream.
+  `/cluster`'s view is read. Each `Change` names a value and sets `followQueries.of(shown)`, `{ failing, version }`,
+  a key of its own under `["follow", ...]`, which `DisconnectedMark` (`common/components`) reads beside the value.
+  One rule reads again: each read `staleAfter` names is compared, once it no longer fetches, and read again only when
+  the version of that value in its `versions` differs from the last one told (#297's versions). The state an opening
+  tells is an event like the others: a page reads each value once per load (#261), and after a gap, lost, hidden or a
+  new body, only what changed. No `cancelRefetch`, no flag of a gap, no list of reads owed. A 401 goes to `/login`. A
+  new value a page follows is a field of `Follow`, a kind of `Change` and its read's `Versioned<T>`, never a second
+  stream.
 - The data no query holds (stats frames, log lines, compose output) stays in the hook's state.
-- No feed reads everything again as it opens: the follow stream's state reads again only after a gap, and the
-  notifications resume from their cursor. A compose run or a deploy reads its batches or the swarm again as its stream
+- No feed reads everything again as it opens: the follow stream's state reads again only what changed, by its
+  versions, and the notifications resume from their cursor. A compose run or a deploy reads its batches or the swarm again as its stream
   opens (`onOpen`).
 - Terminals (WebSocket) are outside this model and keep their own hook.
 
@@ -578,8 +578,8 @@ cache.
 - An `Events` route that does not end is `feed<T>(path)`, on msw's `sse()`: orval's handler for it is useless. One
   that ends, read with `fetch` (a log, a compose run), is orval's handler with `events(items)` as its body. One read
   with a `POST` that does not end is `postedFeed<T>(path, opening)`, which sends `opening(body)` first: the shell's
-  defaults answer the follow stream with the state of what its body names, as the server does, and a test that drives
-  it adds `followFeed()`, waits for the opening it means with `followed(follow, opens)`, and sends with
+  defaults answer the follow stream with the state of what its body names, as the server does, with no version, which
+  the reads of `versioned(value)` hold none of either, and a test that drives it adds `followFeed(stateOf?)`, waits for the opening it means with `followed(follow, opens)`, and sends with
   `tell(follow, ...changes)` (`mock/page.tsx`).
 - `countCalls()` counts the calls the page made, by `METHOD /path`.
 

@@ -9,21 +9,23 @@ import {
 } from "msw";
 import { setupServer } from "msw/node";
 import { onTestFinished } from "vitest";
-import type { Change, ErrorDetail, ShownVersion } from "#libs/api";
+import type { Change, ErrorDetail, ShownCardOutput, ShownVersion } from "#libs/api";
 import {
   getAuthOptionsMockHandler,
   getAuthSessionMockHandler,
   getNotificationsListMockHandler,
   getStoreAppsMockHandler,
 } from "#libs/api/mock";
-import { followedShown } from "#modules/common/api/follow-queries.ts";
+import { followedShown, shownCard, type Shown, type Told } from "#modules/common/api/follow-queries.ts";
 
 /**
- * The answer of a read a follow stream tells the changes of, for orval's handler of its route: `value`, with no version,
- * as the page does not compare them yet. A resolver returns it, or `.then(versioned)` on its promise.
+ * The answer of a read a follow stream tells the changes of, for orval's handler of its route: `value`, built from the
+ * values `versions` names, none by default. A resolver returns it, or `.then(versioned)` on its promise. A read that
+ * holds no version of a value differs from any version the stream tells of it, so that a change told with one reads it
+ * again, and a state told with none does not.
  */
-export function versioned<T>(value: T): { value: T; versions: ShownVersion[] } {
-  return { value, versions: [] };
+export function versioned<T>(value: T, versions: ShownVersion[] = []): { value: T; versions: ShownVersion[] } {
+  return { value, versions };
 }
 
 /** The signed-in user of the pages under test. */
@@ -293,32 +295,48 @@ export function postedFeed<T>(path: string, opening: (body: unknown) => readonly
 
 /**
  * The page's follow stream, `POST /api/follow`, which the test tells changes on, as the server does. Each stream opens
- * as the server's does, with the state of each value it follows, none failing: the Docker values and the batches, the
- * swarm when its body asks, and each card it names.
+ * as the server's does, with the state of each value it follows, as `stateOf` gives it, by default none failing and
+ * none with a version: the Docker values and the batches, the swarm when its body asks, and each card it names.
  */
-export function followFeed() {
-  return postedFeed<Change>("/api/follow", followedState);
+export function followFeed(stateOf: (shown: Shown) => Told = () => ({ failing: false, version: null })) {
+  return postedFeed<Change>("/api/follow", body => followedState(body, stateOf));
 }
 
-/** The state the server tells first on a follow stream opened with `body`, every value well. */
-export function followedState(body: unknown): Change[] {
+/**
+ * The state the server tells first on a follow stream opened with `body`, each value as `stateOf` gives it. With no
+ * version, as the reads of `versioned` hold none, the page compares nothing and reads nothing again.
+ */
+function followedState(body: unknown, stateOf: (shown: Shown) => Told): Change[] {
   const swarm = typeof body === "object" && body !== null && "swarm" in body && body.swarm === true;
 
   const cards =
-    typeof body === "object" && body !== null && "cards" in body && Array.isArray(body.cards) ? body.cards : [];
+    typeof body === "object" && body !== null && "cards" in body && Array.isArray(body.cards)
+      ? body.cards.filter(isShownCard)
+      : [];
 
-  return followedShown({ swarm, cards: cards.flatMap(namedCard) }).map(shown => ({ ...shown, failing: false }));
+  return [
+    ...followedShown({ swarm }).flatMap((shown): Change[] =>
+      shown.kind === "card" ? [] : [{ ...shown, ...stateOf(shown) }],
+    ),
+    ...cards.map((card): Change => ({ kind: "card", ...card, ...stateOf(shownCard(card)) })),
+  ];
 }
 
-/** A card a follow body names, as `{ service, widget }`; none for anything else. */
-function namedCard(card: unknown): { service: string; widget: string }[] {
-  if (typeof card !== "object" || card === null || !("service" in card) || !("widget" in card)) {
-    return [];
-  }
-
-  const { service, widget } = card;
-
-  return typeof service === "string" && typeof widget === "string" ? [{ service, widget }] : [];
+/**
+ * Whether a card a follow body names is one: its service, its widget and its read. The page's cards name each part of
+ * their read, as the server writes it back.
+ */
+function isShownCard(card: unknown): card is ShownCardOutput {
+  return (
+    typeof card === "object" &&
+    card !== null &&
+    "service" in card &&
+    typeof card.service === "string" &&
+    "widget" in card &&
+    typeof card.widget === "string" &&
+    "read" in card &&
+    typeof card.read === "object"
+  );
 }
 
 /** A follow stream the test drives. */

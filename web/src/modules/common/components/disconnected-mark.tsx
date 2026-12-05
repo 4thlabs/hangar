@@ -16,8 +16,8 @@ type DisconnectedMarkProps = {
  */
 export function DisconnectedMark({ shown, className }: DisconnectedMarkProps) {
   const isFailing = useQueries({
-    queries: shown.map(value => followQueries.failing(value)),
-    combine: results => results.some(result => result.data === true),
+    queries: shown.map(value => followQueries.of(value)),
+    combine: results => results.some(result => result.data?.failing === true),
   });
 
   if (!isFailing) {
