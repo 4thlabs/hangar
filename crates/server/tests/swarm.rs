@@ -1204,8 +1204,13 @@ async fn tells_the_swarm_at_the_version_of_the_next_read_when_an_app_that_runs_i
     assert_eq!(installed.version.as_deref(), read.version(&Shown::Swarm));
 }
 
+/// How long a swarm read of a node that manages no stack waits for the store's apps at most: the server's settle, 5 s,
+/// with room for a slow runner.
+const APPS_WAIT: Duration = Duration::from_secs(10);
+
 #[tokio::test]
-async fn reads_the_swarm_of_a_worker_or_a_node_outside_one_without_waiting_for_the_store_s_apps() {
+async fn reads_the_swarm_of_a_worker_or_a_node_outside_one_waiting_for_the_store_s_apps_a_settle_at_most()
+ {
     for info in [
         json!({ "Swarm": { "LocalNodeState": "active", "ControlAvailable": false } }),
         json!({ "Swarm": { "LocalNodeState": "inactive" } }),
@@ -1227,7 +1232,7 @@ async fn reads_the_swarm_of_a_worker_or_a_node_outside_one_without_waiting_for_t
         );
 
         let api = fixture.serve(&docker_host, "none").await;
-        let read = tokio::time::timeout(PATIENCE, api.swarm().view()).await;
+        let read = tokio::time::timeout(APPS_WAIT, api.swarm().view()).await;
 
         // The load let go, and the pipe made a file, so that the runtime stops.
         tokio::task::spawn_blocking(move || {
@@ -1238,7 +1243,7 @@ async fn reads_the_swarm_of_a_worker_or_a_node_outside_one_without_waiting_for_t
         .expect("written");
 
         let read = read
-            .unwrap_or_else(|_| panic!("{info}: the swarm read waited for the apps"))
+            .unwrap_or_else(|_| panic!("{info}: the swarm read waited for the apps past a settle"))
             .expect("the swarm");
 
         assert!(
@@ -1247,5 +1252,10 @@ async fn reads_the_swarm_of_a_worker_or_a_node_outside_one_without_waiting_for_t
             read.value
         );
         assert!(read.version(&Shown::Swarm).is_some(), "{info}");
+        assert_eq!(
+            read.version(&Shown::Containers),
+            None,
+            "{info}: no version of the containers without the apps"
+        );
     }
 }

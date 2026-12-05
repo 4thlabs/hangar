@@ -66,9 +66,10 @@ impl HangarJobs {
     }
 
     /// Gives `jobs` the crons of the backups of each whole `hangar.yml` that `changes` gives: at once, then at each
-    /// change, and at the latest every 9 minutes, as the value is reloaded while it is followed, so that a schedule
-    /// edited by hand starts on a mount that sends no event too. A read that fails, as while the file is written,
-    /// leaves the crons as they were. Ends once the value is gone.
+    /// change, as the apps are read again, and at the latest every 9 minutes, as the value is reloaded while it is
+    /// followed, so that a schedule edited by hand starts on a mount that sends no event too. A read that fails after a
+    /// whole one, as while the file is written, is told nothing: the crons stay as they were. Ends once the value is
+    /// gone.
     async fn follow_backups<R: JobRunner>(
         jobs: Arc<Scheduler<R>>,
         mut changes: Changes<Arc<Config>>,
@@ -79,7 +80,7 @@ impl HangarJobs {
                 // No whole file read yet, its cause logged with its code: none of the crons is scheduled.
                 Err(error) => tracing::warn!(
                     code = StoreFiles::code(ErrorCode::ConfigUnreadable, &error).code(),
-                    "hangar.yml not read whole: the crons of the backups stay as they were"
+                    "hangar.yml was never read whole: no backup is scheduled until it is"
                 ),
             }
         }

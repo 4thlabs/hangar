@@ -24,8 +24,8 @@ use regex::Regex;
 
 use crate::Settings;
 use crate::app_locks::AppLocks;
-use crate::changes::{containers_version, shown_version, state_now, swarm_version};
-use crate::docker::{DockerState, LoadFailed};
+use crate::changes::{Joined, NotServed, Served, shown_version, swarm_version};
+use crate::docker::{ContainersView, DockerState, LoadFailed};
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
 use crate::store::CommandLog;
@@ -54,6 +54,66 @@ pub(crate) struct SwarmState {
     locks: Arc<AppLocks>,
 }
 
+/// What a read of [`Shown::Swarm`] is made of: the swarm, and the stacks Hangar manages in it, which the store's apps
+/// say on a manager; none on a worker or outside a swarm, whatever the apps. The read and the follow stream both build it
+/// with [`of`](Joined::of).
+pub(crate) struct SwarmRead {
+    swarm: Arc<hangar_core::SwarmView>,
+    manageable: BTreeSet<String>,
+}
+
+impl SwarmRead {
+    /// The read of `swarm` on a node that manages no stack, a worker or one outside a swarm, which takes none of the
+    /// store's apps: `None` on a manager.
+    fn unmanaged(swarm: &Arc<hangar_core::SwarmView>) -> Option<Self> {
+        match &**swarm {
+            hangar_core::SwarmView::Manager(_) => None,
+            hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => {
+                Some(Self {
+                    swarm: Arc::clone(swarm),
+                    manageable: BTreeSet::new(),
+                })
+            }
+        }
+    }
+}
+
+impl Joined for SwarmRead {
+    type First = Arc<hangar_core::SwarmView>;
+    type Second = Arc<Apps>;
+
+    fn of(
+        swarm: &Served<Self::First>,
+        apps: &Served<Self::Second>,
+    ) -> std::result::Result<Self, NotServed> {
+        let swarm = swarm
+            .as_ref()
+            .map_err(|error| NotServed::Swarm(error.clone()))?;
+
+        if let Some(read) = Self::unmanaged(swarm) {
+            return Ok(read);
+        }
+
+        let apps = apps
+            .as_ref()
+            .map_err(|error| NotServed::Apps(error.clone()))?;
+
+        Ok(Self {
+            swarm: Arc::clone(swarm),
+            manageable: apps
+                .installed()
+                .into_iter()
+                .filter(|app| app.swarm_ready)
+                .map(|app| app.id)
+                .collect(),
+        })
+    }
+
+    fn version(&self) -> String {
+        swarm_version(&self.swarm, &self.manageable)
+    }
+}
+
 impl SwarmState {
     /// The page a notification of a stack leads to.
     const HREF: &str = "/cluster";
@@ -78,69 +138,56 @@ impl SwarmState {
     }
 
     /// The swarm as the server's node sees it, its stacks marked manageable when they are installed apps that can run
-    /// in it, with the versions of the swarm, which hashes the stacks it marks, and of the containers. A manager reads
-    /// the store's apps, and fails when they cannot be read; a worker, or a node outside a swarm, manages no stack and
-    /// waits for none, taking the apps only for the containers' version. The containers and, on such a node, the apps
-    /// are taken as they are now, never waited for: the containers' version is left out while either is not served.
-    async fn view(&self) -> Result<Versioned<hangar_api::SwarmView>> {
-        let view = self
-            .docker
-            .swarm()
-            .await
-            .map_err(|error| Self::load_failed(&error))?;
-        let apps = match &*view {
-            hangar_core::SwarmView::Manager(_) => Some(
-                self.files
-                    .apps()
-                    .await
-                    .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?,
-            ),
-            hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => {
-                state_now(self.files.apps_changes()).and_then(std::result::Result::ok)
+    /// in it, with the versions of the swarm and of the containers, each built as the follow stream builds it. A manager
+    /// waits for the store's apps, and fails when they cannot be read. A worker, or a node outside a swarm, manages no
+    /// stack, and waits for the apps a settle's wait at most, for the containers' version alone: it is left out while
+    /// the containers or the apps are not served, or not read in time.
+    pub(crate) async fn view(&self) -> Result<Versioned<hangar_api::SwarmView>> {
+        let swarm = self.docker.swarm().await;
+        let unmanaged = swarm
+            .as_ref()
+            .map(SwarmRead::unmanaged)
+            .map_err(|error| NotServed::Swarm(error.clone()).answer())?;
+        let read = async {
+            match unmanaged {
+                Some(read) => Ok((read, self.apps_in_time().await)),
+                None => {
+                    let apps = self.files.apps().await;
+
+                    SwarmRead::of(&swarm, &apps).map(|read| (read, Some(apps)))
+                }
             }
         };
-        // A manager's apps are read above: only a worker's, or an outside node's, may be missing, and it manages none.
-        let manageable = Self::manageable(&view, apps.as_deref()).unwrap_or_default();
-        let mut versions = vec![shown_version(
-            Shown::Swarm,
-            swarm_version(&view, &manageable),
-        )];
+        let (read, containers) = tokio::join!(read, self.docker.containers());
+        let (read, apps) = read.map_err(|failed| failed.answer())?;
+        let mut versions = vec![shown_version(Shown::Swarm, read.version())];
 
-        if let (Some(apps), Some(Ok(containers))) =
-            (&apps, state_now(self.docker.containers_changes()))
-        {
-            versions.push(shown_version(
-                Shown::Containers,
-                containers_version(&containers, &apps.installed(), &apps.config.categories),
-            ));
+        if let Some(Ok(containers)) = apps.map(|apps| ContainersView::of(&containers, &apps)) {
+            versions.push(shown_version(Shown::Containers, containers.version()));
         }
 
         Ok(Versioned {
-            value: SwarmViews::view(&view, &manageable),
+            value: SwarmViews::view(&read.swarm, &read.manageable),
             versions,
         })
     }
 
-    /// The stacks Hangar manages in `view`, by id: on a manager, the installed `apps` that can run in the swarm, `None`
-    /// while they are not served; none on a worker or outside a swarm, whatever the apps. The read and the follow
-    /// stream both take them from here.
-    pub(crate) fn manageable(
-        view: &hangar_core::SwarmView,
-        apps: Option<&Apps>,
-    ) -> Option<BTreeSet<String>> {
-        match view {
-            hangar_core::SwarmView::Manager(_) => Some(
-                apps?
-                    .installed()
-                    .into_iter()
-                    .filter(|app| app.swarm_ready)
-                    .map(|app| app.id)
-                    .collect(),
-            ),
-            hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => {
-                Some(BTreeSet::new())
-            }
+    /// The store's apps as a read is served them, within a settle's wait: `None` when they are not read in time, as
+    /// before their first load on a slow disk. For a read that takes them for a version alone, which they must not hold.
+    async fn apps_in_time(&self) -> Option<Served<Arc<Apps>>> {
+        let apps = tokio::time::timeout(DockerState::SETTLE, self.files.apps())
+            .await
+            .ok();
+
+        if apps.is_none() {
+            tracing::debug!(
+                value = "the store's apps",
+                wait = ?DockerState::SETTLE,
+                "the store's apps were not read in time: the swarm's read lists no version of the containers"
+            );
         }
+
+        apps
     }
 
     /// Creates a swarm, once its address is checked, then reads it again.
@@ -491,7 +538,7 @@ impl SwarmState {
     }
 
     /// The answer of a read of the swarm from the cache that failed.
-    fn load_failed(error: &quoll_cache::Error) -> Error {
+    pub(crate) fn load_failed(error: &quoll_cache::Error) -> Error {
         match error.downcast_ref::<LoadFailed<SwarmError>>() {
             Some(failed) => Self::refused(failed.error(), &Secrets::default()),
             None => DockerState::unavailable("swarm", error),

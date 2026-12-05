@@ -2,13 +2,17 @@
 //! and whether it has an update.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use hangar_api::{
     AppCategory, ContainerCounts, ContainerHealth, ContainerMetrics, ContainerState,
     DockerOverview, ImageCounts, ProjectContainer, ProjectDetail, ProjectService, ProjectStatus,
     ProjectSummary, PublishedPort, StatsFrame, VolumeCounts,
 };
-use hangar_core::{Category, StoreApp};
+use hangar_core::{Category, ComposeContainers, StoreApp};
+
+use crate::changes::{Joined, NotServed, Served, containers_version};
+use crate::store_files::Apps;
 
 /// What the store knows of the installed apps that Docker does not: their icons, and the categories of `hangar.yml`.
 pub(crate) struct Installed {
@@ -17,6 +21,14 @@ pub(crate) struct Installed {
 }
 
 impl Installed {
+    /// What the reads take of the store's `apps`: the installed ones, and the categories of their `hangar.yml`.
+    pub(crate) fn of(apps: &Apps) -> Self {
+        Self {
+            apps: apps.installed(),
+            categories: apps.config.categories.clone(),
+        }
+    }
+
     /// The ids of the installed apps, their compose projects.
     pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
         self.apps.iter().map(|app| app.id.as_str())
@@ -191,5 +203,43 @@ impl Views {
                 unused: volumes.unused,
             },
         }
+    }
+}
+
+/// What a read of [`Shown::Containers`](hangar_api::Shown::Containers) is made of: the containers, and what the reads
+/// take of the store's apps. The projects, the swarm, the stats feed and the follow stream all build it with
+/// [`of`](Joined::of).
+pub(crate) struct ContainersView {
+    pub(crate) containers: Arc<ComposeContainers>,
+    pub(crate) installed: Installed,
+}
+
+impl Joined for ContainersView {
+    type First = Arc<ComposeContainers>;
+    type Second = Arc<Apps>;
+
+    fn of(
+        containers: &Served<Self::First>,
+        apps: &Served<Self::Second>,
+    ) -> std::result::Result<Self, NotServed> {
+        let containers = containers
+            .as_ref()
+            .map_err(|error| NotServed::Containers(error.clone()))?;
+        let apps = apps
+            .as_ref()
+            .map_err(|error| NotServed::Apps(error.clone()))?;
+
+        Ok(Self {
+            containers: Arc::clone(containers),
+            installed: Installed::of(apps),
+        })
+    }
+
+    fn version(&self) -> String {
+        containers_version(
+            &self.containers,
+            &self.installed.apps,
+            &self.installed.categories,
+        )
     }
 }

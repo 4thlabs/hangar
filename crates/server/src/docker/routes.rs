@@ -10,17 +10,16 @@ use hangar_api::{
     DockerOverview, DockerServer, ErrorCode, LogEvent, ProjectDetail, ProjectSummary, Shown,
     ShownVersion, StatsFrame, Versioned,
 };
-use hangar_core::{ComposeContainers, DockerError};
+use hangar_core::DockerError;
 use quoll::{Error, Events, Response, Result};
 
 use super::stats::InstalledStats;
-use super::views::{Installed, Views};
-use super::{DockerState, Outdated};
+use super::views::{ContainersView, Installed, Views};
+use super::{DockerState, ImagesView};
 use crate::App;
 use crate::auth::SignedIn;
-use crate::changes::{containers_version, overview_version, shown_version};
+use crate::changes::{Joined, NotServed, overview_version, shown_version};
 use crate::failure::Failure;
-use crate::store_files::StoreFiles;
 
 impl DockerState {
     /// What the store knows of the installed apps, from the `hangar.yml` the server keeps: both from one value, the
@@ -30,12 +29,17 @@ impl DockerState {
             .files
             .apps()
             .await
-            .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
+            .map_err(|error| NotServed::Apps(error).answer())?;
 
-        Ok(Installed {
-            apps: apps.installed(),
-            categories: apps.config.categories.clone(),
-        })
+        Ok(Installed::of(&apps))
+    }
+
+    /// The containers and the store's apps, each as a read is served it, joined by [`ContainersView::of`] as the follow
+    /// stream joins them.
+    async fn containers_view(&self) -> Result<ContainersView> {
+        let (containers, apps) = tokio::join!(self.containers(), self.files.apps());
+
+        ContainersView::of(&containers, &apps).map_err(|failed| failed.answer())
     }
 
     /// The 404 of `project` when it is not an installed app.
@@ -52,9 +56,8 @@ impl DockerState {
 
     /// The ids of the containers of the installed apps, as the cache keeps them.
     pub(super) async fn installed_containers(&self) -> Result<HashSet<String>> {
-        let (containers, installed) = tokio::join!(self.containers(), self.installed());
-        let containers = containers.map_err(|error| Self::unavailable("containers", &error))?;
-        let installed = installed?;
+        let view = self.containers_view().await?;
+        let (containers, installed) = (&view.containers, &view.installed);
         let projects: HashSet<&str> = installed.ids().collect();
 
         Ok(containers
@@ -76,16 +79,16 @@ impl DockerState {
     }
 
     /// Every installed app, by name.
-    pub(super) async fn projects(&self) -> Result<Versioned<Vec<ProjectSummary>>> {
-        let (containers, installed) = tokio::join!(self.containers(), self.installed());
-        let containers = containers.map_err(|error| Self::unavailable("containers", &error))?;
-        let installed = installed?;
-        let outdated = self.outdated(&containers, &installed.apps).await;
-        let versions = Self::versions(&containers, &installed, &outdated);
+    pub(crate) async fn projects(&self) -> Result<Versioned<Vec<ProjectSummary>>> {
+        let view = self.containers_view().await?;
+        let (containers, installed) = (&view.containers, &view.installed);
+        let images = self.images_view().await;
+        let outdated = images.outdated(containers, &installed.apps);
+        let versions = Self::versions(&view, &images);
         let projects = containers
             .summaries(installed.ids())
             .into_iter()
-            .map(|summary| installed.summary(summary, &outdated.apps))
+            .map(|summary| installed.summary(summary, &outdated))
             .collect();
 
         Ok(Versioned {
@@ -96,9 +99,8 @@ impl DockerState {
 
     /// The installed app `project`, with its services.
     async fn project(&self, project: &str) -> Result<Versioned<ProjectDetail>> {
-        let (containers, installed) = tokio::join!(self.containers(), self.installed());
-        let containers = containers.map_err(|error| Self::unavailable("containers", &error))?;
-        let installed = installed?;
+        let view = self.containers_view().await?;
+        let (containers, installed) = (&view.containers, &view.installed);
         let detail = containers
             .detail(project, installed.ids())
             .map_err(|error| match error {
@@ -110,28 +112,22 @@ impl DockerState {
                 | DockerError::UnsupportedTls
                 | DockerError::Daemon { .. }) => Self::unavailable("containers", &other),
             })?;
-        let outdated = self.outdated(&containers, &installed.apps).await;
-        let versions = Self::versions(&containers, &installed, &outdated);
+        let images = self.images_view().await;
+        let outdated = images.outdated(containers, &installed.apps);
+        let versions = Self::versions(&view, &images);
 
         Ok(Versioned {
-            value: installed.detail(detail, &outdated.apps),
+            value: installed.detail(detail, &outdated),
             versions,
         })
     }
 
-    /// The versions of a read of the projects: those of the `containers` and the `installed` apps it served, and of
-    /// the images its `outdated` apps were found from.
-    fn versions(
-        containers: &ComposeContainers,
-        installed: &Installed,
-        outdated: &Outdated,
-    ) -> Vec<ShownVersion> {
+    /// The versions of a read of the projects: those of the `containers` and the store's apps it served, and of the
+    /// `images` its outdated apps were found from.
+    fn versions(containers: &ContainersView, images: &ImagesView) -> Vec<ShownVersion> {
         vec![
-            shown_version(
-                Shown::Containers,
-                containers_version(containers, &installed.apps, &installed.categories),
-            ),
-            shown_version(Shown::Images, outdated.version.clone()),
+            shown_version(Shown::Containers, containers.version()),
+            shown_version(Shown::Images, images.version()),
         ]
     }
 

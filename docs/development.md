@@ -267,16 +267,21 @@ its service, its placement's key and its read, and whether it shows the swarm. E
 values, and `failing` when its route fails, the server serving no value of it: the page keeps what it has, with a mark, and the
 error stays in the server's log. Its first events are the state of each value, then come its changes. Each value is
 told by what keeps it. quoll-cache's `Changes` tells a follower what a read is served (quoll v0.16.0): the value, even
-while its reloads fail, each one that differs, the failure once no value is served, and the first value after it. The
-containers have two sources, joined in one by `told_of_both`: the `Changes` of the containers, and the `Changes` of the
-store's apps (`StoreFiles`), a value of quoll-cache like any other. Once both have told what they serve, each change of
-either that changes what the reads answer is told: a change of the containers, an install, an uninstall, an app linked
-by hand and a `hangar.yml` edited by hand, and `failing` while either serves nothing, as the reads then fail. A change
-to an app that is not installed tells nothing. For that, the stream keeps the last value each of the two told, and the
-last change it told from them, as a follower keeps what it gave last. The swarm is joined so too, with the store's
-apps, which say which stacks a manager manages: installing an app that can run in the swarm tells it. The images are
-told by their `Changes`, and by the end of an image check that finds other digests, and the overview by its
-`Changes`. The batches are no
+while its reloads fail, each one that differs, the failure once no value is served, and the first value after it. A read
+made of several values is built by one function from its parts as served, a value or an error each, which its route
+calls on what it reads with `get`, and the stream on what each follower told last: `ContainersView::of`, the containers
+and the store's apps (`StoreFiles`), a value of quoll-cache like any other; `SwarmRead::of`, the swarm and the apps,
+which say which stacks a manager manages; and `ImagesView::of`, the images and what the registries served at the image
+checks. A read that fails lists no version, and the stream tells `failing` for the kind whose part serves nothing: the
+read cannot map a failure one way and the stream another. `told_joined` joins two followers so: once both have told
+what they serve, each change of either that changes what the reads answer is told, a change of the containers, an
+install, an uninstall, an app linked by hand and a `hangar.yml` edited by hand, and `failing` while either serves
+nothing, as the reads then fail. A change to an app that is not installed tells nothing. For that, each stream keeps
+the last value each follower told, and the last change it told from them, as RxJS's `combineLatest` keeps them, and
+drops them as it closes: nothing is kept beside quoll-cache. Installing an app that can run in the swarm tells the
+swarm. The images are told at each change of their `Changes` and at the end of an image check that finds other digests,
+never `failing`, as a read of the apps does not fail on them: no digest while they cannot be read. The overview is told
+by its `Changes`. The batches are no
 value of quoll-cache: they are told once at the open, then as a batch starts and ends, and as an ended batch is
 forgotten, 5 minutes later, unless the listing's cap of 20 forgot it before. The image check and the batches
 reach the stream through `DockerChanges`, the server's broadcast, whose `Containers`, the stats feed's, the stream leaves
@@ -307,11 +312,12 @@ quoll-cache's `Changes` tells a change: a number is a `Float`, compared and hash
 itself, and `ImageDigests` keeps a `BTreeMap`. The containers' version hashes the containers and what the reads take of
 the store's apps, the installed apps and the categories; the images' the digests and what the registries served, the
 digests left out before the first image check, as no app shows an update then. A read hashes the values it served: the
-projects hash the containers and the apps they read, and the images as `outdated` got them, none when they did not load
-in time. The swarm's version hashes the swarm and the stacks the read marks manageable. A manager reads the store's
-apps for them; a worker, or a node outside a swarm, manages none and waits for no apps. The swarm read takes the
-containers as they are, and on such a node the apps too, without waiting, for the containers' version alone, and leaves
-it out while either is not served. The images' version hashes the digests the registries served, not which check
+projects hash the containers and the apps they read, and the images as they got them, none when they did not load in
+5 seconds. The swarm's version hashes the swarm and the stacks the read marks manageable. A manager reads the store's
+apps for them, and fails when they cannot be read; a worker, or a node outside a swarm, manages none, and waits for the
+apps 5 seconds at most, for the containers' version alone: until their first load ends, its version may lag behind the
+stream's. The swarm read takes the containers as `/api/docker/apps` does, and leaves their version out while they or
+the apps are not served. The images' version hashes the digests the registries served, not which check
 served them: a check that finds the same digests tells nothing. A value served while its reloads fail keeps its version, which the
 stream tells as a read gives it. A failing value, one the server serves none of, has no version. Another build of the
 server may hash otherwise, which costs a page one read per value at its next opening.
@@ -491,8 +497,10 @@ last whole value, which every reader gets: the crons keep what they have, a back
 output is masked by the last whole `.env.global`. Before any whole value a reader gets none, and no file of a store not
 cloned yet declares anything: before the clone, a file not there reads as the defaults, no user and no variable. The
 apps are a value, never an error that carries one, decided with the maintainer on 2026-12-05 (#297): their load lists
-`store/` and `app-installed/` with the `hangar.yml` it reads from the disk, or, when that one is not whole, with the one
-`config()` serves, the last whole one, or the defaults while none was read whole and the file is not there or empty.
+`store/` and `app-installed/` with the `hangar.yml` it reads through the `config` value, its one reader, decided on
+2026-12-05 too: read again from the disk at each load, or, when the file is not whole, the last whole one, or the
+defaults while none was read whole and the file is not there or empty. So the apps never go back to a `hangar.yml` older
+than the one they last read, and the crons of the backups see a hand edit as soon as the apps do.
 So an install while `hangar.yml` is written is listed at once, with the last whole categories, and quoll-cache tells
 each change of the apps as for any value. The load fails only when `store/` or `app-installed/` cannot be read, or when
 `hangar.yml` does not parse and was never read whole, `config.unreadable`; quoll-cache then keeps the last apps. An

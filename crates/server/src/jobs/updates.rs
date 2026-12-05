@@ -595,11 +595,12 @@ done
         let outdated = fixture
             .updates
             .docker_state
-            .outdated(&containers, &apps)
-            .await;
+            .images_view()
+            .await
+            .outdated(&containers, &apps);
 
         assert_eq!(
-            outdated.apps.into_iter().collect::<Vec<_>>(),
+            outdated.into_iter().collect::<Vec<_>>(),
             ["alpha", "epsilon", "gamma"]
         );
         assert!(fixture.updated().is_empty(), "a check updates nothing");

@@ -238,13 +238,13 @@ impl StoreFiles {
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
     }
 
-    /// The store's apps, with the `hangar.yml` they are read from: from the disk, not from its value, the one copy of
-    /// it for the readers of both, which the value, loaded at another time, may not be. While the file is not whole,
-    /// not there, empty or not parsing, the apps are read with the one `config` serves instead: its last whole one, or
-    /// the defaults while none was read whole and the file is not there or empty. The apps are a value either way,
-    /// current with `store/` and `app-installed/`. An app the store shares is no app. `store/` is listed whenever it
-    /// is there, and an app whose `compose.yml` does not read is skipped and logged, the others current: the rule of
-    /// the whole file is `hangar.yml`'s, not an app's.
+    /// The store's apps, with the `hangar.yml` they are read from, through `config`, its one reader: read again from
+    /// the disk now, so that the apps are current with it and `config` with them, or, while the file is not whole, not
+    /// there, empty or not parsing, the one `config` serves: its last whole one, or the defaults while none was read
+    /// whole and the file is not there or empty. The apps are a value either way, current with `store/` and
+    /// `app-installed/`. An app the store shares is no app. `store/` is listed whenever it is there, and an app whose
+    /// `compose.yml` does not read is skipped and logged, the others current: the rule of the whole file is
+    /// `hangar.yml`'s, not an app's.
     ///
     /// # Errors
     ///
@@ -254,10 +254,7 @@ impl StoreFiles {
         store: &Store<Runtime>,
         config: &Cache<Arc<Config>>,
     ) -> Result<Arc<Apps>, LoadFailure> {
-        let config = match Self::read_config(store).await {
-            Ok(config) => Arc::new(config),
-            Err(_) => Self::or_none(config.get().await).map_err(ConfigFailed)?,
-        };
+        let config = Self::config_of(config).await.map_err(ConfigFailed)?;
         let all = store.apps_with(&config).await?;
 
         Ok(Arc::new(Apps { config, all }))
@@ -311,9 +308,9 @@ impl StoreFiles {
     }
 
     /// The value of `cache`, `what` of the store, loaded from the disk now, or the last whole one when that load fails:
-    /// for a decision that acts, which a change not seen yet, on a mount that sends no event, must not mislead. A
-    /// fallback is logged at `WARN` each time, as a decision, a user's access say, then rests on a value older than the
-    /// file.
+    /// for a decision that acts, which a change not seen yet, on a mount that sends no event, must not mislead, and for
+    /// the apps' read of `hangar.yml`. A fallback is logged at `WARN` each time, as a decision, a user's access say, or
+    /// the apps, then rest on a value older than the file.
     async fn now<V: Clone + Send + Sync + 'static>(
         cache: &Cache<V>,
         what: &str,
@@ -352,7 +349,13 @@ impl StoreFiles {
     ///
     /// As [`config`](Self::config).
     pub(crate) async fn config_now(&self) -> Result<Arc<Config>, quoll_cache::Error> {
-        Self::or_none(Self::now(&self.values.config, "hangar.yml").await)
+        Self::config_of(&self.values.config).await
+    }
+
+    /// `hangar.yml` read from the disk now by `config`, its value, or its last whole one, or the defaults while none was
+    /// read whole and the file is not there or empty.
+    async fn config_of(config: &Cache<Arc<Config>>) -> Result<Arc<Config>, quoll_cache::Error> {
+        Self::or_none(Self::now(config, "hangar.yml").await)
     }
 
     /// What follows `hangar.yml`, as the crons of the backups do: the last whole one, then each whole one that differs,
@@ -1006,6 +1009,50 @@ pub(crate) mod tests {
             whole().await,
             (vec!["Next".to_owned()], 0, 1, Some("2".to_owned()))
         );
+    }
+
+    #[tokio::test]
+    async fn reads_hangar_yml_once_for_the_apps_and_its_value_so_that_the_apps_never_go_back_to_an_older_one()
+     {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_config(&store, "X");
+
+        // Unwatched: a change made outside the server is seen by a read of the apps now alone, as the updates job's.
+        let files = unwatched(&dir);
+        let apps_categories = || async {
+            files
+                .apps_now()
+                .await
+                .expect("read")
+                .config
+                .categories
+                .iter()
+                .map(|category| category.name.clone())
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            categories(&files).await,
+            ["X"],
+            "the crons of the backups read X"
+        );
+        assert_eq!(apps_categories().await, ["X"]);
+
+        write_config(&store, "Y");
+        assert_eq!(apps_categories().await, ["Y"], "edited by hand");
+        assert_eq!(
+            categories(&files).await,
+            ["Y"],
+            "hangar.yml's value with the apps"
+        );
+
+        // As a write leaves it: the apps keep the last whole one, never the one before.
+        std::fs::write(store.join("config/hangar.yml"), "").expect("written");
+        assert_eq!(apps_categories().await, ["Y"], "being written");
+        assert_eq!(categories(&files).await, ["Y"]);
     }
 
     /// Writes the app `id` of the store at `store`, its `compose.yml` holding `compose`.
