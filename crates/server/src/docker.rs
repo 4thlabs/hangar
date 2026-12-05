@@ -22,7 +22,7 @@ use hangar_core::{
 use quoll_cache::{Cache, Changes, Error, Policy, Refresh};
 use tokio::sync::broadcast;
 
-use crate::changes::{containers_version, images_version, state_now};
+use crate::changes::images_version;
 use crate::failure::Failure;
 use crate::store_files::StoreFiles;
 
@@ -136,14 +136,6 @@ impl DockerState {
     /// The swarm as this node sees it, as kept.
     pub(crate) async fn swarm(&self) -> Result<Arc<SwarmView>, Error> {
         self.swarm.get().await
-    }
-
-    /// The version of `containers` with the store's apps as they are now: `None` while they are not read whole, as a
-    /// read of the projects then fails.
-    pub(crate) fn containers_version(&self, containers: &Arc<ComposeContainers>) -> Option<String> {
-        let apps = state_now(self.files.apps_changes())?.ok()?;
-
-        Some(containers_version(containers, &apps))
     }
 
     /// The version of the image `digests`, `None` when they were not read, with what the registries served at the
@@ -312,9 +304,9 @@ impl DockerState {
         });
     }
 
-    /// Tells `changes` of the containers first kept, then each time a load keeps containers that differ from the ones
-    /// before, and once at the first success after a failure, until they are gone. A failure is told nothing: it
-    /// changes no container.
+    /// Tells `changes` of the containers first served, then each time a load serves containers that differ from the
+    /// ones before, and once at the first success after a failure that left none served, until they are gone. A
+    /// failure is told nothing: it changes no container.
     async fn tell(mut containers: Changes<Arc<ComposeContainers>>, changes: DockerChanges) {
         while let Some(next) = containers.next().await {
             if next.is_ok() {
@@ -442,12 +434,15 @@ mod tests {
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
     use axum::routing::get;
-    use hangar_core::{ContainerState, Docker, Runtime};
+    use futures::StreamExt;
+    use hangar_api::Shown;
+    use hangar_core::{ComposeContainers, ContainerState, Docker, RegistryDigests, Runtime};
     use serde_json::{Value, json};
     use tokio::sync::broadcast::error::TryRecvError;
 
     use super::{DockerChange, DockerChanges, DockerState};
     use crate::Settings;
+    use crate::changes::{containers_version, images_version};
     use crate::store_files::StoreFiles;
 
     /// The compose containers a fake daemon lists, which the test changes: `alpha`'s, in its state, `null` for a
@@ -609,6 +604,96 @@ mod tests {
             started.elapsed() <= 2 * DockerState::SETTLE,
             "{:?}",
             started.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn tells_the_containers_at_the_version_of_the_apps_the_reads_serve_before_one_read_whole()
+    {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let config = dir.path().join("app-store/config");
+
+        // A cloned store whose `hangar.yml` is empty, as while a pull writes it: the reads serve what the core gives.
+        std::fs::create_dir_all(dir.path().join("app-store/.git")).expect("created");
+        std::fs::create_dir_all(&config).expect("created");
+        std::fs::write(config.join("hangar.yml"), "").expect("written");
+
+        let containers = Arc::new(Mutex::new(alpha("running")));
+        let state = state(&dir, &containers).await;
+        let mut told =
+            crate::changes::containers_told(state.containers_changes(), state.files.apps_changes());
+        let change = told.next().await.expect("the state");
+        let read = state.projects().await.expect("the apps");
+
+        assert!(!change.failing);
+        assert_eq!(
+            change.version.as_deref(),
+            read.version(&Shown::Containers),
+            "the version of the apps the read served"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_read_of_the_projects_hashes_the_values_it_served_not_those_kept_after() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let alpha_dir = dir.path().join("app-store/store/alpha");
+
+        std::fs::create_dir_all(&alpha_dir).expect("created");
+        std::fs::write(
+            alpha_dir.join("compose.yml"),
+            "services:\n  web:\n    image: nginx:alpine\n",
+        )
+        .expect("written");
+        std::fs::create_dir_all(dir.path().join("app-installed")).expect("created");
+        std::os::unix::fs::symlink(&alpha_dir, dir.path().join("app-installed/alpha"))
+            .expect("linked");
+
+        let containers = Arc::new(Mutex::new(alpha("running")));
+        let state = state(&dir, &containers).await;
+        let served = state.containers().await.expect("the containers");
+        let registry: RegistryDigests = [("nginx:alpine".to_owned(), "sha256:new".to_owned())]
+            .into_iter()
+            .collect();
+
+        state.keep_registry_digests(registry.clone());
+
+        // The read waits for the images, which the daemon never lists, a settle's wait at most.
+        let read = tokio::spawn({
+            let state = Arc::clone(&state);
+
+            async move { state.projects().await }
+        });
+
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        *containers.lock().expect("no test panics with the lock") = alpha("exited");
+        state.settle().await;
+        state.keep_registry_digests(
+            [("nginx:alpine".to_owned(), "sha256:newer".to_owned())]
+                .into_iter()
+                .collect(),
+        );
+
+        let read = read.await.expect("no read panics").expect("the apps");
+        let apps = state.files.apps().await.expect("the apps");
+        let version = |containers: &ComposeContainers| {
+            containers_version(containers, &apps.installed(), &apps.config.categories)
+        };
+        let kept = state.containers().await.expect("the containers");
+
+        assert_eq!(read.value[0].running_count, 1, "the containers it read");
+        assert_ne!(kept, served, "reloaded with a change meanwhile");
+        assert_eq!(
+            read.version(&Shown::Containers),
+            Some(version(&served).as_str())
+        );
+        assert_ne!(
+            read.version(&Shown::Containers),
+            Some(version(&kept).as_str())
+        );
+        assert_eq!(
+            read.version(&Shown::Images),
+            Some(images_version(None, &registry).as_str()),
+            "the registry's digests it read, and no image in time"
         );
     }
 

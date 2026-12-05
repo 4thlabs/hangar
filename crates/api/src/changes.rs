@@ -1,5 +1,5 @@
 //! What a page follows of what it shows: one stream per page, which tells it when to read a value again, and whether
-//! the value's last reload failed. A notice carries no value: each value's route stays its one source.
+//! the value's route fails. A notice carries no value: each value's route stays its one source.
 
 use quoll::Events;
 use schemars::JsonSchema;
@@ -188,18 +188,19 @@ pub enum Shown {
     },
 }
 
-/// What the stream tells of a value: read it again, unless its last reload failed, which the page marks.
+/// What the stream tells of a value: read it again, unless its route fails, which the page marks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Change {
     /// The value.
     #[serde(flatten)]
     pub shown: Shown,
-    /// Its last reload failed: the page keeps the value it has, with a "disconnected" mark, until one succeeds. The
-    /// error is the server's log's, never sent.
+    /// Its route fails: the server serves no value of it, as its loads fail and nothing it kept is still served. The
+    /// page keeps the value it has, with a "disconnected" mark, until one is served. A reload that fails while a value
+    /// is still served is told nothing. The error is the server's log's, never sent.
     pub failing: bool,
-    /// The version of the value the server keeps, as a read built from it gives it in its
-    /// [`versions`](Versioned::versions); `None` while its first load runs, and while its reloads fail. A hash of its
-    /// content: equal contents have equal versions, whichever load kept them, and a version says nothing of order.
+    /// The version of the value a read is served, as the read gives it in its [`versions`](Versioned::versions), even
+    /// while its reloads fail; `None` when `failing`. A hash of its content: equal contents have equal versions,
+    /// whichever load kept them, and a version says nothing of order.
     pub version: Option<String>,
 }
 
@@ -220,7 +221,9 @@ pub struct ShownVersion {
 pub struct Versioned<T> {
     /// What the route reads.
     pub value: T,
-    /// The version of each value it was built from: a value it could not read is left out.
+    /// The version of each value it was built from, as it served it. A value it did not get in time, as the images of
+    /// the projects, has the version of what it served without it; one it could not read, as the containers of the
+    /// swarm while they fail, is left out.
     pub versions: Vec<ShownVersion>,
 }
 

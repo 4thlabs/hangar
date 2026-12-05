@@ -13,7 +13,7 @@ use axum::routing::get;
 use hangar_api::Changes as _;
 use hangar_api::Services as _;
 use hangar_api::{
-    FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead, Float, Follow,
+    FinnhubCloses, FinnhubData, FinnhubProfile, FinnhubQuote, FinnhubRead, Float, Follow, Shown,
 };
 use hangar_server::Settings;
 use http::StatusCode;
@@ -571,7 +571,7 @@ async fn follows_the_card_its_route_reads() {
 }
 
 #[tokio::test]
-async fn tells_a_failing_card_once_over_its_failed_reloads_then_once_as_it_loads_again()
+async fn tells_nothing_of_a_card_s_failed_reloads_while_it_is_served_and_a_new_stream_its_version()
 -> quoll::Result<()> {
     let down = Down::default();
     let url = counting_down(Calls::default(), down.clone()).await;
@@ -587,12 +587,17 @@ async fn tells_a_failing_card_once_over_its_failed_reloads_then_once_as_it_loads
         "cards": [{ "service": "finnhub", "widget": key, "read": { "quotes": true, "profiles": true } }],
     }))
     .expect("a body");
-
-    server.api().services().finnhub(&key, read).await?;
+    let served = server.api().services().finnhub(&key, read).await?;
+    let version = served.version(&Shown::Card {
+        service: "finnhub".to_owned(),
+        widget: key.clone(),
+    });
 
     let mut changes = server.api().changes().follow(&request).await?;
+    let state = card_change(&mut changes).await;
 
-    assert!(!card_change(&mut changes).await.failing, "the state first");
+    assert!(!state.failing, "the state first");
+    assert_eq!(state.version.as_deref(), version);
 
     down.set();
 
@@ -614,16 +619,23 @@ async fn tells_a_failing_card_once_over_its_failed_reloads_then_once_as_it_loads
 
     let told = card_changes(&mut changes, Duration::from_millis(200)).await;
 
-    assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].failing, "the first failure of the row alone");
+    assert!(told.is_empty(), "the card is served all along: {told:?}");
+
+    // A stream opened while the reloads fail: the card served, at its version, which the route serves.
+    let mut opened = server.api().changes().follow(&request).await?;
+    let state = card_change(&mut opened).await;
+    let failing = server.api().services().finnhub(&key, read).await?;
+
+    assert_eq!(failing.value, served.value, "the card kept");
+    assert!(!state.failing, "the route serves it");
+    assert_eq!(state.version.as_deref(), version, "its version");
 
     down.clear();
     advance(Duration::from_secs(60)).await;
 
     let told = card_changes(&mut changes, Duration::from_secs(1)).await;
 
-    assert_eq!(told.len(), 1, "{told:?}");
-    assert!(!told[0].failing, "the same card, told as it loads again");
+    assert!(told.is_empty(), "the same card loaded again: {told:?}");
     Ok(())
 }
 

@@ -38,8 +38,12 @@ All notable changes to Hangar are written in this file. The format follows
 - The 15 reads a follow stream tells a page to read again, `GET /api/docker/apps`, `/api/docker/apps/{project}`,
   `/api/docker/overview`, `/api/docker/compose`, `/api/docker/swarm` and the cards of `/api/services/<service>/{widget}`,
   answer `{ value, versions }`: their value as before, and the version of each value they were built from, a hash of its
-  content. Each event of `POST /api/follow` carries the `version` of the value the server keeps, `null` while it fails
-  or before its first load. The page reads `value`, and does not compare the versions yet (#297).
+  content. Each event of `POST /api/follow` carries the `version` of the value a read is served, `null` while the server
+  serves none. The page reads `value`, and does not compare the versions yet (#297).
+- Hangar is built on quoll v0.16.0, and `cargo quoll` is installed at that tag. An event of `POST /api/follow` is
+  `failing` only while its route fails, the server serving no value of it: a reload that fails while a value is still
+  served is told nothing, as a card or the swarm through its service's outage. The containers are `failing` too while
+  the store's apps cannot be read, and are not told for a change to an app that is not installed (#297).
 - Hangar is built on quoll v0.15.0, and `cargo quoll` is installed at that tag. A card whose reloads fail is tried
   again within 10 minutes at most, rather than within its `ttl`. The containers, the images or the overview, when their
   first load fails, are tried again by quoll-cache until one succeeds, and each failure is logged at warn. So is a file

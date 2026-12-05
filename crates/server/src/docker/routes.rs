@@ -35,7 +35,6 @@ impl DockerState {
         Ok(Installed {
             apps: apps.installed(),
             categories: apps.config.categories.clone(),
-            read: apps,
         })
     }
 
@@ -77,7 +76,7 @@ impl DockerState {
     }
 
     /// Every installed app, by name.
-    async fn projects(&self) -> Result<Versioned<Vec<ProjectSummary>>> {
+    pub(super) async fn projects(&self) -> Result<Versioned<Vec<ProjectSummary>>> {
         let (containers, installed) = tokio::join!(self.containers(), self.installed());
         let containers = containers.map_err(|error| Self::unavailable("containers", &error))?;
         let installed = installed?;
@@ -130,7 +129,7 @@ impl DockerState {
         vec![
             shown_version(
                 Shown::Containers,
-                containers_version(containers, &installed.read),
+                containers_version(containers, &installed.apps, &installed.categories),
             ),
             shown_version(Shown::Images, outdated.version.clone()),
         ]

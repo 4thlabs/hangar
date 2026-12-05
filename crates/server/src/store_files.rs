@@ -329,7 +329,7 @@ impl StoreFiles {
 
     /// `read`, or what the core gives when it failed on a `hangar.yml` being written with no read of it whole kept yet:
     /// the defaults for `hangar.yml`, and the apps of `store/`.
-    fn or_core(
+    pub(crate) fn or_core(
         read: Result<Arc<Apps>, quoll_cache::Error>,
     ) -> Result<Arc<Apps>, quoll_cache::Error> {
         match read {
@@ -387,8 +387,8 @@ impl StoreFiles {
     }
 
     /// What follows `hangar.yml`, as the crons of the backups do: the last whole one, then each whole one that differs,
-    /// and the first failure of a row, after which the value kept stands. The state comes first, a file never read
-    /// loaded for it.
+    /// and a failure while none was read whole. A failure after a whole one is no change: it stands. The state comes
+    /// first, a file never read loaded for it.
     pub(crate) fn config_changes(&self) -> Changes<Arc<Config>> {
         self.values.config.changes()
     }

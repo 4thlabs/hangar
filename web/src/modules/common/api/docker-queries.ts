@@ -1,6 +1,6 @@
 import type { QueryKey } from "@tanstack/react-query";
 import { getDockerOverviewQueryOptions, getDockerProjectQueryOptions, getDockerProjectsQueryOptions } from "#libs/api";
-import { readValue } from "#modules/common/helpers/read-value.ts";
+import { valueRead } from "#modules/common/api/value-read.ts";
 
 /**
  * How often a Docker read is made again while the tab is visible, in milliseconds (#265): the server keeps what it
@@ -15,12 +15,12 @@ export const dockerPollMs = 10_000;
  */
 export const dockerQueries = {
   /** Every installed app, by name. */
-  projects: () => getDockerProjectsQueryOptions({ query: { refetchInterval: dockerPollMs, select: readValue } }),
+  projects: () => valueRead(getDockerProjectsQueryOptions({ query: { refetchInterval: dockerPollMs } })),
   /** One installed app, its services and containers; a 404 for one that is not installed. */
   project: (project: string) =>
-    getDockerProjectQueryOptions(project, { query: { refetchInterval: dockerPollMs, select: readValue } }),
+    valueRead(getDockerProjectQueryOptions(project, { query: { refetchInterval: dockerPollMs } })),
   /** The daemon's version, its containers, images and volumes, and the host's memory. */
-  overview: () => getDockerOverviewQueryOptions({ query: { refetchInterval: dockerPollMs, select: readValue } }),
+  overview: () => valueRead(getDockerOverviewQueryOptions({ query: { refetchInterval: dockerPollMs } })),
 };
 
 /** Every read of the Docker routes, the compose batches and the swarm included: the start of their keys. */

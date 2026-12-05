@@ -7,7 +7,7 @@ contract uses:
 
 ```bash
 git clone https://github.com/4thlabs/hangar.git && cd hangar
-cargo install --git https://github.com/4thlabs/quoll --tag v0.15.0 quoll-cli --locked
+cargo install --git https://github.com/4thlabs/quoll --tag v0.16.0 quoll-cli --locked
 npm ci                 # the repository's tooling: Prettier and ESLint
 npm ci --prefix web    # the page
 cp .env.example .env
@@ -263,13 +263,17 @@ backups (see [Backups](#backups)), and a container's console comes with the term
 `crates/server/src/changes.rs`, which a client calls as `api.changes().follow(&Follow { cards, swarm })` and the page as
 `changesFollow(follow)`; no page opens it yet (#281 will). Its body, `Follow`, names the cards the page shows, each by
 its service, its placement's key and its read, and whether it shows the swarm. Each event names a value to read again, `kind` and, for a card, `service` and `widget`, and
-`failing` when its last reload failed: the page keeps what it has, with a mark, and the error stays in the server's log.
-Its first events are the state of each value, then come its changes. Each value is told by what keeps it, so the stream
-keeps no state of its own. The containers have two sources: quoll-cache's `Changes` of the containers, which gives their
-state, each reload that changes them, the first failure of a row and the first success after it, and the `Changes` of
-the store's apps (`StoreFiles`), which tells an install, an uninstall, an app linked by hand and a `hangar.yml` edited by
-hand, each with the containers' own `failing`, read from a new follower's first state. The images are told by their
-`Changes`, and by the end of an image check, and the overview and the swarm by their `Changes`. The batches are no
+`failing` when its route fails, the server serving no value of it: the page keeps what it has, with a mark, and the
+error stays in the server's log. Its first events are the state of each value, then come its changes. Each value is
+told by what keeps it. quoll-cache's `Changes` tells a follower what a read is served (quoll v0.16.0): the value, even
+while its reloads fail, each one that differs, the failure once no value is served, and the first value after it. The
+containers have two sources, joined in one: the `Changes` of the containers, and the `Changes` of the store's apps
+(`StoreFiles`), taken through `or_core` as the reads take them. Once both have told what they serve, each change of
+either that changes what the reads answer is told: a change of the containers, an install, an uninstall, an app linked
+by hand and a `hangar.yml` edited by hand, and `failing` while either serves nothing, as the reads then fail. A change
+to an app that is not installed tells nothing. For that, the stream keeps the last value each of the two told, and the
+last change it told from them, as a follower keeps what it gave last. The images are told by their `Changes`, and by
+the end of an image check, and the overview and the swarm by their `Changes`. The batches are no
 value of quoll-cache: they are told once at the open, then as a batch starts and ends, and as an ended batch is
 forgotten, 5 minutes later, unless the listing's cap of 20 forgot it before. The image check and the batches
 reach the stream through `DockerChanges`, the server's broadcast, whose `Containers`, the stats feed's, the stream leaves
@@ -279,8 +283,10 @@ stream opens from the apps' copy, and left out otherwise. The body names 100 car
 refused with a 400; a card named twice is followed once. A followed card or swarm is loaded whatever its state, never
 loaded, failed or past the cache's bound, and never evicted, as quoll-cache keeps a followed key (v0.14.0). It is
 reloaded at 9/10 of its fresh, as a warm value is, or at the end of its wait while it fails, and no longer once the last
-stream that follows it closes. A first load that fails is told `failing`, as a reload is. A reload that keeps the value
-tells nothing. The body's read of a card must be the one its route reads, field for field, or the stream follows a key
+stream that follows it closes. A first load that fails is told `failing`. A reload that keeps the value tells nothing,
+nor does one that fails while the value is still served: a card and the swarm, stale for ever, are served through a
+whole outage of their service, the containers and the images until their stale ends, 3 minutes after their last load,
+and the overview for an hour. The body's read of a card must be the one its route reads, field for field, or the stream follows a key
 nobody reads.
 
 Each event carries the `version` of the value the server keeps, and each read a stream follows answers its value with
@@ -296,13 +302,13 @@ call, each on the values it holds: equal contents have equal versions, whichever
 invalidation or a restart, and the server keeps no state for them. The hash is consistent with `PartialEq`, by which
 quoll-cache's `Changes` tells a change: a number is a `Float`, compared and hashed by its bits, written as the number
 itself, and `ImageDigests` keeps a `BTreeMap`. The containers' version hashes the containers and what the reads take of
-the store's apps, every app and the categories; the images' the digests and what the registries served, the digests
-left out before the first image check, as no app shows an update then. A read hashes the values it served: the projects
-hash the containers they read, and the images as `outdated` got them, none when they did not load in time. The swarm
-reads the containers as they are, without waiting, for their version alone, and leaves it out while they fail. A
-failing value's version is `null`, as is one whose first load runs: what quoll-cache keeps of a failing value cannot be
-read without asking a load, past the wait of its failures, and the first success after a failure is told, its version
-with it. Another build of the server may hash otherwise, which costs a page one read per value at its next opening.
+the store's apps, the installed apps and the categories; the images' the digests and what the registries served, the
+digests left out before the first image check, as no app shows an update then. A read hashes the values it served: the
+projects hash the containers and the apps they read, and the images as `outdated` got them, none when they did not load
+in time. The swarm reads the store's apps beside the swarm, and the containers as they are, without waiting, for their
+version alone, and leaves it out while they fail. A value served while its reloads fail keeps its version, which the
+stream tells as a read gives it. A failing value, one the server serves none of, has no version. Another build of the
+server may hash otherwise, which costs a page one read per value at its next opening.
 
 **Apps → Up**, **Restart** and **Down** run `docker compose up -d`, with `--pull always` and `--force-recreate` as Up's
 menu ticks them, `restart` or `down` on the apps selected, or on an app from its page, as a batch: `POST
