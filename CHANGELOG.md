@@ -29,7 +29,7 @@ All notable changes to Hangar are written in this file. The format follows
 
 - `POST /api/follow`, the route `follow` of the group `Changes` (`changesFollow` in the page), streams the changes of
   what a page shows: the containers, the images, the overview and the compose batches, the swarm when asked, and the
-  cards named in its body. Each event says which value to read again, and whether its last reload failed. A card or the
+  cards named in its body. Each event says which value to read again, and whether its route fails. A card or the
   swarm it follows is loaded and reloaded while the stream lasts, whatever its state, and no longer once it closes. A
   body names 100 cards at most, and a card named twice is followed once. No page opens it yet (#280).
 
@@ -40,21 +40,25 @@ All notable changes to Hangar are written in this file. The format follows
   answer `{ value, versions }`: their value as before, and the version of each value they were built from, a hash of its
   content. Each event of `POST /api/follow` carries the `version` of the value a read is served, `null` while the server
   serves none. The page reads `value`, and does not compare the versions yet (#297).
-- Hangar is built on quoll v0.16.0, and `cargo quoll` is installed at that tag. An event of `POST /api/follow` is
-  `failing` only while its route fails, the server serving no value of it: a reload that fails while a value is still
-  served is told nothing, as a card or the swarm through its service's outage. The containers are `failing` too while
-  the store's apps cannot be read, and are not told for a change to an app that is not installed (#297).
+- Hangar is built on quoll v0.16.0, and `cargo quoll` is installed at that tag (#280, #297). An event of
+  `POST /api/follow` is `failing` only while its route fails, the server serving no value of it: a reload that fails
+  while a value is still served is told nothing, as a card or the swarm through its service's outage. The containers
+  are `failing` too while the store's apps cannot be read, and are not told for a change to an app that is not
+  installed. The images are never `failing`, as `GET /api/docker/apps` does not fail on them: they are told as it
+  reads them, with no digest while they cannot be read (#297).
 - The store's apps stay current while `hangar.yml` is not whole: an install or an uninstall while it is being written,
   or missing from a cloned store, is listed at once, with the last whole `hangar.yml`'s categories, or none before any.
   An invalid `hangar.yml` that follows a missing or empty one keeps the apps last listed, as it does after a whole one.
-  The swarm's version covers the stacks it marks manageable, so installing an app that can run in the swarm tells
-  `/cluster`; a worker's swarm read no longer waits for the store's apps. An image check that finds the same digests
-  tells nothing. A card's event names its read, beside its service and widget (#297).
-- Hangar is built on quoll v0.15.0, and `cargo quoll` is installed at that tag. A card whose reloads fail is tried
-  again within 10 minutes at most, rather than within its `ttl`. The containers, the images or the overview, when their
-  first load fails, are tried again by quoll-cache until one succeeds, and each failure is logged at warn. So is a file
-  of the store with no whole value yet, as a `hangar.yml` missing from a cloned store, its retries spaced up to 10
-  minutes (#280).
+  `hangar.yml` is read by one value, which the apps read again at each load, so the apps never go back to an older
+  `hangar.yml`, and a hand edit that the apps see reaches the crons of the backups too. The swarm's version covers the
+  stacks it marks manageable, so installing an app that can run in the swarm tells `/cluster`. A worker's swarm read,
+  or one outside a swarm, waits 5 seconds at most for the store's apps, which it takes for the containers' version
+  alone. An image check that finds the same digests tells nothing. A card's event names its read, beside its service
+  and widget (#297).
+- A card whose reloads fail is tried again within 10 minutes at most, rather than within its `ttl`. The containers, the
+  images or the overview, when their first load fails, are tried again by quoll-cache until one succeeds, and each
+  failure is logged at warn. So is a file of the store with no whole value yet, as a `hangar.yml` missing from a cloned
+  store, its retries spaced up to 10 minutes (#280).
 - The apps' pages show at once what they know before their reads answer: an app's name, its actions and its stat
   cards, and the list's stat cards and selection line, each figure a dash until it comes. Only an app's services and
   the table of the apps keep a placeholder, and the backups none, so nothing above them moves as the reads answer. The

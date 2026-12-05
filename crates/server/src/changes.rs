@@ -8,6 +8,11 @@
 //! both call, each on the values it holds: a read gives the versions of the values it was built from, and is up to
 //! date with a value while they equal the version told. No state is kept for it: an equal content has an equal
 //! version, whichever load kept it.
+//!
+//! A read made of several values, the containers or the swarm with the store's apps, and the images with what the
+//! registries served, is built by one function from its parts as served, a value or an error each: the route calls it
+//! on what it reads, and the stream on what each follower told last. A read that fails lists no version, and the
+//! stream tells `failing` for the kind whose part serves nothing.
 
 use std::collections::BTreeSet;
 use std::future::ready;
@@ -16,8 +21,8 @@ use std::sync::Arc;
 
 use futures::future::Either;
 use futures::stream::{self, BoxStream};
-use futures::{FutureExt, Stream, StreamExt};
-use hangar_api::{Change, ChangesServer, ComposeBatch, Follow, Shown, ShownVersion};
+use futures::{Stream, StreamExt};
+use hangar_api::{Change, ChangesServer, ComposeBatch, ErrorCode, Follow, Shown, ShownVersion};
 use hangar_core::{
     Category, ComposeContainers, DockerOverview, ImageDigests, RegistryDigests, StoreApp, SwarmView,
 };
@@ -28,15 +33,60 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use crate::App;
 use crate::auth::SignedIn;
 use crate::compose::ComposeState;
-use crate::docker::{DockerChange, DockerState};
-use crate::store_files::Apps;
-use crate::swarm::SwarmState;
+use crate::docker::{ContainersView, DockerChange, DockerState, ImagesView};
+use crate::store_files::{Apps, StoreFiles};
+use crate::swarm::{SwarmRead, SwarmState};
 
 /// What tells one value, or a few, to a follow stream.
 pub(crate) type Told = BoxStream<'static, Change>;
 
 /// What a read of a value is served, as its [`Changes`] tells it: the value, or the error of its last load.
 pub(crate) type Served<V> = std::result::Result<V, quoll_cache::Error>;
+
+/// The part of a followed read made of several values that serves nothing: the read fails, with that part's answer.
+#[derive(Debug, Clone)]
+pub(crate) enum NotServed {
+    /// The containers.
+    Containers(quoll_cache::Error),
+    /// The store's apps.
+    Apps(quoll_cache::Error),
+    /// The swarm.
+    Swarm(quoll_cache::Error),
+}
+
+impl NotServed {
+    /// What the route answers, once logged.
+    pub(crate) fn answer(&self) -> quoll::Error {
+        match self {
+            Self::Containers(error) => DockerState::unavailable("containers", error),
+            Self::Apps(error) => StoreFiles::failure(ErrorCode::AppsUnreadable, error),
+            Self::Swarm(error) => SwarmState::load_failed(error),
+        }
+    }
+}
+
+/// A followed read made of two values, built from both as a read is served them: the one function that the route
+/// calls on what it reads and the stream on what the followers told last, so that what the stream tells is what the
+/// next read answers, a failure included.
+pub(crate) trait Joined: Sized {
+    /// The first value.
+    type First: Clone + Send + Sync + 'static;
+    /// The second value.
+    type Second: Clone + Send + Sync + 'static;
+
+    /// What a read made of `first` and `second`, each as it is served, answers.
+    ///
+    /// # Errors
+    ///
+    /// The part the read fails on.
+    fn of(
+        first: &Served<Self::First>,
+        second: &Served<Self::Second>,
+    ) -> std::result::Result<Self, NotServed>;
+
+    /// The version a read of it lists.
+    fn version(&self) -> String;
+}
 
 /// The version of `value`: a hash of its content, by its `Hash`, which is consistent with its `PartialEq`. Equal for
 /// equal contents, within a build of the server: another may hash otherwise, which costs a page one read per value.
@@ -94,14 +144,6 @@ pub(crate) fn shown_version(shown: Shown, version: String) -> ShownVersion {
     ShownVersion { shown, version }
 }
 
-/// What a read of the value that `changes` follows is served, as quoll-cache tells a new follower first, at once when
-/// it can: the value served, failing or not, or the error of its last load when none is. `None` while its first load
-/// runs. A peek of a key already followed, for a change told by another source: a read of the cache would ask a load
-/// at once of a value it does not serve, past the wait of its failures.
-pub(crate) fn state_now<V: Clone>(mut changes: Changes<V>) -> Option<Served<V>> {
-    changes.next().now_or_never().flatten()
-}
-
 /// What `changes` tells of `shown`: what a read is served, as quoll-cache tells it, with the `version` of the value,
 /// even while its reloads fail; `failing`, with no version, once no value is served, the error logged by quoll-cache.
 /// A followed value is never evicted: it ends with them, as the server stops.
@@ -146,44 +188,32 @@ pub(crate) fn containers_told(
     containers: Changes<Arc<ComposeContainers>>,
     apps: Changes<Arc<Apps>>,
 ) -> Told {
-    told_of_both(Shown::Containers, containers, apps, |containers, apps| {
-        let (containers, apps) = (containers.as_ref().ok()?, apps.as_ref().ok()?);
-
-        Some(containers_version(
-            containers,
-            &apps.installed(),
-            &apps.config.categories,
-        ))
-    })
+    told_joined::<ContainersView>(Shown::Containers, containers, apps)
 }
 
-/// What tells `shown`, a value built from two that `first` and `second` follow, each as a read is served it: once both
-/// have told what they serve, each change of either that changes the `version` of what the reads answer, `None` while
-/// they fail.
-pub(crate) fn told_of_both<A, B, F>(
+/// What tells `shown`, a read made of two values as `J` joins them, each as the follower of `first` or `second` tells
+/// what a read is served: once both have told it, each change of either that changes what the reads answer, its
+/// version, or `failing` while they fail. A part not told yet tells nothing, as a read waits for it.
+pub(crate) fn told_joined<J: Joined>(
     shown: Shown,
-    first: Changes<A>,
-    second: Changes<B>,
-    version: F,
-) -> Told
-where
-    A: Clone + Send + Sync + 'static,
-    B: Clone + Send + Sync + 'static,
-    F: Fn(&Served<A>, &Served<B>) -> Option<String> + Send + 'static,
-{
+    first: Changes<J::First>,
+    second: Changes<J::Second>,
+) -> Told {
     let first = served(first).map(Either::Left);
     let second = served(second).map(Either::Right);
 
     stream::select(first, second)
         .scan(BothServed::default(), move |both, next| {
-            ready(Some(both.told(&shown, next, &version)))
+            ready(Some(both.told(&shown, next, |first, second| {
+                J::of(first, second).ok().map(|joined| joined.version())
+            })))
         })
         .filter_map(ready)
         .boxed()
 }
 
-/// What the two followers of [`told_of_both`] told last, and the change it told from them: a follower's own `seen`,
-/// for two values, dropped with the stream.
+/// What the two followers of [`told_joined`] told last, and the change told from them: the last value served of each
+/// part of one read, kept by one stream and dropped with it, as RxJS's `combineLatest` keeps them.
 struct BothServed<A, B> {
     first: Option<Served<A>>,
     second: Option<Served<B>>,
@@ -236,40 +266,30 @@ impl App {
     /// the swarm when it asks, and each card it names that `hangar.yml` places.
     async fn changes(&self, follow: Follow) -> Told {
         // Subscribed first: a change while the rest is followed is told.
-        let docker_changes = self.docker.subscribe();
+        let checks = self.docker.subscribe();
+        let batches = self.docker.subscribe();
         let docker = &self.docker;
-        let images = Arc::clone(docker);
+        let compose = Arc::clone(&self.compose);
         let mut values = vec![
             containers_told(
                 docker.containers_changes(),
                 self.store.files().apps_changes(),
             ),
-            told(Shown::Images, docker.images_changes(), move |digests| {
-                Some(images.images_version(Some(digests)))
-            }),
+            Self::images_told(Arc::clone(docker), checks),
             told(Shown::Overview, docker.overview_changes(), |overview| {
                 Some(overview_version(overview))
             }),
             stream::once(ready(Self::batches(&self.compose))).boxed(),
-            Self::docker_changes(
-                Arc::clone(docker),
-                Arc::clone(&self.compose),
-                docker_changes,
-            ),
+            Self::each(batches, DockerChange::Batches)
+                .map(move |()| Self::batches(&compose))
+                .boxed(),
         ];
 
         if follow.swarm {
-            values.push(told_of_both(
+            values.push(told_joined::<SwarmRead>(
                 Shown::Swarm,
                 docker.swarm_changes(),
                 self.store.files().apps_changes(),
-                |swarm, apps| {
-                    let swarm = swarm.as_ref().ok()?;
-                    let manageable =
-                        SwarmState::manageable(swarm, apps.as_ref().ok().map(Arc::as_ref))?;
-
-                    Some(swarm_version(swarm, &manageable))
-                },
             ));
         }
 
@@ -287,52 +307,48 @@ impl App {
         }
     }
 
-    /// Tells the images at an image check's end, `failing` while they are, and the `compose` batches as one starts or
-    /// ends, of `changes`; both when too many went by to tell which. The containers are told by their own changes and
-    /// the store's apps, in [`containers_told`].
-    fn docker_changes(
-        docker: Arc<DockerState>,
-        compose: Arc<ComposeState>,
+    /// Each `change` of `changes`, and each time too many went by to tell which.
+    fn each(
         changes: broadcast::Receiver<DockerChange>,
-    ) -> Told {
-        stream::unfold(changes, move |mut changes| {
-            let docker = Arc::clone(&docker);
-            let compose = Arc::clone(&compose);
-
-            async move {
-                loop {
-                    let told = match changes.recv().await {
-                        Ok(DockerChange::Containers) => continue,
-                        Ok(DockerChange::Images) => vec![Self::images(&docker)],
-                        Ok(DockerChange::Batches) => vec![Self::batches(&compose)],
-                        Err(RecvError::Lagged(_)) => {
-                            vec![Self::images(&docker), Self::batches(&compose)]
-                        }
-                        Err(RecvError::Closed) => return None,
-                    };
-
-                    return Some((stream::iter(told), changes));
+        change: DockerChange,
+    ) -> impl Stream<Item = ()> + Send + 'static {
+        stream::unfold(changes, move |mut changes| async move {
+            loop {
+                match changes.recv().await {
+                    Ok(next) if next != change => {}
+                    Ok(_) | Err(RecvError::Lagged(_)) => return Some(((), changes)),
+                    Err(RecvError::Closed) => return None,
                 }
             }
         })
-        .flatten()
-        .boxed()
     }
 
-    /// The images as a read is served them, with what the registries served at the last image check: `failing`, with no
-    /// version, while none are served. Before their first load, the version of no digest, as a read that cannot wait
-    /// for them finds no update from them.
-    fn images(docker: &DockerState) -> Change {
-        match state_now(docker.images_changes()) {
-            Some(state) => told_of(Shown::Images, state, |digests| {
-                Some(docker.images_version(Some(digests)))
-            }),
-            None => Change {
-                shown: Shown::Images,
-                failing: false,
-                version: Some(docker.images_version(None)),
-            },
-        }
+    /// Tells the images as a read is served them, at each change of the images and at each image check of `checks`,
+    /// joined with what the registries served as [`ImagesView`] joins them for the reads: never `failing`, as a read of
+    /// the apps does not fail on the images. A check before the images' first load tells them as not read, as a read
+    /// that does not get them in time.
+    fn images_told(docker: Arc<DockerState>, checks: broadcast::Receiver<DockerChange>) -> Told {
+        let loads = served(docker.images_changes()).map(Some);
+        let checks = Self::each(checks, DockerChange::Images).map(|()| None);
+
+        stream::select(loads, checks)
+            .scan(
+                None,
+                move |images: &mut Option<Served<Arc<ImageDigests>>>, next| {
+                    if let Some(served) = next {
+                        *images = Some(served);
+                    }
+
+                    let view = ImagesView::of(images.as_ref(), docker.registry_digests());
+
+                    ready(Some(Change {
+                        shown: Shown::Images,
+                        failing: false,
+                        version: Some(view.version()),
+                    }))
+                },
+            )
+            .boxed()
     }
 }
 
@@ -499,6 +515,47 @@ mod tests {
         assert_ne!(filed.version, loaded.version);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn keeps_the_parts_of_a_joined_read_for_one_stream_alone_a_new_one_told_what_the_cache_serves()
+     {
+        let media = "categories:\n  - { name: Media, color: '#a855f7', stacks: [alpha] }\n";
+        let films = "categories:\n  - { name: Films, color: '#a855f7', stacks: [alpha] }\n";
+        let containers = Arc::new(Mutex::new(Some(Arc::new(ComposeContainers::default()))));
+        let store = Arc::new(Mutex::new(Some(Arc::new(apps(media)))));
+        let containers_cache = cache_of(&containers);
+        let apps_cache = cache_of(&store);
+        let version = async || {
+            let apps = apps_cache.get().await.expect("the apps");
+
+            containers_version(
+                &ComposeContainers::default(),
+                &apps.installed(),
+                &apps.config.categories,
+            )
+        };
+        let mut first = containers_told(containers_cache.changes(), apps_cache.changes());
+
+        assert_eq!(
+            first.next().await.expect("the state").version,
+            Some(version().await)
+        );
+
+        *store.lock().expect("no test panics with the lock") = Some(Arc::new(apps(films)));
+        apps_cache.refresh().await.expect("reloaded");
+
+        let changed = first.next().await.expect("the change");
+
+        drop(first);
+
+        // A stream opened after the change, the first one gone: what it keeps is its own, from the cache.
+        let mut second = containers_told(containers_cache.changes(), apps_cache.changes());
+        let state = second.next().await.expect("the state");
+
+        assert_eq!(state, changed, "the same change, from the cache alone");
+        assert_eq!(state.version, Some(version().await), "the next read's");
+        assert!(second.next().now_or_never().is_none(), "told once");
+    }
+
     #[tokio::test]
     async fn the_images_version_follows_what_the_registries_served() {
         let digests = ImageDigests::default();
@@ -609,3 +666,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod family;

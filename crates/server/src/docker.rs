@@ -9,6 +9,8 @@ mod routes;
 mod stats;
 mod views;
 
+pub(crate) use views::ContainersView;
+
 use std::collections::BTreeSet;
 use std::error::Error as StdError;
 use std::sync::{Arc, Mutex, Once, PoisonError};
@@ -22,7 +24,7 @@ use hangar_core::{
 use quoll_cache::{Cache, Changes, Error, Policy, Refresh};
 use tokio::sync::broadcast;
 
-use crate::changes::images_version;
+use crate::changes::{Served, images_version};
 use crate::failure::Failure;
 use crate::store_files::StoreFiles;
 
@@ -79,7 +81,7 @@ impl DockerState {
     /// How long a settle waits for its load: a daemon that hangs holds a command's next step that long at most, well
     /// under the 1.5 minutes or so a hung load takes to fail, three attempts of the client's deadline of 30 s and the
     /// waits between them, and the page reads what is kept until the load ends.
-    const SETTLE: Duration = Duration::from_secs(5);
+    pub(crate) const SETTLE: Duration = Duration::from_secs(5);
 
     /// How long the events of the containers, the images and the swarm gather before one reload: the first opens the
     /// window, which the others join, so that a steady trickle cannot put the reload off as a debounce would.
@@ -136,12 +138,6 @@ impl DockerState {
     /// The swarm as this node sees it, as kept.
     pub(crate) async fn swarm(&self) -> Result<Arc<SwarmView>, Error> {
         self.swarm.get().await
-    }
-
-    /// The version of the image `digests`, `None` when they were not read, with what the registries served at the
-    /// last image checks.
-    pub(crate) fn images_version(&self, digests: Option<&ImageDigests>) -> String {
-        images_version(digests, &self.registry_digests())
     }
 
     /// The client of the daemon.
@@ -232,33 +228,19 @@ impl DockerState {
         self.swarm.changes()
     }
 
-    /// The installed `apps` that one of `containers` runs an image of that the registry has moved past, at the last
-    /// image checks: none before the first, nor while the images cannot be read, as the update badge must not fail a
-    /// page. With the version of the images it read.
-    pub(crate) async fn outdated(
-        &self,
-        containers: &ComposeContainers,
-        apps: &[StoreApp],
-    ) -> Outdated {
+    /// The images as a read is served them, with what the registries served at the last image checks: none read before
+    /// the first check, as no app shows an update then, nor while they cannot be read or not in time, as the update
+    /// badge must not fail a page.
+    pub(crate) async fn images_view(&self) -> ImagesView {
         let registry = self.registry_digests();
 
         if registry.is_empty() {
-            return Outdated::none(&registry);
+            return ImagesView::of(None, registry);
         }
 
         // Bounded, as the images may never have been loaded: a page's read is not held by a load until the deadline.
-        let digests = match tokio::time::timeout(Self::SETTLE, self.images.get()).await {
-            Ok(Ok(digests)) => digests,
-            // At debug, as a page reads it every few seconds: the cache logs the failures of its own reloads.
-            Ok(Err(error)) => {
-                tracing::debug!(
-                    value = "images",
-                    error = %Failure::chain(&error),
-                    "the images could not be read: no app shows an update"
-                );
-
-                return Outdated::none(&registry);
-            }
+        match tokio::time::timeout(Self::SETTLE, self.images.get()).await {
+            Ok(served) => ImagesView::of(Some(&served), registry),
             Err(_) => {
                 tracing::debug!(
                     value = "images",
@@ -266,14 +248,16 @@ impl DockerState {
                     "the images were not read in time: no app shows an update until they load"
                 );
 
-                return Outdated::none(&registry);
+                ImagesView::of(None, registry)
             }
-        };
-
-        Outdated {
-            apps: registry.outdated(&Self::registry_images(containers, apps, &digests)),
-            version: images_version(Some(&digests), &registry),
         }
+    }
+
+    /// Reads the images again, as an event of the daemon does.
+    #[cfg(test)]
+    pub(crate) async fn reload_images(&self) {
+        // A failure is a state the test reads.
+        let _ = self.images.refresh().await;
     }
 
     /// The images that the containers of the installed `apps` run, of `digests`, each app given with the services its
@@ -354,21 +338,46 @@ impl DockerState {
     }
 }
 
-/// The installed apps that have an update, and the version of the images they were found from.
+/// What a read of [`Shown::Images`](hangar_api::Shown::Images) is made of: the image digests as a read is served them,
+/// none when they are not served or not read in time, and what the registries served at the last image checks. The
+/// reads and the follow stream both build it with [`of`](Self::of), and it never fails, as the update badge must not
+/// fail a page.
 #[derive(Debug)]
-pub(crate) struct Outdated {
-    /// The apps, by id.
-    pub(crate) apps: BTreeSet<String>,
-    /// The version of [`Shown::Images`](hangar_api::Shown::Images) as read.
-    pub(crate) version: String,
+pub(crate) struct ImagesView {
+    digests: Option<Arc<ImageDigests>>,
+    registry: Arc<RegistryDigests>,
 }
 
-impl Outdated {
-    /// No app, from what the `registry` served and no image digest read.
-    fn none(registry: &RegistryDigests) -> Self {
+impl ImagesView {
+    /// The view of the `images` as a read is served them, `None` when they were not read, with the digests the
+    /// `registry` served: a failure serves no digest.
+    pub(crate) fn of(
+        images: Option<&Served<Arc<ImageDigests>>>,
+        registry: Arc<RegistryDigests>,
+    ) -> Self {
         Self {
-            apps: BTreeSet::new(),
-            version: images_version(None, registry),
+            digests: images.and_then(|served| served.as_ref().ok()).cloned(),
+            registry,
+        }
+    }
+
+    /// The version a read of it lists.
+    pub(crate) fn version(&self) -> String {
+        images_version(self.digests.as_deref(), &self.registry)
+    }
+
+    /// The installed `apps` that one of `containers` runs an image of that the registry has moved past: none before the
+    /// first image check, or without the digests.
+    pub(crate) fn outdated(
+        &self,
+        containers: &ComposeContainers,
+        apps: &[StoreApp],
+    ) -> BTreeSet<String> {
+        match &self.digests {
+            Some(digests) if !self.registry.is_empty() => self
+                .registry
+                .outdated(&DockerState::registry_images(containers, apps, digests)),
+            _ => BTreeSet::new(),
         }
     }
 }
@@ -453,7 +462,7 @@ mod tests {
     use tokio::sync::Notify;
     use tokio::sync::broadcast::error::TryRecvError;
 
-    use super::{DockerChange, DockerChanges, DockerState};
+    use super::{DockerChange, DockerChanges, DockerState, ImagesView};
     use crate::Settings;
     use crate::changes::{containers_version, images_version};
     use crate::store_files::StoreFiles;
@@ -625,7 +634,7 @@ mod tests {
 
         // As a page's projects() and project() read it, twice: the images' load runs on behind.
         for _ in 0..2 {
-            assert!(state.outdated(&kept, &[]).await.apps.is_empty());
+            assert!(state.images_view().await.outdated(&kept, &[]).is_empty());
         }
 
         // A load that hangs fails after the client's three attempts of 30 s: each read would wait for it.
@@ -798,15 +807,16 @@ mod tests {
         state.keep_registry_digests(first);
         assert_eq!(told.try_recv(), Ok(DockerChange::Images));
 
-        let version = state.images_version(None);
+        let version = || ImagesView::of(None, state.registry_digests()).version();
+        let first_version = version();
 
         state.keep_registry_digests(again);
         assert_eq!(told.try_recv(), Err(TryRecvError::Empty), "nothing told");
-        assert_eq!(state.images_version(None), version, "the same version");
+        assert_eq!(version(), first_version, "the same version");
 
         state.keep_registry_digests(newer);
         assert_eq!(told.try_recv(), Ok(DockerChange::Images));
-        assert_ne!(state.images_version(None), version);
+        assert_ne!(version(), first_version);
     }
 
     /// Links `id`, an app of the store of `dir`, as installed, or unlinks it.
