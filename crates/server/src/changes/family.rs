@@ -1,6 +1,6 @@
 //! The family of the followed reads made of several values, each read beside what the follow stream told last of each
-//! kind it lists, through the states of their parts: each part failing with a value kept or none, and each kind of
-//! node. The stream is the server's (`App::changes`), the reads its routes', on a fake daemon.
+//! kind it lists, through the states of their parts: each part failing with a value kept or none, or never loading, and
+//! each kind of node. The stream is the server's (`App::changes`), the reads its routes', on a fake daemon.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,17 +25,29 @@ enum Node {
     Manager,
 }
 
-/// What the fake daemon answers: whether it lists its containers and its images, and the node it is.
+/// How the fake daemon answers a list.
+#[derive(Clone, Copy, Debug)]
+enum Answer {
+    Up,
+    Down,
+    /// It never answers, as a daemon that hangs.
+    Hangs,
+}
+
+/// What the fake daemon answers: how it lists its containers and its images, and the node it is.
 struct Daemon {
-    containers_up: bool,
-    images_up: bool,
+    containers: Answer,
+    images: Answer,
     node: Node,
 }
 
 type Shared = Arc<Mutex<Daemon>>;
 
-/// How long the stream is quiet once it told what a state changed.
-const QUIET: Duration = Duration::from_millis(500);
+/// How long a state takes at most to be told whole: a step's changes are awaited until the reads equal them, within it.
+const TOLD_WITHIN: Duration = Duration::from_secs(30);
+
+/// How long a read or a change that waits for no part that hangs takes at most.
+const AT_ONCE: Duration = Duration::from_secs(5);
 
 /// The list entry of `alpha`'s container.
 fn alpha() -> Value {
@@ -72,9 +84,13 @@ fn info(node: Node) -> Value {
     }
 }
 
-/// A daemon's failure.
-fn down() -> Response {
-    StatusCode::INTERNAL_SERVER_ERROR.into_response()
+/// What the daemon answers, as `answer` says, with `body` when it is up.
+async fn answered(answer: Answer, body: Value) -> Response {
+    match answer {
+        Answer::Up => Json(body).into_response(),
+        Answer::Down => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Answer::Hangs => futures::future::pending().await,
+    }
 }
 
 /// A server of the data directory `dir` on a fake daemon that answers as `daemon` says.
@@ -84,16 +100,12 @@ async fn app(dir: &tempfile::TempDir, daemon: &Shared) -> App {
         .route(
             "/v1.44/containers/json",
             get(|State(daemon): State<Shared>| async move {
-                let up = daemon
+                let answer = daemon
                     .lock()
                     .expect("no test panics with the lock")
-                    .containers_up;
+                    .containers;
 
-                if up {
-                    Json(alpha()).into_response()
-                } else {
-                    down()
-                }
+                answered(answer, alpha()).await
             }),
         )
         .route(
@@ -103,21 +115,14 @@ async fn app(dir: &tempfile::TempDir, daemon: &Shared) -> App {
         .route(
             "/v1.44/images/json",
             get(|State(daemon): State<Shared>| async move {
-                let up = daemon
-                    .lock()
-                    .expect("no test panics with the lock")
-                    .images_up;
-
-                if !up {
-                    return down();
-                }
-
-                Json(json!([{
+                let answer = daemon.lock().expect("no test panics with the lock").images;
+                let images = json!([{
                     "Id": "sha256:nginx",
                     "RepoTags": ["nginx:alpine"],
                     "RepoDigests": ["nginx@sha256:old"],
-                }]))
-                .into_response()
+                }]);
+
+                answered(answer, images).await
             }),
         )
         .route(
@@ -201,15 +206,57 @@ impl Followed {
         }
     }
 
-    /// Takes what the stream tells until it is quiet, then reads `/docker/apps` and `/docker/swarm`, and adds to
-    /// `differ` each row of `state` whose read and change differ. A read that fails is compared with nothing on a kind
-    /// whose part serves: the images of a read of the apps that fails on the containers or the apps.
-    async fn check(&mut self, state: &str, differ: &mut Vec<String>) {
-        while let Ok(Some(change)) = tokio::time::timeout(QUIET, self.told.next()).await {
-            self.last.retain(|kept| kept.shown != change.shown);
-            self.last.push(change);
-        }
+    /// Keeps `change` as the last told of its kind.
+    fn keep(&mut self, change: Change) {
+        self.last.retain(|kept| kept.shown != change.shown);
+        self.last.push(change);
+    }
 
+    /// The next change of `shown` the stream tells, within [`AT_ONCE`], the others kept on the way.
+    async fn next_of(&mut self, shown: &Shown) -> Change {
+        let deadline = tokio::time::Instant::now() + AT_ONCE;
+
+        loop {
+            let change = tokio::time::timeout_at(deadline, self.told.next())
+                .await
+                .unwrap_or_else(|_| panic!("{shown:?} told within {AT_ONCE:?}"))
+                .expect("the stream goes on");
+
+            self.keep(change.clone());
+
+            if &change.shown == shown {
+                return change;
+            }
+        }
+    }
+
+    /// Reads `/docker/apps` and `/docker/swarm`, and awaits what the stream tells until each row's read and change
+    /// are equal; then adds to `differ` each row of `state` that still differs after [`TOLD_WITHIN`].
+    async fn check(&mut self, state: &str, differ: &mut Vec<String>) {
+        let deadline = tokio::time::Instant::now() + TOLD_WITHIN;
+
+        loop {
+            let rows = self.differ(state).await;
+
+            if rows.is_empty() {
+                return;
+            }
+
+            match tokio::time::timeout_at(deadline, self.told.next()).await {
+                Ok(Some(change)) => self.keep(change),
+                _ => {
+                    differ.extend(rows);
+
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The rows of `state` whose read and last change differ. A read that fails is compared with nothing on a kind
+    /// whose part serves: the images of a read of the apps that fails on the containers or the apps.
+    async fn differ(&self, state: &str) -> Vec<String> {
+        let mut differ = Vec::new();
         let projects = self.app.docker.projects().await;
         let swarm = self.app.swarm.view().await;
         let rows = [
@@ -231,12 +278,6 @@ impl Followed {
                 listed(&swarm, &Shown::Swarm),
                 true,
             ),
-            (
-                "Containers, /docker/swarm",
-                Shown::Containers,
-                listed(&swarm, &Shown::Containers),
-                true,
-            ),
         ];
 
         for (row, shown, read, fails_with_its_read) in rows {
@@ -256,6 +297,8 @@ impl Followed {
                 ));
             }
         }
+
+        differ
     }
 }
 
@@ -270,8 +313,8 @@ async fn tells_each_joined_read_at_the_version_of_the_next_read_through_the_stat
         store(&dir, WHOLE);
 
         let daemon = Arc::new(Mutex::new(Daemon {
-            containers_up: true,
-            images_up: false,
+            containers: Answer::Up,
+            images: Answer::Down,
             node: Node::Outside,
         }));
         let set = |change: &dyn Fn(&mut Daemon)| {
@@ -293,22 +336,22 @@ async fn tells_each_joined_read_at_the_version_of_the_next_read_through_the_stat
             .check("b outside, images never read, a check", &mut differ)
             .await;
 
-        set(&|daemon| daemon.images_up = true);
+        set(&|daemon| daemon.images = Answer::Up);
         docker.reload_images().await;
         followed.check("c images read", &mut differ).await;
 
-        set(&|daemon| daemon.images_up = false);
+        set(&|daemon| daemon.images = Answer::Down);
         docker.reload_images().await;
         followed.check("d images kept, failing", &mut differ).await;
 
-        set(&|daemon| daemon.containers_up = false);
+        set(&|daemon| daemon.containers = Answer::Down);
         docker.settle().await;
         followed
             .check("e containers kept, failing", &mut differ)
             .await;
 
         set(&|daemon| {
-            daemon.containers_up = true;
+            daemon.containers = Answer::Up;
             daemon.node = Node::Worker;
         });
         docker.settle().await;
@@ -327,8 +370,8 @@ async fn tells_each_joined_read_at_the_version_of_the_next_read_through_the_stat
         store(&dir, WHOLE);
 
         let daemon = Arc::new(Mutex::new(Daemon {
-            containers_up: false,
-            images_up: true,
+            containers: Answer::Down,
+            images: Answer::Up,
             node: Node::Manager,
         }));
         let mut followed = Followed::new(&dir, &daemon).await;
@@ -345,8 +388,8 @@ async fn tells_each_joined_read_at_the_version_of_the_next_read_through_the_stat
         store(&dir, "categories: [");
 
         let daemon = Arc::new(Mutex::new(Daemon {
-            containers_up: true,
-            images_up: true,
+            containers: Answer::Up,
+            images: Answer::Up,
             node,
         }));
         let mut followed = Followed::new(&dir, &daemon).await;
@@ -357,4 +400,56 @@ async fn tells_each_joined_read_at_the_version_of_the_next_read_through_the_stat
     }
 
     assert!(differ.is_empty(), "{differ:#?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_and_tells_each_joined_read_at_once_while_a_part_it_is_not_made_of_hangs() {
+    // The containers hang before any is served: the swarm, which is not made of them, is read and told at once.
+    {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+
+        store(&dir, WHOLE);
+
+        let daemon = Arc::new(Mutex::new(Daemon {
+            containers: Answer::Hangs,
+            images: Answer::Up,
+            node: Node::Outside,
+        }));
+        let mut followed = Followed::new(&dir, &daemon).await;
+        let swarm = tokio::time::timeout(AT_ONCE, followed.app.swarm.view())
+            .await
+            .expect("the swarm read waits for no containers")
+            .expect("the swarm served");
+        let told = followed.next_of(&Shown::Swarm).await;
+
+        assert_eq!(told.version.as_deref(), swarm.version(&Shown::Swarm));
+        assert_eq!(
+            swarm.version(&Shown::Containers),
+            None,
+            "its own version alone"
+        );
+    }
+
+    // The images hang before the first image check: the read of the apps does without them, and their first state is
+    // told at once.
+    {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+
+        store(&dir, WHOLE);
+
+        let daemon = Arc::new(Mutex::new(Daemon {
+            containers: Answer::Up,
+            images: Answer::Hangs,
+            node: Node::Outside,
+        }));
+        let mut followed = Followed::new(&dir, &daemon).await;
+        let projects = tokio::time::timeout(AT_ONCE, followed.app.docker.projects())
+            .await
+            .expect("the read of the apps waits for no images")
+            .expect("the apps served");
+        let told = followed.next_of(&Shown::Images).await;
+
+        assert!(!told.failing);
+        assert_eq!(told.version.as_deref(), projects.version(&Shown::Images));
+    }
 }

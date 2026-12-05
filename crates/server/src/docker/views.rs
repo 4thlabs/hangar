@@ -219,20 +219,23 @@ impl Joined for ContainersView {
     type Second = Arc<Apps>;
 
     fn of(
-        containers: &Served<Self::First>,
-        apps: &Served<Self::Second>,
-    ) -> std::result::Result<Self, NotServed> {
-        let containers = containers
-            .as_ref()
-            .map_err(|error| NotServed::Containers(error.clone()))?;
-        let apps = apps
-            .as_ref()
-            .map_err(|error| NotServed::Apps(error.clone()))?;
+        containers: Option<&Served<Self::First>>,
+        apps: Option<&Served<Self::Second>>,
+    ) -> Option<std::result::Result<Self, NotServed>> {
+        // The containers' failure first, whatever the apps, as the read has always answered it.
+        let containers = match containers? {
+            Ok(containers) => containers,
+            Err(error) => return Some(Err(NotServed::Containers(error.clone()))),
+        };
+        let apps = match apps? {
+            Ok(apps) => apps,
+            Err(error) => return Some(Err(NotServed::Apps(error.clone()))),
+        };
 
-        Ok(Self {
+        Some(Ok(Self {
             containers: Arc::clone(containers),
             installed: Installed::of(apps),
-        })
+        }))
     }
 
     fn version(&self) -> String {

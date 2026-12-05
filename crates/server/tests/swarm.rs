@@ -1204,47 +1204,19 @@ async fn tells_the_swarm_at_the_version_of_the_next_read_when_an_app_that_runs_i
     assert_eq!(installed.version.as_deref(), read.version(&Shown::Swarm));
 }
 
-/// How long a swarm read of a node that manages no stack waits for the store's apps at most: the server's settle, 5 s,
-/// with room for a slow runner.
-const APPS_WAIT: Duration = Duration::from_secs(10);
-
 #[tokio::test]
-async fn reads_the_swarm_of_a_worker_or_a_node_outside_one_waiting_for_the_store_s_apps_a_settle_at_most()
- {
+async fn reads_the_swarm_of_a_worker_or_a_node_outside_one_at_its_own_version_alone() {
     for info in [
         json!({ "Swarm": { "LocalNodeState": "active", "ControlAvailable": false } }),
         json!({ "Swarm": { "LocalNodeState": "inactive" } }),
     ] {
         let fixture = Fixture::new();
         let (daemon, docker_host) = FakeDaemon::serve().await;
-        let delta = fixture.data.join("app-store/store/delta");
-        let compose = delta.join("compose.yml");
 
         daemon.on("GET /info", &info);
-        // An app whose `compose.yml` is a pipe no one writes: the apps' load waits on it, as on a slow disk.
-        fs::create_dir_all(&delta).expect("created");
-        assert!(
-            std::process::Command::new("mkfifo")
-                .arg(&compose)
-                .status()
-                .expect("mkfifo runs")
-                .success()
-        );
 
         let api = fixture.serve(&docker_host, "none").await;
-        let read = tokio::time::timeout(APPS_WAIT, api.swarm().view()).await;
-
-        // The load let go, and the pipe made a file, so that the runtime stops.
-        tokio::task::spawn_blocking(move || {
-            fs::write(&compose, "services: {}\n").expect("written");
-            fs::remove_file(&compose).expect("removed");
-        })
-        .await
-        .expect("written");
-
-        let read = read
-            .unwrap_or_else(|_| panic!("{info}: the swarm read waited for the apps past a settle"))
-            .expect("the swarm");
+        let read = api.swarm().view().await.expect("the swarm");
 
         assert!(
             !matches!(read.value, SwarmView::Manager(_)),
@@ -1255,7 +1227,7 @@ async fn reads_the_swarm_of_a_worker_or_a_node_outside_one_waiting_for_the_store
         assert_eq!(
             read.version(&Shown::Containers),
             None,
-            "{info}: no version of the containers without the apps"
+            "{info}: the swarm's version alone, which covers the apps"
         );
     }
 }

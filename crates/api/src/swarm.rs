@@ -320,8 +320,8 @@ quoll::group! {
     pub group Swarm {
         /// The swarm as the server's node sees it, read from the server's cache, which the daemon's events and time
         /// keep fresh: no event tells of a task. A 503 when the daemon does not answer, or a 409 when it refuses the
-        /// lists, as a manager that lost its quorum. Its versions are those of the swarm and of the containers, which
-        /// say which apps are installed.
+        /// lists, as a manager that lost its quorum. Its version is the swarm's, which covers the stacks it marks
+        /// manageable, from the store's apps.
         GET "/docker/swarm" => view() -> Versioned<SwarmView>;
 
         /// Creates a swarm, this node its first manager, listening on every interface on port 2377. A 400 for an

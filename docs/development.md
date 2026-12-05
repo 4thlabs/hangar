@@ -268,19 +268,25 @@ values, and `failing` when its route fails, the server serving no value of it: t
 error stays in the server's log. Its first events are the state of each value, then come its changes. Each value is
 told by what keeps it. quoll-cache's `Changes` tells a follower what a read is served (quoll v0.16.0): the value, even
 while its reloads fail, each one that differs, the failure once no value is served, and the first value after it. A read
-made of several values is built by one function from its parts as served, a value or an error each, which its route
-calls on what it reads with `get`, and the stream on what each follower told last: `ContainersView::of`, the containers
-and the store's apps (`StoreFiles`), a value of quoll-cache like any other; `SwarmRead::of`, the swarm and the apps,
-which say which stacks a manager manages; and `ImagesView::of`, the images and what the registries served at the image
-checks. A read that fails lists no version, and the stream tells `failing` for the kind whose part serves nothing: the
-read cannot map a failure one way and the stream another. `told_joined` joins two followers so: once both have told
-what they serve, each change of either that changes what the reads answer is told, a change of the containers, an
-install, an uninstall, an app linked by hand and a `hangar.yml` edited by hand, and `failing` while either serves
-nothing, as the reads then fail. A change to an app that is not installed tells nothing. For that, each stream keeps
+made of several values is built by one function from the parts read so far, a value or an error each as served: it
+says whether the read still waits for a part it needs, and what it answers once it has them. Its route reads the parts
+at once with `get` and answers as soon as the function does (`read_joined`), and the stream runs the same fold on what
+each follower tells (`told_joined`), so that the route answers when the stream tells, and what it tells. The functions
+are `ContainersView::of`, the containers and the store's apps (`StoreFiles`), a value of quoll-cache like any other,
+which answers a failure of the containers without waiting for the apps; `SwarmRead::of`, the swarm and the apps, which
+say which stacks a manager manages, a worker or a node outside a swarm answering from the swarm alone; and
+`ImagesView::of`, the images and what the registries served at the image checks, no digest counting before the first
+check. A read takes only the parts its value is made of. A read that fails lists no version, and the stream tells
+`failing` for the kind whose part serves nothing: the read cannot map a failure one way and the stream another.
+`told_joined` joins two followers so: once the function answers, each change of either that changes what the reads
+answer is told, a change of the containers, an install, an uninstall, an app linked by hand and a `hangar.yml` edited by
+hand, and `failing` while the reads fail. A change to an app that is not installed tells nothing. For that, each stream keeps
 the last value each follower told, and the last change it told from them, as RxJS's `combineLatest` keeps them, and
 drops them as it closes: nothing is kept beside quoll-cache. Installing an app that can run in the swarm tells the
 swarm. The images are told at each change of their `Changes` and at the end of an image check that finds other digests,
-never `failing`, as a read of the apps does not fail on them: no digest while they cannot be read. The overview is told
+never `failing`, as a read of the apps does not fail on them: no digest while they cannot be read. They are the one
+part a read does without: their first state is told at once, from what their follower tells at its first poll, the
+images not told yet taken as not read, as a read that does not get them in time. The overview is told
 by its `Changes`. The batches are no
 value of quoll-cache: they are told once at the open, then as a batch starts and ends, and as an ended batch is
 forgotten, 5 minutes later, unless the listing's cap of 20 forgot it before. The image check and the batches
@@ -301,8 +307,7 @@ Each event carries the `version` of the value the server keeps, and each read a 
 the versions of the values it was built from: `{ value, versions: [{ kind, version }] }`, `Versioned<T>` in the
 contract, each entry a `ShownVersion`, named as a `Change` names its value. The 15 reads are `GET /api/docker/apps` and
 `/api/docker/apps/{project}` (the containers and the images), `/api/docker/overview` (the overview),
-`/api/docker/compose` (the batches), `/api/docker/swarm` (the swarm and the containers, which say which apps are
-installed) and the 10 cards of `/api/services/<service>/{widget}` (the card): the values the stream tells their pages to
+`/api/docker/compose` (the batches), `/api/docker/swarm` (the swarm) and the 10 cards of `/api/services/<service>/{widget}` (the card): the values the stream tells their pages to
 read again. A read is up to date with a value while the version it holds equals the one told; the page does not compare
 them yet (#281 will), and reads each value's `value`. A version is a hash of the content, by `#[derive(Hash)]` and
 `std`'s `DefaultHasher`, one function per kind in `crates/server/src/changes.rs` that the stream and the routes both
@@ -314,10 +319,8 @@ the store's apps, the installed apps and the categories; the images' the digests
 digests left out before the first image check, as no app shows an update then. A read hashes the values it served: the
 projects hash the containers and the apps they read, and the images as they got them, none when they did not load in
 5 seconds. The swarm's version hashes the swarm and the stacks the read marks manageable. A manager reads the store's
-apps for them, and fails when they cannot be read; a worker, or a node outside a swarm, manages none, and waits for the
-apps 5 seconds at most, for the containers' version alone: until their first load ends, its version may lag behind the
-stream's. The swarm read takes the containers as `/api/docker/apps` does, and leaves their version out while they or
-the apps are not served. The images' version hashes the digests the registries served, not which check
+apps for them, and fails when they cannot be read; a worker, or a node outside a swarm, manages none, and does not wait
+for them. The swarm's version covers the apps it marks manageable, so the swarm read lists it alone. The images' version hashes the digests the registries served, not which check
 served them: a check that finds the same digests tells nothing. A value served while its reloads fail keeps its version, which the
 stream tells as a read gives it. A failing value, one the server serves none of, has no version. Another build of the
 server may hash otherwise, which costs a page one read per value at its next opening.
