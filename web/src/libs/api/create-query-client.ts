@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient, type QueryKey } from "@tanstack/react-query";
 import { ApiError } from "./api-fetch.ts";
-import type { ShownCard } from "./generated.ts";
+import type { ShownCardInput } from "./generated.ts";
 
 declare module "@tanstack/react-query" {
   interface Register {
@@ -10,7 +10,7 @@ declare module "@tanstack/react-query" {
        * The card this read is of, as the page's follow stream names it: followed while the read is active, so that the
        * server keeps it loaded and tells when to read it again (`POST /api/follow`).
        */
-      followed?: ShownCard;
+      followed?: ShownCardInput;
     };
     /** What a mutation's options say of it to the client (ADR 0002, decision 2). */
     mutationMeta: {

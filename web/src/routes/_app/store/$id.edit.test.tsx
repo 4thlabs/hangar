@@ -657,7 +657,7 @@ describe("/store/$id/edit", () => {
 
     isDown = true;
     // A change of the containers, then the read's retries.
-    await tell(follow, { kind: "containers", failing: false });
+    await tell(follow, { kind: "containers", failing: false, version: "v2" });
     await act(() => vi.advanceTimersByTimeAsync(8_000));
 
     expect(await panel.findByText("Could not read the services")).toBeDefined();
@@ -680,7 +680,7 @@ describe("/store/$id/edit", () => {
     const before = calls("GET /api/docker/apps/alpha");
 
     detail = running;
-    await tell(follow, { kind: "containers", failing: false });
+    await tell(follow, { kind: "containers", failing: false, version: "v2" });
 
     expect(await panel.findByText("web")).toBeDefined();
     expect(calls("GET /api/docker/apps/alpha")).toBe(before + 1);

@@ -326,7 +326,7 @@ describe("/cluster", () => {
 
     // Opened again as the page shows the swarm.
     await followed(follow, 2);
-    await tell(follow, { kind: "swarm", failing: false });
+    await tell(follow, { kind: "swarm", failing: false, version: "v2" });
     await waitFor(() => expect(calls("GET /api/docker/swarm")).toBeGreaterThan(reads));
     expect(calls("GET /api/docker/swarm/join-commands")).toBe(1);
 
@@ -351,12 +351,12 @@ describe("/cluster", () => {
 
     // Opened again as the page shows the swarm.
     await followed(follow, 2);
-    await tell(follow, { kind: "swarm", failing: true });
+    await tell(follow, { kind: "swarm", failing: true, version: null });
 
     expect(await screen.findByRole("status")).toHaveProperty("textContent", "Disconnected");
     expect(screen.getByRole("region", { name: "nas" })).toBeDefined();
 
-    await tell(follow, { kind: "swarm", failing: false });
+    await tell(follow, { kind: "swarm", failing: false, version: "v2" });
 
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
@@ -373,7 +373,7 @@ describe("/cluster", () => {
 
     // Opened again as the page shows the swarm.
     await followed(follow, 2);
-    await tell(follow, { kind: "containers", failing: false });
+    await tell(follow, { kind: "containers", failing: false, version: "v2" });
 
     await waitFor(() => expect(calls("GET /api/docker/swarm")).toBe(2));
   });
@@ -677,7 +677,7 @@ describe("/cluster", () => {
     network.use(getSwarmViewMockHandler(versioned(relabelled)));
     // Opened again as the page shows the swarm.
     await followed(follow, 2);
-    await tell(follow, { kind: "swarm", failing: false });
+    await tell(follow, { kind: "swarm", failing: false, version: "v2" });
     await screen.findByText("zone=attic");
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

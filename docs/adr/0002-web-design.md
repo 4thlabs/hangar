@@ -26,7 +26,8 @@
   [decisions 2](#decision-2-state-each-kind-in-one-place) and [3](#decision-3-one-model-for-quoll-events), and
   [rule 15](#rule-15-route-preloading), superseding #265's poll: one follow stream per tab, `POST /api/follow`, says
   when the server's value of a Docker read, the swarm or a widget's card changed, and whether its reloads fail, which
-  the page marks beside the value.
+  the page marks beside the value; by its decision of 2026-12-04 on #297's versions, a read is made again only when
+  the version it holds of a value differs from the version the stream tells.
 - **Deciders:** Thomas
 - **Study:** read-only, on `origin/main` at `d4eeec5` (#176 merged since, at `e37fd06`), and the web changes of
   `4thlabs/issue-176` and `4thlabs/issue-178`. The rewrite of two modules was made in a scratch worktree. Its patch
@@ -259,7 +260,10 @@ or invalidate a key, open a stream, or write a word that is chosen by a code or 
   as long as it carries no value, so that the route stays the value's one source. The follow stream is that feed, one
   per tab: its map is `staleAfter`, from a value it names to the keys it makes stale. Its first events are the state of
   each value, which read again what the page shows only when it opens after a gap, the stream lost or the tab hidden,
-  by the maintainer's decision of 2026-12-04 (decision 3).
+  by the maintainer's decision of 2026-12-04 (decision 3). **Amended by #281 on the maintainer's decision of
+  2026-12-04 on #297's versions, superseding the last sentence:** each event, its state at an opening included, tells
+  the version of its value, and each read `staleAfter` names is made again only when the version it holds differs, once
+  it no longer fetches (decision 3).
 - **URL state**: search params validated by the route's `validateSearch`, on the module's root functions
   (`validateAppsSearch`); the settings tab is the hash. It is read, never mirrored into state.
 - **Local UI state** lives in the component or hook that owns it.
@@ -307,7 +311,8 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   focus's when the tab is shown, rather than make it again. A gap is accepted: a read made before the feed opens, the
   page's first read or the focus's read kept on a tab shown again, may miss a change that lands before the opening.
   The page then shows it at the next change, the next focus or mount after 15 seconds, or a reload. No version, no wait,
-  and no tracking of the reads in flight. A dashboard that places the Docker card twice opens two feeds, which is accepted too.
+  and no tracking of the reads in flight (superseded by #281's versions, below: a version, and a wait for the read that
+  runs). A dashboard that places the Docker card twice opens two feeds, which is accepted too.
 - **Docker's reads, amended by #265 on the maintainer's decision of 2026-11-30, replacing the feed (superseded by #281,
   below; the text stays as it was decided):** the Waku model in
   the SPA, the study `quoll-studies/hangar-cache-report.md`'s option A. #263 tried feeds that carry whole values; each
@@ -338,8 +343,9 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   a page follows them, built from the queries active in TanStack's cache: each card, whose read carries what the stream
   names it in its options' `meta.followed`, and the swarm while `/cluster` reads it. It is written as one canonical
   string, so the stream opens again only when that set changes, as the dashboard's cards mount, and not at each render.
-  Its first events are the state of each value, then its changes. #261's rule stays, as the maintainer decided on
-  2026-12-04: the state an opening tells sets the marks and reads nothing, so a page reads each value once per load, and
+  Its first events are the state of each value, then its changes. The rules that follow, to `failing`, were decided on
+  2026-12-04 for #281's first two review rounds, and superseded the same day by the versions, below, before they
+  shipped; their text stays as it was decided. #261's rule stays, as the maintainer decided on 2026-12-04: the state an opening tells sets the marks and reads nothing, so a page reads each value once per load, and
   a page seen again within 15 seconds is not read again. Only an opening after a gap reads again, by that state, what
   the page shows, as what changed meanwhile is in no event: after the stream was lost, as `onDown` told, or after the
   tab was hidden, as #261's `useDockerChanges` did. An opening for a new body, as cards mount or the page changes, is no
@@ -359,6 +365,23 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   closed. `dockerPollMs` goes; a stack's tasks keep their 10 seconds, `swarmTasksPollMs`. A change made outside Hangar
   now shows as soon as the server has loaded it, and an open dashboard shows a card's new value as soon as the server
   has it.
+- **The versions, amended by #281 on the maintainer's decision of 2026-12-04, on #297's versions, superseding the
+  rules of that morning above** (the study `quoll-studies/hangar-281/versions/decision.md`, option A): each `Change`
+  carries the `version` of its value, a hash of its content, and each read the stream follows answers
+  `{ value, versions }`, the version of each value it was built from (#297). The page keeps what the stream told of a
+  value under `["follow", ...]` as `{ failing, version }`, a card by its service and its placement's key, as a page
+  shows one read of each. It has one rule: as an event comes, each read `staleAfter` names is compared once it no
+  longer fetches, and read again only when the version of that value it holds differs from the last one told. A read
+  with no data holds none, and differs; a `failing` event tells none, and reads nothing. There is no `cancelRefetch`
+  setting, no special first opening, loss, hidden tab, new body or first-read and prefetch branch, and no list of
+  values owed: an opening's state is an event like the others. A page still reads each value once per load, as the
+  state of the stream that opens after its read tells the versions it holds, and a page seen again within 15 seconds
+  is not read again. After a gap, the stream lost, the tab hidden or a new body, only what changed meanwhile is read.
+  No change is lost: a read that ran as the change came, a first read TanStack does not cancel or a prefetch no page
+  observes, is compared with what it answered. The version is HTTP's strong validator, compared for equality, with no
+  order, so no counter, clock or epoch, and the page keeps nothing beside the query cache. `use-follow-changes.test.tsx`
+  holds the study's table, one test per way a read and an event cross, each counting the reads and checking the value
+  the page ends on.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
   feeds was not chosen either: it changes the contract for no gain at this size.
@@ -1340,7 +1363,10 @@ the jobs) and `/store/new` (the template) have one:
   reads are polled no longer; the follow stream's changes make them stale at once, as a mutation's `meta.invalidates`
   does, but the state each opening of the stream tells reads nothing, so a page reads each value once per load and a
   page seen again within 15 seconds is not read again: only an opening after a gap, the stream lost or the tab hidden,
-  reads again what the page shows. A read that keeps another value says so in its options: the template's `Infinity`,
+  reads again what the page shows. **Amended by #281 on the maintainer's decision of 2026-12-04 on #297's versions,
+  superseding the last sentence:** a change reads again only the reads whose version of its value differs from the one
+  told, at an opening as at any event, so a page reads each value once per load, a page seen again within 15 seconds is
+  not read again, and after a gap only what changed is. A read that keeps another value says so in its options: the template's `Infinity`,
   the session's `freshness`, and the 0 of `freshFile` and of the join commands.
 
 ### Rule 16: client global state

@@ -621,10 +621,10 @@ describe("/", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(docker()).toEqual([1, 1]);
 
-    await tell(follow, { kind: "overview", failing: false });
+    await tell(follow, { kind: "overview", failing: false, version: "v2" });
     await waitFor(() => expect(docker()).toEqual([2, 1]));
 
-    await tell(follow, { kind: "images", failing: false });
+    await tell(follow, { kind: "images", failing: false, version: "v2" });
     await waitFor(() => expect(docker()).toEqual([2, 2]));
   });
 
@@ -653,7 +653,7 @@ describe("/", () => {
 
     isDaemonDown = false;
     await followed(follow, 1);
-    await tell(follow, { kind: "overview", failing: false });
+    await tell(follow, { kind: "overview", failing: false, version: "v2" });
 
     expect(await screen.findByText("Docker 29.0.1")).toBeDefined();
     expect(calls("GET /api/docker/overview")).toBe(2);

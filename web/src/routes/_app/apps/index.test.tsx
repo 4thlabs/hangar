@@ -173,7 +173,7 @@ function appsPages() {
 }
 
 /** What the follow stream tells as the containers change, or which apps are installed. */
-const containersChanged: Change = { kind: "containers", failing: false };
+const containersChanged: Change = { kind: "containers", failing: false, version: "v2" };
 
 /** The source of `url` the page holds open, once it does, in a test that drives a lost stream. */
 async function source(url: string): Promise<FakeEventSource> {
@@ -206,13 +206,13 @@ describe("/apps", () => {
     renderAt("/apps");
     await screen.findByText("jellyfin");
 
-    await tell(follow, { kind: "images", failing: true });
+    await tell(follow, { kind: "images", failing: true, version: null });
 
     expect(await screen.findByRole("status")).toHaveProperty("textContent", "Disconnected");
     expect(screen.getByText("jellyfin")).toBeDefined();
     expect(calls("GET /api/docker/apps")).toBe(1);
 
-    await tell(follow, { kind: "images", failing: false });
+    await tell(follow, { kind: "images", failing: false, version: "v2" });
 
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
     await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
@@ -506,7 +506,7 @@ describe("/apps/:project", () => {
     renderAt("/apps/alpha");
     await screen.findByText("alpha-web-1");
 
-    await tell(follow, { kind: "containers", failing: true });
+    await tell(follow, { kind: "containers", failing: true, version: null });
 
     expect(await screen.findByRole("status")).toHaveProperty("textContent", "Disconnected");
     expect(screen.getByText("alpha-web-1")).toBeDefined();
@@ -1259,7 +1259,7 @@ describe("compose commands", () => {
     await screen.findByText("alpha-web-1");
 
     listed = [batch(5, plainUp, ["alpha"])];
-    await tell(follow, { kind: "batches", failing: false });
+    await tell(follow, { kind: "batches", failing: false, version: "v2" });
 
     expect(await screen.findByText(/Up runs on alpha/)).toBeDefined();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Down" }).disabled).toBe(true);
