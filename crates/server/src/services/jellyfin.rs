@@ -95,7 +95,9 @@ impl Card for Jellyfin {
 
     const NAME: &'static str = "Jellyfin";
 
-    const SERVICE: &'static str = "jellyfin";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::Jellyfin { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<&'a str> {
         match found {

@@ -18,13 +18,14 @@ use axum::response::Response;
 use axum::routing::get;
 use cookie::Cookie;
 use futures::StreamExt;
+use hangar_api::Changes as _;
 use hangar_api::Notifications as _;
 use hangar_api::Store as _;
 use hangar_api::Swarm as _;
 use hangar_api::{
-    Api, ApiClient, ErrorCode, JoinRole, NodeAction, NodeChange, NodeLabelChanges,
-    NotificationEvent, NotificationLevel, NotificationMessage, StackDeployEvent, StackHealth,
-    SwarmInit, SwarmJoin, SwarmView,
+    Api, ApiClient, Change, ErrorCode, Follow, JoinRole, NodeAction, NodeChange, NodeLabelChanges,
+    NotificationEvent, NotificationLevel, NotificationMessage, Shown, StackDeployEvent,
+    StackHealth, SwarmInit, SwarmJoin, SwarmView,
 };
 use hangar_core::{Docker, PasswordHash, Runtime};
 use hangar_server::{App, Settings};
@@ -1144,4 +1145,107 @@ async fn gives_the_join_commands_never_to_be_stored() {
             .worker
             .starts_with("docker swarm join --token SWMTKN-w ")
     );
+}
+
+/// The next change of the swarm that `changes` tells, within [`PATIENCE`]: the stream tells the other values too.
+async fn swarm_change(changes: &mut quoll::Events<Change>) -> Change {
+    tokio::time::timeout(PATIENCE, async {
+        loop {
+            let change = changes
+                .next()
+                .await
+                .expect("the stream goes on")
+                .expect("a change");
+
+            if change.shown == Shown::Swarm {
+                return change;
+            }
+        }
+    })
+    .await
+    .expect("a change of the swarm")
+}
+
+#[tokio::test]
+async fn tells_the_swarm_at_the_version_of_the_next_read_when_an_app_that_runs_in_it_is_installed()
+{
+    let fixture = Fixture::new();
+    let (_daemon, docker_host) = FakeDaemon::serve().await;
+    let api = fixture.serve(&docker_host, "none").await;
+    let mut changes = api
+        .changes()
+        .follow(&Follow {
+            cards: Vec::new(),
+            swarm: true,
+        })
+        .await
+        .expect("followed");
+    let state = swarm_change(&mut changes).await;
+    let read = api.swarm().view().await.expect("the swarm");
+
+    assert_eq!(state.version.as_deref(), read.version(&Shown::Swarm));
+
+    api.store().install("gamma").await.expect("installed");
+
+    let installed = swarm_change(&mut changes).await;
+    let read = api.swarm().view().await.expect("the swarm");
+    let SwarmView::Manager(cluster) = &read.value else {
+        panic!("a manager's view");
+    };
+
+    assert!(
+        cluster
+            .stacks
+            .iter()
+            .any(|stack| stack.name == "gamma" && stack.manageable),
+        "gamma can run in the swarm"
+    );
+    assert_ne!(installed.version, state.version);
+    assert_eq!(installed.version.as_deref(), read.version(&Shown::Swarm));
+}
+
+#[tokio::test]
+async fn reads_the_swarm_of_a_worker_or_a_node_outside_one_without_waiting_for_the_store_s_apps() {
+    for info in [
+        json!({ "Swarm": { "LocalNodeState": "active", "ControlAvailable": false } }),
+        json!({ "Swarm": { "LocalNodeState": "inactive" } }),
+    ] {
+        let fixture = Fixture::new();
+        let (daemon, docker_host) = FakeDaemon::serve().await;
+        let delta = fixture.data.join("app-store/store/delta");
+        let compose = delta.join("compose.yml");
+
+        daemon.on("GET /info", &info);
+        // An app whose `compose.yml` is a pipe no one writes: the apps' load waits on it, as on a slow disk.
+        fs::create_dir_all(&delta).expect("created");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&compose)
+                .status()
+                .expect("mkfifo runs")
+                .success()
+        );
+
+        let api = fixture.serve(&docker_host, "none").await;
+        let read = tokio::time::timeout(PATIENCE, api.swarm().view()).await;
+
+        // The load let go, and the pipe made a file, so that the runtime stops.
+        tokio::task::spawn_blocking(move || {
+            fs::write(&compose, "services: {}\n").expect("written");
+            fs::remove_file(&compose).expect("removed");
+        })
+        .await
+        .expect("written");
+
+        let read = read
+            .unwrap_or_else(|_| panic!("{info}: the swarm read waited for the apps"))
+            .expect("the swarm");
+
+        assert!(
+            !matches!(read.value, SwarmView::Manager(_)),
+            "{info}: {:?}",
+            read.value
+        );
+        assert!(read.version(&Shown::Swarm).is_some(), "{info}");
+    }
 }

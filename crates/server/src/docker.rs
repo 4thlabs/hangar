@@ -188,11 +188,21 @@ impl DockerState {
         Arc::clone(&self.registry())
     }
 
-    /// Keeps what the registries served at an image check, and tells it as [`DockerChange::Images`]: the next read of
-    /// the apps says which have an update.
+    /// Keeps what the registries served at an image check, and tells it as [`DockerChange::Images`] when it serves other
+    /// digests: the next read of the apps says which have an update. A check that finds the same digests tells nothing,
+    /// as no read changes.
     pub(crate) fn keep_registry_digests(&self, digests: RegistryDigests) {
-        *self.registry() = Arc::new(digests);
-        self.changes.send(DockerChange::Images);
+        let has_changed = {
+            let mut registry = self.registry();
+            let has_changed = !registry.served().eq(digests.served());
+
+            *registry = Arc::new(digests);
+            has_changed
+        };
+
+        if has_changed {
+            self.changes.send(DockerChange::Images);
+        }
     }
 
     /// Tells what follows the changes of what the server keeps of Docker that `change` happened, as a compose batch
@@ -434,10 +444,13 @@ mod tests {
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
     use axum::routing::get;
-    use futures::StreamExt;
-    use hangar_api::Shown;
-    use hangar_core::{ComposeContainers, ContainerState, Docker, RegistryDigests, Runtime};
+    use futures::{FutureExt, StreamExt};
+    use hangar_api::{Change, Shown};
+    use hangar_core::{
+        ComposeContainers, ContainerState, Docker, RegistryDigests, RunningImage, Runtime,
+    };
     use serde_json::{Value, json};
+    use tokio::sync::Notify;
     use tokio::sync::broadcast::error::TryRecvError;
 
     use super::{DockerChange, DockerChanges, DockerState};
@@ -468,6 +481,15 @@ mod tests {
 
     /// The state of a server on a daemon served on port 0 that lists `containers`, with the data directory `dir`.
     async fn state(dir: &tempfile::TempDir, containers: &Containers) -> Arc<DockerState> {
+        state_asked(dir, containers, Arc::default()).await
+    }
+
+    /// [`state`], the daemon notifying `images_asked` when it is asked its images, which it never lists.
+    async fn state_asked(
+        dir: &tempfile::TempDir,
+        containers: &Containers,
+        images_asked: Arc<Notify>,
+    ) -> Arc<DockerState> {
         let router = axum::Router::new()
             .route(
                 "/v1.44/containers/json",
@@ -493,7 +515,14 @@ mod tests {
                 get(|| async { Json(json!({ "RestartCount": 0 })) }),
             )
             // A daemon that never lists its images.
-            .route("/v1.44/images/json", get(std::future::pending::<()>))
+            .route(
+                "/v1.44/images/json",
+                get(move || {
+                    images_asked.notify_one();
+
+                    std::future::pending::<()>()
+                }),
+            )
             .with_state(Arc::clone(containers));
         let url = quoll::test::spawn(router).await;
         let docker = Docker::with_host(&url.replace("http://", "tcp://")).expect("a client");
@@ -649,7 +678,8 @@ mod tests {
             .expect("linked");
 
         let containers = Arc::new(Mutex::new(alpha("running")));
-        let state = state(&dir, &containers).await;
+        let images_asked = Arc::new(Notify::new());
+        let state = state_asked(&dir, &containers, Arc::clone(&images_asked)).await;
         let served = state.containers().await.expect("the containers");
         let registry: RegistryDigests = [("nginx:alpine".to_owned(), "sha256:new".to_owned())]
             .into_iter()
@@ -664,7 +694,8 @@ mod tests {
             async move { state.projects().await }
         });
 
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        // Asked once the read took the containers and the registry's digests.
+        images_asked.notified().await;
         *containers.lock().expect("no test panics with the lock") = alpha("exited");
         state.settle().await;
         state.keep_registry_digests(
@@ -737,5 +768,216 @@ mod tests {
             Err(TryRecvError::Empty),
             "a failure changes none"
         );
+    }
+
+    #[tokio::test]
+    async fn tells_an_image_check_that_finds_the_same_digests_nothing() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let containers = Arc::new(Mutex::new(alpha("running")));
+        let state = state(&dir, &containers).await;
+        let mut told = state.subscribe();
+        let running = [RunningImage {
+            project: "alpha".to_owned(),
+            service: "web".to_owned(),
+            image: "nginx:alpine".to_owned(),
+            image_id: "sha256:config".to_owned(),
+            digests: Vec::new(),
+            is_built_here: false,
+        }];
+        let answered = |digest: &str| -> RegistryDigests {
+            [("nginx:alpine".to_owned(), digest.to_owned())]
+                .into_iter()
+                .collect()
+        };
+        let first = RegistryDigests::default().refreshed(answered("sha256:new"), &running);
+        let again = first.refreshed(answered("sha256:new"), &running);
+        let newer = again.refreshed(answered("sha256:newer"), &running);
+
+        assert_ne!(first, again, "another check, of the same digests");
+
+        state.keep_registry_digests(first);
+        assert_eq!(told.try_recv(), Ok(DockerChange::Images));
+
+        let version = state.images_version(None);
+
+        state.keep_registry_digests(again);
+        assert_eq!(told.try_recv(), Err(TryRecvError::Empty), "nothing told");
+        assert_eq!(state.images_version(None), version, "the same version");
+
+        state.keep_registry_digests(newer);
+        assert_eq!(told.try_recv(), Ok(DockerChange::Images));
+        assert_ne!(state.images_version(None), version);
+    }
+
+    /// Links `id`, an app of the store of `dir`, as installed, or unlinks it.
+    fn link(dir: &tempfile::TempDir, id: &str, linked: bool) {
+        let link = dir.path().join("app-installed").join(id);
+
+        if linked {
+            std::os::unix::fs::symlink(dir.path().join("app-store/store").join(id), &link)
+                .expect("linked");
+        } else {
+            std::fs::remove_file(&link).expect("unlinked");
+        }
+    }
+
+    /// Writes `hangar.yml` of the store of `dir` as `text`, or removes it.
+    fn write_config(dir: &tempfile::TempDir, text: Option<&str>) {
+        let file = dir.path().join("app-store/config/hangar.yml");
+
+        match text {
+            Some(text) => std::fs::write(file, text).expect("written"),
+            None => std::fs::remove_file(file).expect("removed"),
+        }
+    }
+
+    /// What `told` tells at once, the last of it in `last`: once the store's values are reloaded, what a follower is
+    /// told of them is ready.
+    fn told_at_once(told: &mut crate::changes::Told, last: &mut Option<Change>) {
+        while let Some(Some(change)) = told.next().now_or_never() {
+            *last = Some(change);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tells_the_containers_at_the_version_of_the_next_read_through_every_state_of_hangar_yml()
+     {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+
+        // A cloned store with no `hangar.yml`, two apps in `store/`, none installed.
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        std::fs::create_dir_all(store.join("config")).expect("created");
+        std::fs::create_dir_all(dir.path().join("app-installed")).expect("created");
+
+        for id in ["alpha", "beta"] {
+            std::fs::create_dir_all(store.join("store").join(id)).expect("created");
+            std::fs::write(
+                store.join("store").join(id).join("compose.yml"),
+                "services:\n  web:\n    image: nginx:alpine\n",
+            )
+            .expect("written");
+        }
+
+        let containers = Arc::new(Mutex::new(alpha("running")));
+        let state = state(&dir, &containers).await;
+        let mut told =
+            crate::changes::containers_told(state.containers_changes(), state.files.apps_changes());
+        let mut last = Some(told.next().await.expect("the state"));
+        let whole = "categories:\n  - { name: Media, color: blue, stacks: [alpha, beta] }\n";
+        let edited = "categories:\n  - { name: Films, color: blue, stacks: [alpha, beta] }\n";
+        let invalid = "categories: [";
+        // Each step, what it changes, and the apps the next read lists: a read and the stream are checked at each.
+        type Step = (
+            &'static str,
+            Box<dyn Fn(&tempfile::TempDir)>,
+            &'static [&'static str],
+        );
+        let steps: Vec<Step> = vec![
+            ("0 not there, opened", Box::new(|_| {}), &[]),
+            (
+                "1 not there, alpha installed",
+                Box::new(|dir| link(dir, "alpha", true)),
+                &["alpha"],
+            ),
+            (
+                "2 not there, alpha uninstalled",
+                Box::new(|dir| link(dir, "alpha", false)),
+                &[],
+            ),
+            (
+                "3 empty, alpha installed",
+                Box::new(|dir| {
+                    write_config(dir, Some(""));
+                    link(dir, "alpha", true);
+                }),
+                &["alpha"],
+            ),
+            (
+                "4 empty, beta installed",
+                Box::new(|dir| link(dir, "beta", true)),
+                &["alpha", "beta"],
+            ),
+            (
+                "5 invalid, never whole",
+                Box::new(move |dir| write_config(dir, Some(invalid))),
+                &["alpha", "beta"],
+            ),
+            (
+                "6 whole",
+                Box::new(move |dir| write_config(dir, Some(whole))),
+                &["alpha", "beta"],
+            ),
+            (
+                "7 whole, beta uninstalled",
+                Box::new(|dir| link(dir, "beta", false)),
+                &["alpha"],
+            ),
+            (
+                "8 empty after whole, beta installed",
+                Box::new(|dir| {
+                    write_config(dir, Some(""));
+                    link(dir, "beta", true);
+                }),
+                &["alpha", "beta"],
+            ),
+            (
+                "9 not there after whole, alpha uninstalled",
+                Box::new(|dir| {
+                    write_config(dir, None);
+                    link(dir, "alpha", false);
+                }),
+                &["beta"],
+            ),
+            (
+                "10 invalid after whole, alpha installed",
+                Box::new(move |dir| {
+                    write_config(dir, Some(invalid));
+                    link(dir, "alpha", true);
+                }),
+                &["alpha", "beta"],
+            ),
+            (
+                "11 whole again, edited",
+                Box::new(move |dir| write_config(dir, Some(edited))),
+                &["alpha", "beta"],
+            ),
+            (
+                "12 whole, alpha uninstalled",
+                Box::new(|dir| link(dir, "alpha", false)),
+                &["beta"],
+            ),
+        ];
+        let mut differ = Vec::new();
+
+        for (step, change, apps) in &steps {
+            change(&dir);
+            state.files.changed().await;
+            told_at_once(&mut told, &mut last);
+
+            let told = last.as_ref().expect("told");
+            let read = match state.projects().await {
+                Ok(read) => read,
+                Err(error) => {
+                    differ.push(format!("{step}: the read failed, {error}"));
+                    continue;
+                }
+            };
+            let listed: Vec<&str> = read.value.iter().map(|app| app.name.as_str()).collect();
+
+            if listed != *apps {
+                differ.push(format!("{step}: listed {listed:?}, not {apps:?}"));
+            }
+
+            if told.failing || told.version.as_deref() != read.version(&Shown::Containers) {
+                differ.push(format!(
+                    "{step}: told {:?}, read {:?}",
+                    told.version,
+                    read.version(&Shown::Containers)
+                ));
+            }
+        }
+
+        assert!(differ.is_empty(), "{differ:#?}");
     }
 }

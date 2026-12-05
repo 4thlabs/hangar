@@ -44,6 +44,12 @@ All notable changes to Hangar are written in this file. The format follows
   `failing` only while its route fails, the server serving no value of it: a reload that fails while a value is still
   served is told nothing, as a card or the swarm through its service's outage. The containers are `failing` too while
   the store's apps cannot be read, and are not told for a change to an app that is not installed (#297).
+- The store's apps stay current while `hangar.yml` is not whole: an install or an uninstall while it is being written,
+  or missing from a cloned store, is listed at once, with the last whole `hangar.yml`'s categories, or none before any.
+  An invalid `hangar.yml` that follows a missing or empty one keeps the apps last listed, as it does after a whole one.
+  The swarm's version covers the stacks it marks manageable, so installing an app that can run in the swarm tells
+  `/cluster`; a worker's swarm read no longer waits for the store's apps. An image check that finds the same digests
+  tells nothing. A card's event names its read, beside its service and widget (#297).
 - Hangar is built on quoll v0.15.0, and `cargo quoll` is installed at that tag. A card whose reloads fail is tried
   again within 10 minutes at most, rather than within its `ttl`. The containers, the images or the overview, when their
   first load fails, are tried again by quoll-cache until one succeeds, and each failure is logged at warn. So is a file

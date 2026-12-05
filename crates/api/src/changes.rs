@@ -123,22 +123,6 @@ pub enum ShownCard {
 }
 
 impl ShownCard {
-    /// Its service, as its route and [`Shown::Card`] name it: `finnhub`, `tcg-collector`.
-    pub fn service(&self) -> &'static str {
-        match self {
-            Self::Backrest { .. } => "backrest",
-            Self::Beszel { .. } => "beszel",
-            Self::Finnhub { .. } => "finnhub",
-            Self::Forgejo { .. } => "forgejo",
-            Self::Frigate { .. } => "frigate",
-            Self::Github { .. } => "github",
-            Self::Gluetun { .. } => "gluetun",
-            Self::Jellyfin { .. } => "jellyfin",
-            Self::Miniflux { .. } => "miniflux",
-            Self::TcgCollector { .. } => "tcg-collector",
-        }
-    }
-
     /// The key of its placement.
     pub fn widget(&self) -> &str {
         match self {
@@ -152,14 +136,6 @@ impl ShownCard {
             | Self::Jellyfin { widget, .. }
             | Self::Miniflux { widget, .. }
             | Self::TcgCollector { widget, .. } => widget,
-        }
-    }
-
-    /// What the stream names it.
-    pub fn shown(&self) -> Shown {
-        Shown::Card {
-            service: self.service().to_owned(),
-            widget: self.widget().to_owned(),
         }
     }
 }
@@ -179,13 +155,9 @@ pub enum Shown {
     Batches,
     /// The swarm, its nodes and its stacks.
     Swarm,
-    /// A card: `service` as its route names it (`finnhub`, `tcg-collector`), `widget` its placement's key.
-    Card {
-        /// The service.
-        service: String,
-        /// The placement's key.
-        widget: String,
-    },
+    /// A card, as a body of [`Follow`] names it: its service as its route names it (`finnhub`, `tcg-collector`), its
+    /// placement's key and its read. Two reads of one widget are two cards, each with its own version.
+    Card(ShownCard),
 }
 
 /// What the stream tells of a value: read it again, unless its route fails, which the page marks.

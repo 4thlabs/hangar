@@ -122,7 +122,9 @@ impl Card for Frigate {
 
     const NAME: &'static str = "Frigate";
 
-    const SERVICE: &'static str = "frigate";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::Frigate { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {

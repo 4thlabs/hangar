@@ -67,7 +67,9 @@ impl Card for Miniflux {
 
     const NAME: &'static str = "Miniflux";
 
-    const SERVICE: &'static str = "miniflux";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::Miniflux { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {

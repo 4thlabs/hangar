@@ -83,7 +83,9 @@ impl Card for Finnhub {
 
     const NAME: &'static str = "Finnhub";
 
-    const SERVICE: &'static str = "finnhub";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::Finnhub { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<&'a [String]> {
         match found {

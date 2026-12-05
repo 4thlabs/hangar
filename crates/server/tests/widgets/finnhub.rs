@@ -588,10 +588,7 @@ async fn tells_nothing_of_a_card_s_failed_reloads_while_it_is_served_and_a_new_s
     }))
     .expect("a body");
     let served = server.api().services().finnhub(&key, read).await?;
-    let version = served.version(&Shown::Card {
-        service: "finnhub".to_owned(),
-        widget: key.clone(),
-    });
+    let version = served.version(&Shown::Card(request.cards[0].clone()));
 
     let mut changes = server.api().changes().follow(&request).await?;
     let state = card_change(&mut changes).await;

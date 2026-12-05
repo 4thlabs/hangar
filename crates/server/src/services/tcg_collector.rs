@@ -89,7 +89,9 @@ impl CardOf for TcgCollector {
 
     const NAME: &'static str = "tcg-collector";
 
-    const SERVICE: &'static str = "tcg-collector";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::TcgCollector { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<(u16, &'a [FollowedCard])> {
         match found {

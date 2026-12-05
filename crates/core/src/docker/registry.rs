@@ -33,7 +33,7 @@ const TOO_MANY_REQUESTS: u16 = 429;
 ///
 /// assert!(registry.outdated(&[running]).contains("alpha"));
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RegistryDigests {
     by_reference: BTreeMap<String, Served>,
     /// The references a check asked and got no digest for: the registry could not be reached, did not answer in
@@ -44,7 +44,7 @@ pub struct RegistryDigests {
 }
 
 /// What a registry served for a reference, and the number of the check that asked it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Served {
     digest: String,
     check: u64,
@@ -67,6 +67,14 @@ impl RegistryDigests {
         self.by_reference
             .get(reference)
             .map(|served| served.digest.as_str())
+    }
+
+    /// The digest served for each reference a check answered, in the order of the references: what a reader takes of
+    /// them, whichever check answered each.
+    pub fn served(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.by_reference
+            .iter()
+            .map(|(reference, served)| (reference.as_str(), served.digest.as_str()))
     }
 
     /// How many references it holds a digest of.

@@ -9,10 +9,12 @@
 //! date with a value while they equal the version told. No state is kept for it: an equal content has an equal
 //! version, whichever load kept it.
 
+use std::collections::BTreeSet;
 use std::future::ready;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
+use futures::future::Either;
 use futures::stream::{self, BoxStream};
 use futures::{FutureExt, Stream, StreamExt};
 use hangar_api::{Change, ChangesServer, ComposeBatch, Follow, Shown, ShownVersion};
@@ -27,10 +29,14 @@ use crate::App;
 use crate::auth::SignedIn;
 use crate::compose::ComposeState;
 use crate::docker::{DockerChange, DockerState};
-use crate::store_files::{Apps, StoreFiles};
+use crate::store_files::Apps;
+use crate::swarm::SwarmState;
 
 /// What tells one value, or a few, to a follow stream.
 pub(crate) type Told = BoxStream<'static, Change>;
+
+/// What a read of a value is served, as its [`Changes`] tells it: the value, or the error of its last load.
+pub(crate) type Served<V> = std::result::Result<V, quoll_cache::Error>;
 
 /// The version of `value`: a hash of its content, by its `Hash`, which is consistent with its `PartialEq`. Equal for
 /// equal contents, within a build of the server: another may hash otherwise, which costs a page one read per value.
@@ -52,13 +58,14 @@ pub(crate) fn containers_version(
     version(&(containers, installed, categories))
 }
 
-/// The version of [`Shown::Images`]: the image `digests` read, `None` when a read did not get them in time, and what
-/// the `registry` served at the image checks. Before the first check no app shows an update, whatever the digests: a
-/// read takes none then, and neither does its version.
+/// The version of [`Shown::Images`]: the image `digests` read, `None` when a read did not get them in time, and the
+/// digests the `registry` served at the image checks, not which check served them. Before the first check no app shows
+/// an update, whatever the digests: a read takes none then, and neither does its version.
 pub(crate) fn images_version(digests: Option<&ImageDigests>, registry: &RegistryDigests) -> String {
     let digests = digests.filter(|_| !registry.is_empty());
+    let served: Vec<(&str, &str)> = registry.served().collect();
 
-    version(&(digests, registry))
+    version(&(digests, served))
 }
 
 /// The version of [`Shown::Overview`].
@@ -71,9 +78,10 @@ pub(crate) fn batches_version(batches: &[ComposeBatch]) -> String {
     version(batches)
 }
 
-/// The version of [`Shown::Swarm`].
-pub(crate) fn swarm_version(swarm: &SwarmView) -> String {
-    version(swarm)
+/// The version of [`Shown::Swarm`]: the `swarm`, and the stacks the reads mark `manageable`, which the store's apps
+/// say.
+pub(crate) fn swarm_version(swarm: &SwarmView, manageable: &BTreeSet<String>) -> String {
+    version(&(swarm, manageable))
 }
 
 /// The version of a [`Shown::Card`]: the `card` as its route answers it.
@@ -90,9 +98,7 @@ pub(crate) fn shown_version(shown: Shown, version: String) -> ShownVersion {
 /// it can: the value served, failing or not, or the error of its last load when none is. `None` while its first load
 /// runs. A peek of a key already followed, for a change told by another source: a read of the cache would ask a load
 /// at once of a value it does not serve, past the wait of its failures.
-pub(crate) fn state_now<V: Clone>(
-    mut changes: Changes<V>,
-) -> Option<std::result::Result<V, quoll_cache::Error>> {
+pub(crate) fn state_now<V: Clone>(mut changes: Changes<V>) -> Option<Served<V>> {
     changes.next().now_or_never().flatten()
 }
 
@@ -112,7 +118,7 @@ where
 /// What a read of the value that `changes` follows is served, at each change, as quoll-cache tells it.
 fn served<V: Clone + Send + Sync + 'static>(
     changes: Changes<V>,
-) -> impl Stream<Item = std::result::Result<V, quoll_cache::Error>> + Send + 'static {
+) -> impl Stream<Item = Served<V>> + Send + 'static {
     stream::unfold(changes, |mut changes| async move {
         let next = changes.next().await?;
 
@@ -123,7 +129,7 @@ fn served<V: Clone + Send + Sync + 'static>(
 /// The change of `shown` that `served` tells: the `version` of the value a read is served, or `failing` when none is.
 fn told_of<V>(
     shown: Shown,
-    served: std::result::Result<V, quoll_cache::Error>,
+    served: Served<V>,
     version: impl FnOnce(&V) -> Option<String>,
 ) -> Change {
     Change {
@@ -134,63 +140,85 @@ fn told_of<V>(
 }
 
 /// What tells [`Shown::Containers`]: the `containers`, and the store's `apps` that the reads take with them, each as a
-/// read is served it, the apps through [`StoreFiles::or_core`] as [`StoreFiles::apps`] reads them. Once both have
-/// told what they serve, each change of either that changes what the reads answer: the version of both, or `failing`
-/// while either is not served, as the reads then fail. A change of an app that is not installed tells nothing.
+/// read is served it: the version of both, or `failing` while either is not served, as the reads then fail. A change
+/// of an app that is not installed tells nothing.
 pub(crate) fn containers_told(
     containers: Changes<Arc<ComposeContainers>>,
     apps: Changes<Arc<Apps>>,
 ) -> Told {
-    let containers = served(containers).map(ServedContainers::Containers);
-    let apps = served(apps).map(|apps| ServedContainers::Apps(StoreFiles::or_core(apps)));
+    told_of_both(Shown::Containers, containers, apps, |containers, apps| {
+        let (containers, apps) = (containers.as_ref().ok()?, apps.as_ref().ok()?);
 
-    stream::select(containers, apps)
-        .scan(ContainersServed::default(), |served, next| {
-            ready(Some(served.told(next)))
+        Some(containers_version(
+            containers,
+            &apps.installed(),
+            &apps.config.categories,
+        ))
+    })
+}
+
+/// What tells `shown`, a value built from two that `first` and `second` follow, each as a read is served it: once both
+/// have told what they serve, each change of either that changes the `version` of what the reads answer, `None` while
+/// they fail.
+pub(crate) fn told_of_both<A, B, F>(
+    shown: Shown,
+    first: Changes<A>,
+    second: Changes<B>,
+    version: F,
+) -> Told
+where
+    A: Clone + Send + Sync + 'static,
+    B: Clone + Send + Sync + 'static,
+    F: Fn(&Served<A>, &Served<B>) -> Option<String> + Send + 'static,
+{
+    let first = served(first).map(Either::Left);
+    let second = served(second).map(Either::Right);
+
+    stream::select(first, second)
+        .scan(BothServed::default(), move |both, next| {
+            ready(Some(both.told(&shown, next, &version)))
         })
         .filter_map(ready)
         .boxed()
 }
 
-/// What one of the two values of [`Shown::Containers`] tells a follower it serves.
-enum ServedContainers {
-    Containers(std::result::Result<Arc<ComposeContainers>, quoll_cache::Error>),
-    Apps(std::result::Result<Arc<Apps>, quoll_cache::Error>),
-}
-
-/// What the two followers of [`containers_told`] told last, and the change it told from them: a follower's own `seen`,
+/// What the two followers of [`told_of_both`] told last, and the change it told from them: a follower's own `seen`,
 /// for two values, dropped with the stream.
-#[derive(Default)]
-struct ContainersServed {
-    containers: Option<std::result::Result<Arc<ComposeContainers>, quoll_cache::Error>>,
-    apps: Option<std::result::Result<Arc<Apps>, quoll_cache::Error>>,
+struct BothServed<A, B> {
+    first: Option<Served<A>>,
+    second: Option<Served<B>>,
     told: Option<Change>,
 }
 
-impl ContainersServed {
-    /// The change that `next` makes, none while one of the two has told nothing yet, or when what the reads answer
-    /// stays the same.
-    fn told(&mut self, next: ServedContainers) -> Option<Change> {
+impl<A, B> Default for BothServed<A, B> {
+    fn default() -> Self {
+        Self {
+            first: None,
+            second: None,
+            told: None,
+        }
+    }
+}
+
+impl<A, B> BothServed<A, B> {
+    /// The change of `shown` that `next` makes, at the `version` of both: none while one of the two has told nothing
+    /// yet, or when what the reads answer stays the same.
+    fn told(
+        &mut self,
+        shown: &Shown,
+        next: Either<Served<A>, Served<B>>,
+        version: impl Fn(&Served<A>, &Served<B>) -> Option<String>,
+    ) -> Option<Change> {
         match next {
-            ServedContainers::Containers(containers) => self.containers = Some(containers),
-            ServedContainers::Apps(apps) => self.apps = Some(apps),
+            Either::Left(first) => self.first = Some(first),
+            Either::Right(second) => self.second = Some(second),
         }
 
-        let change = match (self.containers.as_ref()?, self.apps.as_ref()?) {
-            (Ok(containers), Ok(apps)) => Change {
-                shown: Shown::Containers,
-                failing: false,
-                version: Some(containers_version(
-                    containers,
-                    &apps.installed(),
-                    &apps.config.categories,
-                )),
-            },
-            _ => Change {
-                shown: Shown::Containers,
-                failing: true,
-                version: None,
-            },
+        let version = version(self.first.as_ref()?, self.second.as_ref()?);
+        let change = Change {
+            shown: shown.clone(),
+            failing: version.is_none(),
+            version,
         };
 
         if self.told.as_ref() == Some(&change) {
@@ -231,9 +259,18 @@ impl App {
         ];
 
         if follow.swarm {
-            values.push(told(Shown::Swarm, docker.swarm_changes(), |swarm| {
-                Some(swarm_version(swarm))
-            }));
+            values.push(told_of_both(
+                Shown::Swarm,
+                docker.swarm_changes(),
+                self.store.files().apps_changes(),
+                |swarm, apps| {
+                    let swarm = swarm.as_ref().ok()?;
+                    let manageable =
+                        SwarmState::manageable(swarm, apps.as_ref().ok().map(Arc::as_ref))?;
+
+                    Some(swarm_version(swarm, &manageable))
+                },
+            ));
         }
 
         values.extend(self.services.follow(follow.cards).await);
@@ -307,6 +344,7 @@ impl ChangesServer for App {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::convert::Infallible;
     use std::sync::{Arc, Mutex};
 
@@ -542,7 +580,7 @@ mod tests {
             SwarmView::Worker {
                 managers: vec!["10.0.0.1:2377".to_owned()],
             },
-            swarm_version,
+            |swarm| swarm_version(swarm, &BTreeSet::new()),
         )
         .await;
     }

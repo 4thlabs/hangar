@@ -907,6 +907,43 @@ async fn streams_the_usage_of_an_app_linked_by_hand_while_it_is_followed() -> qu
 }
 
 #[tokio::test]
+async fn streams_the_usage_of_an_app_linked_by_hand_while_hangar_yml_is_not_there()
+-> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (_, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, _) = fixture.serve(docker(&docker_host)).await;
+
+    // Taken away once Ana is signed in, as while git or an editor writes it: the apps are listed with the defaults.
+    fs::remove_file(fixture.data.join("app-store/config/hangar.yml")).expect("removed");
+
+    let mut frames = server.api().docker().stats().await?;
+
+    assert!(
+        !next("a frame", &mut frames)
+            .await?
+            .containers
+            .contains_key(&beta_id())
+    );
+
+    std::os::unix::fs::symlink(
+        fixture.data.join("app-store/store/beta"),
+        fixture.data.join("app-installed/beta"),
+    )
+    .expect("linked");
+
+    within("beta's usage", async {
+        while !next("a frame", &mut frames)
+            .await
+            .expect("a frame")
+            .containers
+            .contains_key(&beta_id())
+        {}
+    })
+    .await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn gives_the_usage_of_the_whole_host() -> quoll::Result<()> {
     let fixture = Fixture::new();
     let (_, docker_host, _events) = FakeDaemon::serve().await;

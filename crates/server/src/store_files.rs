@@ -5,9 +5,12 @@
 //! One rule holds for every reader: a file of the store is read whole or not at all. A load that finds a file not
 //! there or empty, as git and editors leave it while they write it, fails with [`BeingWritten`], and one that finds it
 //! not parsing fails with its own error; either way quoll-cache keeps the last whole value, which every reader gets.
-//! Before any whole value, a reader gets none: no file of a store not cloned yet declares anything. A reader that shows
-//! takes the value kept, `config()`, `users()`, `env()` or `apps()`; a decision that acts loads it from the disk first,
-//! `config_now()`, `users_now()`, `env_now()` or `apps_now()`, and takes the last whole value when that load fails.
+//! Before any whole value, a reader gets none: no file of a store not cloned yet declares anything. The apps are no
+//! file: they are listed from `store/` and `app-installed/` with the `hangar.yml` of the disk, or, while it is not
+//! whole, with the one its value serves, so a change of the apps is a value of its own, never a failure that carries
+//! one. A reader that shows takes the value kept, `config()`, `users()`, `env()` or `apps()`; a decision that acts
+//! loads it from the disk first, `config_now()`, `users_now()`, `env_now()` or `apps_now()`, and takes the last whole
+//! value when that load fails.
 //!
 //! A change is seen two ways. A watcher of the data directory sees the writers outside the server, the CLI, git, an
 //! editor over SSH, within moments: the data directory itself and `app-installed/`, not recursive, and `app-store/`
@@ -103,22 +106,11 @@ struct BeingWritten {
     path: PathBuf,
 }
 
-/// What the load of the apps fails with while `hangar.yml` is not there or empty, as while it is written: their last
-/// read with a whole `hangar.yml` stands. It carries what the core gives meanwhile, the defaults for `hangar.yml` and
-/// the apps of `store/`, which a reader takes while no such read is kept. No reader sees it: [`StoreFiles`] gives the
-/// last read with a whole `hangar.yml`, or the core's.
-#[derive(Debug, thiserror::Error)]
-#[error("{} is not there or empty, as while it is written: the apps last read with it whole are kept", path.display())]
-struct AppsBeingWritten {
-    path: PathBuf,
-    core: Arc<Apps>,
-}
-
 /// What the load of the apps fails with when `hangar.yml`, which they are read with, cannot be read: told apart from a
 /// failure of the apps themselves, as its code is the file's.
 #[derive(Debug, thiserror::Error)]
 #[error("hangar.yml cannot be read")]
-struct ConfigFailed(#[source] StoreError);
+struct ConfigFailed(#[source] quoll_cache::Error);
 
 /// What a load of a file fails with: the store's error, [`BeingWritten`], or the one of a value it waited for.
 pub(crate) type LoadFailure = Box<dyn StdError + Send + Sync>;
@@ -188,9 +180,13 @@ impl StoreFiles {
             .expire_after(INFORMER)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_env(&store).await });
         let apps: Cache<Arc<Apps>> = Cache::builder()
-            .source(store)
+            .source(&(Arc::clone(store), config.clone()))
             .expire_after(INFORMER)
-            .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_apps(&store).await });
+            .build(
+                |(store, config): (Arc<Store<Runtime>>, Cache<Arc<Config>>), _| async move {
+                    Self::read_apps(&store, &config).await
+                },
+            );
 
         Values {
             config,
@@ -242,33 +238,29 @@ impl StoreFiles {
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
     }
 
-    /// The store's apps, with the `hangar.yml` they are read from, from the disk, not from its value: the one copy of
-    /// it for the readers of both, which the value, loaded at another time, may not be. An app the store shares is no
-    /// app. `store/` is listed whenever it is there, and an app whose `compose.yml` does not read is skipped and
-    /// logged, the others current: the rule of the whole file is `hangar.yml`'s, not an app's.
+    /// The store's apps, with the `hangar.yml` they are read from: from the disk, not from its value, the one copy of
+    /// it for the readers of both, which the value, loaded at another time, may not be. While the file is not whole,
+    /// not there, empty or not parsing, the apps are read with the one `config` serves instead: its last whole one, or
+    /// the defaults while none was read whole and the file is not there or empty. The apps are a value either way,
+    /// current with `store/` and `app-installed/`. An app the store shares is no app. `store/` is listed whenever it
+    /// is there, and an app whose `compose.yml` does not read is skipped and logged, the others current: the rule of
+    /// the whole file is `hangar.yml`'s, not an app's.
     ///
     /// # Errors
     ///
-    /// [`AppsBeingWritten`] while `hangar.yml` is not there or empty, with what the core gives meanwhile; the store's
-    /// error, or [`ConfigFailed`], when a file cannot be read.
-    async fn read_apps(store: &Store<Runtime>) -> Result<Arc<Apps>, LoadFailure> {
-        let (config, written) = match Self::read_config(store).await {
-            Ok(config) => (config, None),
-            Err(error) => match error.downcast::<BeingWritten>() {
-                Ok(written) => (Config::default(), Some(written.path)),
-                Err(error) => return Err(Self::config_failed(error)),
-            },
+    /// [`ConfigFailed`] when `hangar.yml` is not whole and `config` serves none, as one that does not parse before any
+    /// whole one; the store's error when `store/` or `app-installed/` cannot be read.
+    async fn read_apps(
+        store: &Store<Runtime>,
+        config: &Cache<Arc<Config>>,
+    ) -> Result<Arc<Apps>, LoadFailure> {
+        let config = match Self::read_config(store).await {
+            Ok(config) => Arc::new(config),
+            Err(_) => Self::or_none(config.get().await).map_err(ConfigFailed)?,
         };
         let all = store.apps_with(&config).await?;
-        let apps = Arc::new(Apps {
-            config: Arc::new(config),
-            all,
-        });
 
-        match written {
-            None => Ok(apps),
-            Some(path) => Err(AppsBeingWritten { path, core: apps }.into()),
-        }
+        Ok(Arc::new(Apps { config, all }))
     }
 
     /// `hangar.yml`, read whole and parsed; the defaults before the store is cloned.
@@ -310,33 +302,10 @@ impl StoreFiles {
         Ok(Arc::new(Dotenv::parse(&source)))
     }
 
-    /// `error`, a failed read of `hangar.yml` by the apps, as [`ConfigFailed`] when it is the store's, so that its code
-    /// is the file's; [`BeingWritten`] as it is.
-    fn config_failed(error: LoadFailure) -> LoadFailure {
-        match error.downcast::<StoreError>() {
-            Ok(error) => ConfigFailed(*error).into(),
-            Err(error) => error,
-        }
-    }
-
     /// `read`, or none when it failed on a file being written with no whole value kept yet.
     fn or_none<V: Default>(read: Result<V, quoll_cache::Error>) -> Result<V, quoll_cache::Error> {
         match read {
             Err(error) if error.downcast_ref::<BeingWritten>().is_some() => Ok(V::default()),
-            read => read,
-        }
-    }
-
-    /// `read`, or what the core gives when it failed on a `hangar.yml` being written with no read of it whole kept yet:
-    /// the defaults for `hangar.yml`, and the apps of `store/`.
-    pub(crate) fn or_core(
-        read: Result<Arc<Apps>, quoll_cache::Error>,
-    ) -> Result<Arc<Apps>, quoll_cache::Error> {
-        match read {
-            Err(error) => match error.downcast_ref::<AppsBeingWritten>() {
-                Some(written) => Ok(Arc::clone(&written.core)),
-                None => Err(error),
-            },
             read => read,
         }
     }
@@ -425,15 +394,14 @@ impl StoreFiles {
         Self::or_none(Self::now(&self.values.env, ".env.global").await)
     }
 
-    /// The store's apps, none before it is cloned, with the `hangar.yml` they were read from: the last whole read, or
-    /// before it what the core gives, the defaults for a `hangar.yml` not there or empty and the apps of `store/`. An
-    /// app whose `compose.yml` does not read is skipped.
+    /// The store's apps, none before it is cloned, with the `hangar.yml` they were read from, its last whole one while
+    /// it is not whole, or the defaults before any. An app whose `compose.yml` does not read is skipped.
     ///
     /// # Errors
     ///
-    /// When `hangar.yml`, `store/` or `app-installed/` cannot be read, and they were never read whole.
+    /// When `store/` or `app-installed/` cannot be read, or `hangar.yml` does not parse, and the apps were never read.
     pub(crate) async fn apps(&self) -> Result<Arc<Apps>, quoll_cache::Error> {
-        Self::or_core(self.values.apps.get().await)
+        self.values.apps.get().await
     }
 
     /// The store's apps read from the disk now, or the last whole read: for a decision that acts on them, as the update
@@ -443,7 +411,7 @@ impl StoreFiles {
     ///
     /// As [`apps`](Self::apps).
     pub(crate) async fn apps_now(&self) -> Result<Arc<Apps>, quoll_cache::Error> {
-        Self::or_core(Self::now(&self.values.apps, "the store's apps").await)
+        Self::now(&self.values.apps, "the store's apps").await
     }
 
     /// What follows the store's apps, as the stats feed does: each read that differs from the one before it. The state
@@ -510,7 +478,7 @@ impl StoreFiles {
             .or_else(|| {
                 error
                     .downcast_ref::<ConfigFailed>()
-                    .map(|ConfigFailed(error)| error)
+                    .and_then(|ConfigFailed(error)| Self::store_error(error))
             })
             .or_else(|| {
                 error
