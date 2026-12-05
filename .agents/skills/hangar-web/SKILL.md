@@ -377,8 +377,9 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   body, only what changed. No `cancelRefetch`, no flag of a gap, no list of reads owed. `valueRead` turns off TanStack's
   reads again on a focus and on a reconnect for these reads: the stream opens again then. `staleAfter` gives filters:
   the swarm view by its key alone, which the containers do not make stale. A read in error holds no version, its data
-  kept or not. A 401 goes to `/login`; another 4xx is not posted again, and marks every value followed. A new value a
-  page follows is a field of `Follow`, a kind of `Change` and its read's `Versioned<T>`, never a second stream.
+  kept or not. A 401 goes to `/login`; another 4xx but a 408 or a 429 is not posted again on its own, and marks every
+  value followed. A new value a page follows is a field of `Follow`, a kind of `Change` and its read's `Versioned<T>`,
+  never a second stream.
 - The data no query holds (stats frames, log lines, compose output) stays in the hook's state.
 - No feed reads everything again as it opens: the follow stream's state reads again only what changed, by its versions,
   and the notifications resume from their cursor. A compose run or a deploy reads its batches or the swarm again as its

@@ -486,6 +486,25 @@ describe("useFollowChanges", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(calls("POST /api/follow")).toBe(1);
   });
+
+  it("posts its body again after a second when a proxy answers a 429, as for a lost stream, and marks nothing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const { calls, follow } = pages();
+    let isLimited = true;
+
+    network.use(http.post("*/api/follow", () => (isLimited ? problem(429, "too many requests") : undefined)));
+    renderAt("/apps");
+
+    await waitFor(() => expect(calls("POST /api/follow")).toBe(1));
+    isLimited = false;
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+    await followed(follow, 1);
+    await settle();
+    expect(calls("POST /api/follow")).toBe(2);
+    expect(screen.queryByText("Disconnected")).toBeNull();
+  });
 });
 
 // The family of a notice and a read that cross (#281's study, `versions/decision.md`): one case each, the reads counted
