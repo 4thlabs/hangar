@@ -8,7 +8,8 @@ export type LiveProject = ReturnType<typeof useLiveProject>;
 
 /**
  * The app `project` as Docker runs it: its read, read again as the follow stream says the containers changed, as every
- * Docker read is, and the live usage of its containers. One call feeds every piece of a page that shows them, so that the page opens one stream of each.
+ * Docker read is, and the live usage of its containers. One call feeds every piece of a page that shows them, so that
+ * the page opens one stream of each.
  *
  * `detail` is the read the page may show: none once a read failed, as TanStack keeps the last data after a read again
  * fails, which would read as what runs now. `isNotInstalled` tells the failure of an app that is not installed,

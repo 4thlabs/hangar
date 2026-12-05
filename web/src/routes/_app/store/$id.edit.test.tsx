@@ -592,6 +592,9 @@ describe("/store/$id/edit", () => {
       },
     });
 
+    // The server serves none of the Docker values either.
+    network.use(followFeed(() => ({ failing: true, version: null })).handler);
+
     renderAt("/store/alpha/edit");
 
     const panel = await servicesPanel();
@@ -615,6 +618,9 @@ describe("/store/$id/edit", () => {
         return running;
       },
     });
+
+    // The server serves none of the Docker values either, until it does: the Retry reads it.
+    network.use(followFeed(() => ({ failing: true, version: null })).handler);
 
     renderAt("/store/alpha/edit");
 

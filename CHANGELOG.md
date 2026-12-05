@@ -138,15 +138,17 @@ All notable changes to Hangar are written in this file. The format follows
 
 - The Docker pages, the swarm and the dashboard's cards are read again as they change: each tab follows one stream,
   `POST /api/follow`, which says when the server's value of what the page shows changed, and the page reads it then,
-  from the server's memory. A change made outside Hangar shows on the Docker pages as soon as the server has loaded
-  it, a batch started from another tab as it starts, and an open dashboard shows a card's new value as soon as the
-  server has it, a card shown being read again before its `ttl` runs out. The swarm is no longer read on a timer by
-  the page: the server reads it every 9 seconds while `/cluster` is open, and an open stack's tasks are still read
-  every 10 seconds. The stream is closed while the tab is hidden, so nothing calls a widget's API while no visible tab
-  shows its card. The page compares the version each event tells with the version its read holds, and reads again only
-  what differs: it reads each value once per load, and no change is lost, even one that comes while a read of it runs.
-  A stream lost connects again a second later, doubled up to 30 seconds, with no notice, and once back, as once a tab
-  is shown again, the page reads again only what changed meanwhile. A session that expired while the stream was open goes to the sign-in page (#281).
+  from the server's memory. A change made outside Hangar shows on the Docker pages as soon as the server has loaded it,
+  a batch started from another tab as it starts, and an open dashboard shows a card's new value as soon as the server
+  has it, a card shown being read again before its `ttl` runs out. The swarm is no longer read on a timer by the page:
+  the server reads it every 9 seconds while `/cluster` is open, and an open stack's tasks are still read every 10
+  seconds. The stream is closed while the tab is hidden, so nothing calls a widget's API while no visible tab shows its
+  card. The page compares the version each event tells with the version its read holds, and reads again only what
+  differs: it reads each value once per load, and no change is lost, even one that comes while a read of it runs. A
+  stream lost connects again a second later, doubled up to 30 seconds, with no notice, and once back, as once a tab is
+  shown again or the network is back, the page reads again only what changed meanwhile: TanStack's own reads again on a
+  focus or a reconnect are off for the values the stream follows. A session that expired while the stream was open goes
+  to the sign-in page (#281).
 
 ### Removed
 

@@ -13,9 +13,10 @@ import { staleAfter } from "./stale-after.ts";
  * and the swarm while a page shows it; the server tells the Docker values to every stream. It opens again as that
  * changes. Each event, its first ones the state of each value as it opens, says the version the server keeps of a
  * value, and each read the page holds says the version of each value it was built from: a read whose version differs
- * from the one told is read again, once it no longer fetches, and one equal to it is not. So a page reads each value
- * once per load, and after a gap, the stream lost or the tab hidden, only what changed meanwhile. A value whose route
- * fails keeps what it showed, with its mark (`DisconnectedMark`). A stream the server refuses with a 401 goes to
+ * from the one told is read again, once it no longer fetches, and one equal to it is not. TanStack does not read them
+ * again on its own as the tab is shown or the network is back (`valueRead`). So a page reads each value once per load,
+ * and after a gap, the stream lost, the tab hidden or the network gone, only what changed meanwhile. A value whose
+ * route fails keeps what it showed, with its mark (`DisconnectedMark`). A stream the server refuses with a 401 goes to
  * `/login`, as any read refused so.
  */
 export function useFollowChanges() {
@@ -75,8 +76,8 @@ function tell(queryClient: QueryClient, change: Change) {
 
   queryClient.setQueryData(followQueries.of(shown).queryKey, { failing: change.failing, version: change.version });
 
-  for (const queryKey of staleAfter(shown)) {
-    for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
+  for (const filters of staleAfter(shown)) {
+    for (const query of queryClient.getQueryCache().findAll(filters)) {
       void compare(queryClient, query, shown);
     }
   }
@@ -111,8 +112,8 @@ function versionOf(data: unknown, shown: Shown): string | undefined {
 }
 
 /**
- * Whether `data`, which the cache holds of any read, is the answer of a read a follow stream tells the changes of: those
- * `staleAfter` names are, by their routes, and their versions are as the contract types them.
+ * Whether `data`, which the cache holds of any read, is the answer of a read a follow stream tells the changes of:
+ * those `staleAfter` names are, by their routes, and their versions are as the contract types them.
  */
 function isVersioned(data: unknown): data is VersionedAnswer<unknown> {
   return typeof data === "object" && data !== null && "versions" in data && Array.isArray(data.versions);

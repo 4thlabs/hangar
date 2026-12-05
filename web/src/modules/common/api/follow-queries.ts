@@ -44,7 +44,9 @@ export const dockerShown = {
   overview: [{ kind: "overview" }],
 } as const satisfies Record<string, readonly Shown[]>;
 
-/** What the stream last told of a value: whether its route fails, and the version the server keeps, none if it fails. */
+/**
+ * What the stream last told of a value: whether its route fails, and the version the server keeps, none if it fails.
+ */
 export type Told = { failing: boolean; version: string | null };
 
 /** The key of what the stream last told of `shown`, apart from the server's reads. */
@@ -58,8 +60,8 @@ function followKey(shown: Shown) {
  */
 export const followQueries = {
   /**
-   * What the stream last told of `shown`, under a key apart from the server's reads: unknown until it tells it, and kept
-   * as it was while the stream is closed.
+   * What the stream last told of `shown`, under a key apart from the server's reads: unknown until it tells it, and
+   * kept as it was while the stream is closed.
    */
   of: (shown: Shown) => queryOptions<Told>({ queryKey: followKey(shown), queryFn: skipToken }),
 };

@@ -30,8 +30,8 @@ function serviceRead(card: ShownCardInput) {
 
 /**
  * The reads of the services the widgets show, one per service: each takes the placement's key and the read of its card,
- * the parts it shows, which `useServiceRead` gives back. Followed while active: the server keeps the card loaded and the
- * page's follow stream says when to read it again. Not asked again on a failure: the server has tried its service
+ * the parts it shows, which `useServiceRead` gives back. Followed while active: the server keeps the card loaded and
+ * the page's follow stream says when to read it again. Not asked again on a failure: the server has tried its service
  * twice already, and serves its last answer for ever, until the server restarts. A card with no answer yet shows its
  * error at once rather than seconds later; one that has data keeps it, as its `QueryRegion` does. Each gives its card
  * alone: the version it was built from stays in the cache's data.

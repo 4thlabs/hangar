@@ -278,9 +278,10 @@ Clarity beats cleverness and brevity.
   typed by the contract. An `Events` route is `feed<T>(path)`, on msw's `sse()`, or `events(items)` as the body of
   orval's handler for a stream that ends. One read with a `POST` that does not end, as the follow stream, is
   `postedFeed<T>(path, opening)`, which sends `opening(body)` as each stream opens: the shell's defaults answer the
-  follow stream with the state of each value its body names, as the server does, with no version, as the reads of
-  `versioned(value)` hold none, and a test that drives it adds `followFeed(stateOf?)`, waits for the opening it means with `followed(follow, opens)`, and sends with
-  `tell(follow, ...changes)`. `countCalls()` counts what the page called.
+  follow stream with the state of each value its body names, as the server does, each Docker value at `mockVersion`,
+  which the reads of `versioned(value)` hold, so the page compares each, and nothing of a card, whose read holds none.
+  A test that drives it adds `followFeed(stateOf?)`, waits for the opening it means with `followed(follow, opens)`, and
+  sends with `tell(follow, ...changes)`. `countCalls()` counts what the page called.
 - `FakeEventSource` (`mock/page.tsx`, put in place by `stubEventSource()`) is only for a test that drives a lost stream
   and its reconnection.
 - The clock is the fake timers' (`vi.useFakeTimers({ now })`), not a prop added for the test.

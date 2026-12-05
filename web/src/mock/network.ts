@@ -18,13 +18,27 @@ import {
 } from "#libs/api/mock";
 import { followedShown, shownCard, type Shown, type Told } from "#modules/common/api/follow-queries.ts";
 
+/** The version the tests' server keeps of each value it serves, unless a test says another. */
+export const mockVersion = "v1";
+
+/**
+ * What a read of the tests' server is built from by default: each Docker value, the batches and the swarm, at
+ * `mockVersion`, as its follow stream tells them by default. A read lists them all, whatever its route: the page looks
+ * up only the value it compares. None of a card, which its read names, and which no default knows.
+ */
+const mockVersions: ShownVersion[] = followedShown({ swarm: true }).flatMap((shown): ShownVersion[] =>
+  shown.kind === "card" ? [] : [{ ...shown, version: mockVersion }],
+);
+
 /**
  * The answer of a read a follow stream tells the changes of, for orval's handler of its route: `value`, built from the
- * values `versions` names, none by default. A resolver returns it, or `.then(versioned)` on its promise. A read that
- * holds no version of a value differs from any version the stream tells of it, so that a change told with one reads it
- * again, and a state told with none does not.
+ * values `versions` names, `mockVersions` by default. A resolver returns it, or `.then(versioned)` on its promise. A
+ * read that holds no version of a value differs from any version the stream tells of it, and is read again.
  */
-export function versioned<T>(value: T, versions: ShownVersion[] = []): { value: T; versions: ShownVersion[] } {
+export function versioned<T>(
+  value: T,
+  versions: ShownVersion[] = mockVersions,
+): { value: T; versions: ShownVersion[] } {
   return { value, versions };
 }
 
@@ -294,19 +308,26 @@ export function postedFeed<T>(path: string, opening: (body: unknown) => readonly
 }
 
 /**
- * The page's follow stream, `POST /api/follow`, which the test tells changes on, as the server does. Each stream opens
- * as the server's does, with the state of each value it follows, as `stateOf` gives it, by default none failing and
- * none with a version: the Docker values and the batches, the swarm when its body asks, and each card it names.
+ * What the tests' server tells of each value as a follow stream opens, unless a test says otherwise: each Docker value,
+ * the batches and the swarm served at `mockVersion`, which the reads of `versioned` hold, so that the page compares
+ * each and reads none again. Nothing yet of a card, whose read holds no version: a test that follows one says its
+ * state.
  */
-export function followFeed(stateOf: (shown: Shown) => Told = () => ({ failing: false, version: null })) {
-  return postedFeed<Change>("/api/follow", body => followedState(body, stateOf));
+function servedState(shown: Shown): Told | undefined {
+  return shown.kind === "card" ? undefined : { failing: false, version: mockVersion };
 }
 
 /**
- * The state the server tells first on a follow stream opened with `body`, each value as `stateOf` gives it. With no
- * version, as the reads of `versioned` hold none, the page compares nothing and reads nothing again.
+ * The page's follow stream, `POST /api/follow`, which the test tells changes on, as the server does. Each stream opens
+ * as the server's does, with the state of each value it follows that `stateOf` gives, `servedState` by default: the
+ * Docker values and the batches, the swarm when its body asks, and each card it names.
  */
-function followedState(body: unknown, stateOf: (shown: Shown) => Told): Change[] {
+export function followFeed(stateOf: (shown: Shown) => Told | undefined = servedState) {
+  return postedFeed<Change>("/api/follow", body => followedState(body, stateOf));
+}
+
+/** The state the server tells first on a follow stream opened with `body`, of each value `stateOf` gives one of. */
+function followedState(body: unknown, stateOf: (shown: Shown) => Told | undefined): Change[] {
   const swarm = typeof body === "object" && body !== null && "swarm" in body && body.swarm === true;
 
   const cards =
@@ -315,10 +336,16 @@ function followedState(body: unknown, stateOf: (shown: Shown) => Told): Change[]
       : [];
 
   return [
-    ...followedShown({ swarm }).flatMap((shown): Change[] =>
-      shown.kind === "card" ? [] : [{ ...shown, ...stateOf(shown) }],
-    ),
-    ...cards.map((card): Change => ({ kind: "card", ...card, ...stateOf(shownCard(card)) })),
+    ...followedShown({ swarm }).flatMap((shown): Change[] => {
+      const told = shown.kind === "card" ? undefined : stateOf(shown);
+
+      return shown.kind === "card" || told === undefined ? [] : [{ ...shown, ...told }];
+    }),
+    ...cards.flatMap((card): Change[] => {
+      const told = stateOf(shownCard(card));
+
+      return told === undefined ? [] : [{ kind: "card", ...card, ...told }];
+    }),
   ];
 }
 

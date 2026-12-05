@@ -23,7 +23,7 @@ import {
   getSwarmTasksMockHandler,
   getSwarmViewMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, events, followFeed, network, versioned } from "#mock/network.ts";
+import { coded, countCalls, events, followFeed, mockVersion, network, versioned } from "#mock/network.ts";
 import { followed, renderAt, tell } from "#mock/page.tsx";
 
 /** A ready, active node `id`, of `role`. */
@@ -87,9 +87,14 @@ const cluster: SwarmCluster = {
 
 const manager: SwarmView = { state: "manager", ...cluster };
 
-/** What `/cluster` calls: the swarm as `view`. */
+/** What `/cluster` calls: the swarm as `view`, built from the swarm alone, as the server's read lists it. */
 function clusterPage(view: SwarmView = manager) {
-  network.use(getSwarmViewMockHandler(versioned(view)));
+  network.use(getSwarmViewMockHandler(versioned(view, [{ kind: "swarm", version: mockVersion }])));
+}
+
+/** Gives the page time to read what it would read: a read with no answer held takes a few milliseconds. */
+async function settle() {
+  await act(() => new Promise(resolve => setTimeout(resolve, 50)));
 }
 
 /** An open stack's tasks' poll, its 10 seconds passed on timers the test fakes. */
@@ -361,7 +366,7 @@ describe("/cluster", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
 
-  it("reads the swarm again as the containers change, which apps are installed with them", async () => {
+  it("reads the swarm once as the page loads and its stream opens, and not again as the containers change", async () => {
     const calls = countCalls();
     const follow = followFeed();
 
@@ -369,13 +374,31 @@ describe("/cluster", () => {
     network.use(follow.handler);
     renderAt("/cluster");
     await screen.findByRole("region", { name: "nas" });
-    expect(calls("GET /api/docker/swarm")).toBe(1);
 
-    // Opened again as the page shows the swarm.
+    // Opened again as the page shows the swarm, whose read holds no version of the containers.
     await followed(follow, 2);
     await tell(follow, { kind: "containers", failing: false, version: "v2" });
+    await settle();
 
+    expect(calls("GET /api/docker/swarm")).toBe(1);
+  });
+
+  it("reads the swarm again as it changes, and not an open stack's tasks, which hold no version", async () => {
+    const calls = countCalls();
+    const follow = followFeed();
+
+    clusterPage();
+    network.use(follow.handler, getSwarmTasksMockHandler([]));
+    renderAt("/cluster");
+    fireEvent.click(await screen.findByRole("button", { name: "Open whoami" }));
+    await waitFor(() => expect(calls("GET /api/docker/swarm/stacks/whoami/tasks")).toBe(1));
+
+    await followed(follow, 2);
+    await tell(follow, { kind: "swarm", failing: false, version: "v2" });
     await waitFor(() => expect(calls("GET /api/docker/swarm")).toBe(2));
+    await settle();
+
+    expect(calls("GET /api/docker/swarm/stacks/whoami/tasks")).toBe(1);
   });
 
   it("deploys an app no stack runs yet, its output as it comes, then reads the swarm again", async () => {

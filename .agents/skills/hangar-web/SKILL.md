@@ -109,7 +109,7 @@ export const dockerQueries = {
 export const allDockerQueries: QueryKey = ["api", "docker"];
 
 // widgets/api/services-queries.ts: a card's read names it for the follow stream, which follows it while it is active
-function serviceRead(card: ShownCard) {
+function serviceRead(card: ShownCardInput) {
   return { retry: false, meta: { followed: card } } as const;
 }
 
@@ -367,20 +367,21 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
 
 - A feed about server state writes the cache: it invalidates, or calls `setQueryData`. It never keeps a copy of its own.
 - **The follow stream** (#281): one per tab, `POST /api/follow`, opened in the frame by `useFollowChanges`
-  (`routes/_app/-shell/`), with `useEventFeed`'s `body`, a canonical string, so that it opens again only when what
-  the page shows changes. The body comes from the active queries: each card's `meta.followed`, and `swarm` while
-  `/cluster`'s view is read. Each `Change` names a value and sets `followQueries.of(shown)`, `{ failing, version }`,
-  a key of its own under `["follow", ...]`, which `DisconnectedMark` (`common/components`) reads beside the value.
-  One rule reads again: each read `staleAfter` names is compared, once it no longer fetches, and read again only when
-  the version of that value in its `versions` differs from the last one told (#297's versions). The state an opening
-  tells is an event like the others: a page reads each value once per load (#261), and after a gap, lost, hidden or a
-  new body, only what changed. No `cancelRefetch`, no flag of a gap, no list of reads owed. A 401 goes to `/login`. A
-  new value a page follows is a field of `Follow`, a kind of `Change` and its read's `Versioned<T>`, never a second
-  stream.
+  (`routes/_app/-shell/`), with `useEventFeed`'s `body`, a canonical string, so that it opens again only when what the
+  page shows changes. The body comes from the active queries: each card's `meta.followed`, and `swarm` while
+  `/cluster`'s view is read. Each `Change` names a value and sets `followQueries.of(shown)`, `{ failing, version }`, a
+  key of its own under `["follow", ...]`, which `DisconnectedMark` (`common/components`) reads beside the value. One
+  rule reads again: each read `staleAfter` names is compared, once it no longer fetches, and read again only when the
+  version of that value in its `versions` differs from the last one told (#297's versions). The state an opening tells
+  is an event like the others: a page reads each value once per load (#261), and after a gap, lost, hidden or a new
+  body, only what changed. No `cancelRefetch`, no flag of a gap, no list of reads owed. `valueRead` turns off TanStack's
+  reads again on a focus and on a reconnect for these reads: the stream opens again then. `staleAfter` gives filters:
+  the swarm view by its key alone, which the containers do not make stale. A 401 goes to `/login`. A new value a page
+  follows is a field of `Follow`, a kind of `Change` and its read's `Versioned<T>`, never a second stream.
 - The data no query holds (stats frames, log lines, compose output) stays in the hook's state.
-- No feed reads everything again as it opens: the follow stream's state reads again only what changed, by its
-  versions, and the notifications resume from their cursor. A compose run or a deploy reads its batches or the swarm again as its stream
-  opens (`onOpen`).
+- No feed reads everything again as it opens: the follow stream's state reads again only what changed, by its versions,
+  and the notifications resume from their cursor. A compose run or a deploy reads its batches or the swarm again as its
+  stream opens (`onOpen`).
 - Terminals (WebSocket) are outside this model and keep their own hook.
 
 ## Errors, toasts and regions
@@ -575,12 +576,13 @@ cache.
   a changed body is a `tsc` error in the test. msw answers with the first handler that matches, and each
   `network.use` goes before the last: a test's own handlers, added after a page's defaults, win.
 - A refusal is thrown from the handler: `problem(status, detail)`, or `coded(status, error)`, typed by the contract.
-- An `Events` route that does not end is `feed<T>(path)`, on msw's `sse()`: orval's handler for it is useless. One
-  that ends, read with `fetch` (a log, a compose run), is orval's handler with `events(items)` as its body. One read
-  with a `POST` that does not end is `postedFeed<T>(path, opening)`, which sends `opening(body)` first: the shell's
-  defaults answer the follow stream with the state of what its body names, as the server does, with no version, which
-  the reads of `versioned(value)` hold none of either, and a test that drives it adds `followFeed(stateOf?)`, waits for the opening it means with `followed(follow, opens)`, and sends with
-  `tell(follow, ...changes)` (`mock/page.tsx`).
+- An `Events` route that does not end is `feed<T>(path)`, on msw's `sse()`: orval's handler for it is useless. One that
+  ends, read with `fetch` (a log, a compose run), is orval's handler with `events(items)` as its body. One read with a
+  `POST` that does not end is `postedFeed<T>(path, opening)`, which sends `opening(body)` first: the shell's defaults
+  answer the follow stream with the state of what its body names, as the server does, each Docker value at
+  `mockVersion`, which the reads of `versioned(value)` hold, and nothing of a card, whose read holds none, and a test
+  that drives it adds `followFeed(stateOf?)`, waits for the opening it means with `followed(follow, opens)`, and sends
+  with `tell(follow, ...changes)` (`mock/page.tsx`).
 - `countCalls()` counts the calls the page made, by `METHOD /path`.
 
 ```ts

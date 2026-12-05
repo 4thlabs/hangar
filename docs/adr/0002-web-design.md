@@ -345,26 +345,26 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   string, so the stream opens again only when that set changes, as the dashboard's cards mount, and not at each render.
   Its first events are the state of each value, then its changes. The rules that follow, to `failing`, were decided on
   2026-12-04 for #281's first two review rounds, and superseded the same day by the versions, below, before they
-  shipped; their text stays as it was decided. #261's rule stays, as the maintainer decided on 2026-12-04: the state an opening tells sets the marks and reads nothing, so a page reads each value once per load, and
-  a page seen again within 15 seconds is not read again. Only an opening after a gap reads again, by that state, what
-  the page shows, as what changed meanwhile is in no event: after the stream was lost, as `onDown` told, or after the
-  tab was hidden, as #261's `useDockerChanges` did. An opening for a new body, as cards mount or the page changes, is no
-  gap; one after a gap that closes before it told every state leaves the rest to the next opening's state. The page has
-  no "Reconnecting" notice. While it is down the stream connects again, a second after the loss, doubled up to 30
-  seconds, and nothing polls meanwhile; a 401 goes to `/login`, as any read refused so, and a 200 that is no event
-  stream is a failure, not an opening. A later event that is not `failing` invalidates what `staleAfter` names with
-  TanStack's default, `cancelRefetch: true`, decided on 2026-12-04 in place of #267's `cancelRefetch: false`: a read
-  that runs as the change comes is cancelled and made again, as one kept would end on the value before it, with nothing
-  to read it again. TanStack cancels a read only when its query has data, so a change during a first read, which has
-  none, or during a prefetch, which no page observes, makes that query stale again once its read settles,
-  `query.promise`, chosen by TanStack's own state, `fetchStatus`, `data` and `isActive()`, with no flag, counter or list
-  of the page's own (the maintainer's decision of 2026-12-04). A `failing` one reads nothing. Each sets whether its
-  value fails in the query cache, under `["follow", ...]`, a key no route serves, which `DisconnectedMark`
-  (`modules/common`) reads beside the value: on each widget card, the dashboard's Docker card, `/apps`, an app's page
-  and `/cluster`, not on the batches, which are Hangar's own runs. The marks stay as they were while the stream is
-  closed. `dockerPollMs` goes; a stack's tasks keep their 10 seconds, `swarmTasksPollMs`. A change made outside Hangar
-  now shows as soon as the server has loaded it, and an open dashboard shows a card's new value as soon as the server
-  has it.
+  shipped; their text stays as it was decided. #261's rule stays, as the maintainer decided on 2026-12-04: the state an
+  opening tells sets the marks and reads nothing, so a page reads each value once per load, and a page seen again within
+  15 seconds is not read again. Only an opening after a gap reads again, by that state, what the page shows, as what
+  changed meanwhile is in no event: after the stream was lost, as `onDown` told, or after the tab was hidden, as #261's
+  `useDockerChanges` did. An opening for a new body, as cards mount or the page changes, is no gap; one after a gap that
+  closes before it told every state leaves the rest to the next opening's state. The page has no "Reconnecting" notice.
+  While it is down the stream connects again, a second after the loss, doubled up to 30 seconds, and nothing polls
+  meanwhile; a 401 goes to `/login`, as any read refused so, and a 200 that is no event stream is a failure, not an
+  opening. A later event that is not `failing` invalidates what `staleAfter` names with TanStack's default,
+  `cancelRefetch: true`, decided on 2026-12-04 in place of #267's `cancelRefetch: false`: a read that runs as the change
+  comes is cancelled and made again, as one kept would end on the value before it, with nothing to read it again.
+  TanStack cancels a read only when its query has data, so a change during a first read, which has none, or during a
+  prefetch, which no page observes, makes that query stale again once its read settles, `query.promise`, chosen by
+  TanStack's own state, `fetchStatus`, `data` and `isActive()`, with no flag, counter or list of the page's own (the
+  maintainer's decision of 2026-12-04). A `failing` one reads nothing. Each sets whether its value fails in the query
+  cache, under `["follow", ...]`, a key no route serves, which `DisconnectedMark` (`modules/common`) reads beside the
+  value: on each widget card, the dashboard's Docker card, `/apps`, an app's page and `/cluster`, not on the batches,
+  which are Hangar's own runs. The marks stay as they were while the stream is closed. `dockerPollMs` goes; a stack's
+  tasks keep their 10 seconds, `swarmTasksPollMs`. A change made outside Hangar now shows as soon as the server has
+  loaded it, and an open dashboard shows a card's new value as soon as the server has it.
 - **The versions, amended by #281 on the maintainer's decision of 2026-12-04, on #297's versions, superseding the
   rules of that morning above** (the study `quoll-studies/hangar-281/versions/decision.md`, option A): each `Change`
   carries the `version` of its value, a hash of its content, and each read the stream follows answers
@@ -381,7 +381,12 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   observes, is compared with what it answered. The version is HTTP's strong validator, compared for equality, with no
   order, so no counter, clock or epoch, and the page keeps nothing beside the query cache. `use-follow-changes.test.tsx`
   holds the study's table, one test per way a read and an event cross, each counting the reads and checking the value
-  the page ends on.
+  the page ends on. **Amended by #281 on the maintainer's decisions of 2026-12-05 (its third review):** TanStack's own
+  reads again on a focus and on a reconnect are off for the reads `staleAfter` names, in their options (`valueRead`):
+  the stream opens again then, and the version rule alone reads them again, so a tab shown again past 15 seconds, or a
+  network back, reads only what changed; other reads keep them. The containers no longer make the swarm view stale:
+  the server's swarm read lists the swarm's version alone (#297), which superseded #281's Q9. `staleAfter` names the
+  swarm view by its key alone, and not the tasks of a stack under it, which hold no version and are polled.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
   feeds was not chosen either: it changes the contract for no gain at this size.
@@ -1357,17 +1362,20 @@ the jobs) and `/store/new` (the template) have one:
   store's apps have no loader.
 - **Amended by #261 on the maintainer's decision of 2026-11-30:** the client's default is 15 seconds,
   `staleTime: 15_000` in `createQueryClient`, and no module restates it. A loader's prefetch is not read again as its
-  card mounts, and a page seen again within 15 seconds is not read again. A mutation's `meta.invalidates` and the Docker
-  feed still make their reads stale at once. **Amended by #265:** the Docker feed is gone; a poll's `refetchInterval`
-  reads again whatever the `staleTime`. **Amended by #281, on the maintainer's decision of 2026-12-04:** the Docker
-  reads are polled no longer; the follow stream's changes make them stale at once, as a mutation's `meta.invalidates`
-  does, but the state each opening of the stream tells reads nothing, so a page reads each value once per load and a
-  page seen again within 15 seconds is not read again: only an opening after a gap, the stream lost or the tab hidden,
-  reads again what the page shows. **Amended by #281 on the maintainer's decision of 2026-12-04 on #297's versions,
-  superseding the last sentence:** a change reads again only the reads whose version of its value differs from the one
-  told, at an opening as at any event, so a page reads each value once per load, a page seen again within 15 seconds is
-  not read again, and after a gap only what changed is. A read that keeps another value says so in its options: the template's `Infinity`,
-  the session's `freshness`, and the 0 of `freshFile` and of the join commands.
+  card mounts, and a page seen again within 15 seconds is not read again. A mutation's `meta.invalidates` and the
+  Docker feed still make their reads stale at once. **Amended by #265:** the Docker feed is gone; a poll's
+  `refetchInterval` reads again whatever the `staleTime`. **Amended by #281, on the maintainer's decision of
+  2026-12-04:** the Docker reads are polled no longer; the follow stream's changes make them stale at once, as a
+  mutation's `meta.invalidates` does, but the state each opening of the stream tells reads nothing, so a page reads each
+  value once per load and a page seen again within 15 seconds is not read again: only an opening after a gap, the stream
+  lost or the tab hidden, reads again what the page shows. **Amended by #281 on the maintainer's decision of 2026-12-04
+  on #297's versions, superseding the last sentence:** a change reads again only the reads whose version of its value
+  differs from the one told, at an opening as at any event, so a page reads each value once per load, a page seen again
+  within 15 seconds is not read again, and after a gap only what changed is. **Amended by #281 on the maintainer's
+  decision of 2026-12-05:** the reads `staleAfter` names take none of TanStack's reads again on a focus or a reconnect
+  (`valueRead`), so a page shown again past 15 seconds reads only what the stream's versions say changed. A read that
+  keeps another value says so in its options: the template's `Infinity`, the session's `freshness`, and the 0 of
+  `freshFile` and of the join commands.
 
 ### Rule 16: client global state
 
