@@ -1,4 +1,3 @@
-import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -545,13 +544,13 @@ describe("/", () => {
   });
 
   it("shows a card that threw once again, when its data is read again and renders", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
-
     let isBroken = true;
+    const follow = followFeed();
 
     network.use(
       getWidgetsPlacementsMockHandler([{ key: "stock-prices-1", type: "stock-prices", column: 3, link: null }]),
       getServicesFinnhubMockHandler(() => versioned(stocks({ isBroken }))),
+      follow.handler,
     );
 
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -559,38 +558,45 @@ describe("/", () => {
 
     expect(await screen.findByText("Stocks is unavailable")).toBeDefined();
 
+    // Opened again as the card mounts, then told its new value.
+    await followed(follow, 2);
     isBroken = false;
-    // Past the client's `staleTime`: a read of less than 15 seconds is not read again as the tab gets the focus.
-    vi.setSystemTime(Date.now() + 15_000);
-    act(() => {
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
+    await tell(follow, {
+      kind: "card",
+      service: "finnhub",
+      widget: "stock-prices-1",
+      read: { quotes: true, profiles: true, closes: true },
+      failing: false,
+      version: "v2",
     });
 
     expect(await screen.findByText("$190.50")).toBeDefined();
     expect(screen.queryByText("Stocks is unavailable")).toBeNull();
-    act(() => focusManager.setFocused(undefined));
   });
 
   it("keeps a card's data when reading it again fails", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
-
     let isGluetunDown = false;
     const calls = countCalls();
+    const follow = followFeed();
 
     dashboard({ isGluetunDown: () => isGluetunDown });
+    network.use(follow.handler);
 
     const router = renderAt("/");
     const { queryClient } = router.options.context;
 
     await screen.findByText("Your VPN is connected!");
 
+    // Told a new value, which the service fails to give as the card reads it.
+    await followed(follow, 2);
     isGluetunDown = true;
-    // Past the client's `staleTime`: a read of less than 15 seconds is not read again as the tab gets the focus.
-    vi.setSystemTime(Date.now() + 15_000);
-    act(() => {
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
+    await tell(follow, {
+      kind: "card",
+      service: "gluetun",
+      widget: "gluetun-vpn-status-1",
+      read: { publicIp: true },
+      failing: false,
+      version: "v2",
     });
 
     await waitFor(() => expect(calls("GET /api/services/gluetun/gluetun-vpn-status-1")).toBe(2));
@@ -602,7 +608,6 @@ describe("/", () => {
 
     expect(screen.getByText("Your VPN is connected!")).toBeDefined();
     expect(screen.queryByText("Gluetun is unavailable")).toBeNull();
-    act(() => focusManager.setFocused(undefined));
   });
 
   it("reads the Docker card's host and its apps again each as the follow stream says it changed, and not before", async () => {

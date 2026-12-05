@@ -151,7 +151,8 @@ asked; a save that ends while it asks, leaving nothing unsaved, lets the navigat
 of any other call, goes to `/login` through the router, which the editor asks about too, and once there `forgetUser`'s
 rule drops what the user read.
 Under the tree, the app's services as Docker runs them, from `GET /api/docker/apps/<app>`, read again as the page's
-follow stream says the containers changed, and at once after a save that changed a compose file: each one unfolds into its containers, their state, CPU, memory and logs. An app with no
+follow stream says the containers changed, and at once after a save that changed a compose file: each one unfolds into
+its containers, their state, CPU, memory and logs. An app with no
 container says it is not started; one that is not installed, the 404 `docker.unknown_project`, says so; any other failure
 says why, with a Retry. Each service's line of `compose.yml` ends with its status and its count of containers running,
 their CPU and memory from `/api/docker/stats`, or `not created` for a service Docker has no container of; no mark while
@@ -254,7 +255,8 @@ file. A batch started from another tab shows as it starts. An open stack's tasks
 `swarmTasksPollMs`, as no event tells of a task. While the server's reloads of a value fail, the pages that show it,
 `/apps`, an app's page, `/cluster` and the dashboard's Docker card, keep its last value with a small **Disconnected**
 mark, gone at the first reload that succeeds; a daemon down shows as a failed read with its Retry only once the cache no
-longer serves its last value, at the next read. The stats of the installed apps' containers, a frame a second, the installed
+longer serves its last value, at the next read. The stats of the installed apps' containers, a frame a second, the
+installed
 apps read again at each change of the containers or of the store's files, an app linked by hand included, and the log of
 a container, its last 200 lines then followed, are streamed from the daemon, never kept; a log ends with an `end` event
 once its container stops, and an app Hangar did not install, or an id of no container of the app, is a 404. A daemon
@@ -331,28 +333,29 @@ server may hash otherwise, which costs a page one read per value at its next ope
 
 The page opens one follow stream per tab, in its frame: `useFollowChanges` (`web/src/routes/_app/-shell/`), on
 `useEventFeed` with the body as its request. The body is built from the queries active in TanStack's cache: each card's
-read carries its `ShownCardInput` in its options' `meta.followed`, and the swarm is followed while `/cluster`'s view is read.
-It is written as one canonical string, each card once, in one order, the first 100 of them as the server refuses a body
-with more, so the stream opens again only when the set of values changes: as the dashboard's cards mount, or as the page
-leaves them. It is closed while the tab is hidden, and connected again a second after it is lost, doubled up to 30
+read carries its `ShownCardInput` in its options' `meta.followed`, and the swarm is followed while `/cluster`'s view is
+read. It is written as one canonical string, each card once, in one order, the first 100 of them as the server refuses a
+body with more, so the stream opens again only when the set of values changes: as the dashboard's cards mount, or as the
+page leaves them. It is closed while the tab is hidden, and connected again a second after it is lost, doubled up to 30
 seconds; a 401 goes to `/login`, as any read refused so, and a 200 that is no event stream counts as a failure. Each
 event, the first ones of an opening the state of each value, keeps the version it tells under the value's key of its
 own, `["follow", kind, ...]`, a card by its service and its placement's key, and compares each read `staleAfter` names
-for its value, once that read no longer fetches: the read is made again only when the version of that value it holds,
-in its `versions`, differs from the last one told. That one rule covers every way a read and an event cross. A page
-reads each value once as it loads, as its stream's state tells the versions it just read, and a page seen again within
-15 seconds is not read again (#261). After a gap, the stream lost, the tab hidden or a new body as cards mount or the
-page changes, the state of the next opening reads only what changed meanwhile. A read that ran as the event came is
-compared with what it answered, a first read, which TanStack does not cancel, or a prefetch as a link is hovered,
-which no page observes, included, so no change is lost; and an event that comes after a read that already holds its
-version reads nothing. A read with no data, as one whose first load failed, holds no version and is read again. The
-containers make the apps and the swarm stale, the
-swarm listing the apps it may deploy, the images the apps, the overview the host, the batches the compose batches, the
-swarm the swarm and its tasks, a card its reads. Each event also keeps whether its value fails under that key, which no
-route serves: `DisconnectedMark` (`web/src/modules/common/components/`) reads it beside the value. A `failing` event
-tells no version, so it reads nothing and the page keeps its last value; the marks stay as they were while the stream
-is closed. A card is named there by its service and its placement's key alone, as a page shows one read of each
-placement.
+for its value, once that read no longer fetches: the read is made again only when the version of that value it holds, in
+its `versions`, differs from the last one told. That one rule covers every way a read and an event cross. A page reads
+each value once as it loads, as its stream's state tells the versions it just read, and a page seen again within 15
+seconds is not read again (#261). After a gap, the stream lost, the tab hidden or a new body as cards mount or the page
+changes, the state of the next opening reads only what changed meanwhile. TanStack's own reads again on a focus and on a
+reconnect are off for these reads, in their options (`valueRead`), so a tab shown again past 15 seconds, or a network
+back, reads only what the stream says changed. A read that ran as the event came is compared with what it answered, a
+first read, which TanStack does not cancel, or a prefetch as a link is hovered, which no page observes, included, so no
+change is lost; and an event that comes after a read that already holds its version reads nothing. A read with no data,
+as one whose first load failed, holds no version and is read again. The containers and the images make the apps stale,
+an app's page included, the overview the host, the batches the compose batches, a card its reads, and the swarm the
+swarm view by its key alone: its read lists the swarm's version alone, and a stack's tasks under it hold none and are
+polled. Each event also keeps whether its value fails under that key, which no route serves: `DisconnectedMark`
+(`web/src/modules/common/components/`) reads it beside the value. A `failing` event tells no version, so it reads
+nothing and the page keeps its last value; the marks stay as they were while the stream is closed. A card is named there
+by its service and its placement's key alone, as a page shows one read of each placement.
 
 **Apps → Up**, **Restart** and **Down** run `docker compose up -d`, with `--pull always` and `--force-recreate` as Up's
 menu ticks them, `restart` or `down` on the apps selected, or on an app from its page, as a batch: `POST

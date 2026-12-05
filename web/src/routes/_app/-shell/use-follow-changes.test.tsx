@@ -5,6 +5,7 @@ import type {
   Change,
   Follow,
   GluetunData,
+  ProjectDetail,
   ProjectSummary,
   ShownCardOutput,
   ShownVersion,
@@ -13,8 +14,10 @@ import type {
   WidgetPlacement,
 } from "#libs/api";
 import {
+  getBackupsStatusMockHandler,
   getComposeBatchesMockHandler,
   getDockerOverviewMockHandler,
+  getDockerProjectMockHandler,
   getDockerProjectsMockHandler,
   getServicesFrigateMockHandler,
   getServicesGluetunMockHandler,
@@ -123,6 +126,8 @@ function server() {
         versions,
       );
     },
+    project: () =>
+      versioned<ProjectDetail>({ summary: app("app-1"), services: [] }, versionsOf("containers", "images")),
     overview: () =>
       versioned(
         {
@@ -135,7 +140,8 @@ function server() {
         versionsOf("overview"),
       ),
     batches: () => versioned([], versionsOf("batches")),
-    swarm: () => versioned<SwarmView>({ state: "inactive" }, versionsOf("containers", "swarm")),
+    // The server's swarm read lists the swarm's version alone: it reads no containers.
+    swarm: () => versioned<SwarmView>({ state: "inactive" }, versionsOf("swarm")),
   };
 }
 
@@ -184,8 +190,8 @@ function heldAnswer<T>(answer: () => T) {
 }
 
 /**
- * What the dashboard of `shown`, `/apps` and `/cluster` read from `values`, the follow stream that opens with their
- * versions, and the calls counted, by `METHOD /path`, from the start.
+ * What the dashboard of `shown`, `/apps`, an app's page and `/cluster` read from `values`, the follow stream that opens
+ * with their versions, and the calls counted, by `METHOD /path`, from the start.
  */
 function pages(shown: WidgetPlacement[] = placements, values: Server = server()) {
   const calls = countCalls();
@@ -198,6 +204,8 @@ function pages(shown: WidgetPlacement[] = placements, values: Server = server())
     getServicesFrigateMockHandler(values.frigate),
     getDockerOverviewMockHandler(values.overview),
     getDockerProjectsMockHandler(values.projects),
+    getDockerProjectMockHandler(values.project),
+    getBackupsStatusMockHandler({ plan: null, archives: [], run: null }),
     getSwarmViewMockHandler(values.swarm),
     getComposeBatchesMockHandler(values.batches),
     feed<StatsFrame>("/api/docker/stats").handler,
@@ -243,16 +251,27 @@ function card(title: string): HTMLElement {
   return found;
 }
 
-/** Says the tab is hidden, or shown, as the browser does. */
+/** Says the tab is hidden, or shown, as the browser does: to the document, and to TanStack's focus watcher. */
 function setHidden(isHidden: boolean) {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => isHidden });
-  document.dispatchEvent(new Event("visibilitychange"));
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => (isHidden ? "hidden" : "visible"),
+  });
+
+  document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+}
+
+/** Says the network is gone, or back, as the browser does: to TanStack's network watcher. */
+function setOffline(isOffline: boolean) {
+  window.dispatchEvent(new Event(isOffline ? "offline" : "online"));
 }
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   setHidden(false);
+  setOffline(false);
 });
 
 describe("useFollowChanges", () => {
@@ -337,6 +356,25 @@ describe("useFollowChanges", () => {
     await tell(follow, values.change("batches"), values.change("swarm"));
     await settle();
     expect(dashboardReads(calls)).toEqual([2, 1, 2, 2]);
+  });
+
+  it("reads the swarm once as /cluster loads and its stream opens, again as it changes, and not as the containers do", async () => {
+    const { calls, follow, values } = pages();
+
+    renderAt("/cluster");
+    await followed(follow, 2);
+    expect(follow.bodies.at(-1)).toEqual({ cards: [], swarm: true });
+    await settle();
+    expect(calls("GET /api/docker/swarm")).toBe(1);
+
+    values.now.containers = "c2";
+    await tell(follow, values.change("containers"));
+    await settle();
+    expect(calls("GET /api/docker/swarm")).toBe(1);
+
+    values.now.swarm = "s2";
+    await tell(follow, values.change("swarm"));
+    await waitFor(() => expect(calls("GET /api/docker/swarm")).toBe(2));
   });
 
   it("marks a card whose route fails and reads nothing, then reads it again with no mark once it serves", async () => {
@@ -484,42 +522,33 @@ describe("useFollowChanges, a read and a notice that cross", () => {
     expect(dashboardReads(calls)).toEqual([2, 1, 1, 1]);
   });
 
-  it("4. reads the swarm again as /cluster opens when the containers changed during its prefetch, as its link was hovered", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-
+  it("4. reads an app's page again as it opens when the containers changed during its prefetch, as its link was hovered", async () => {
     const values = server();
-    const swarm = heldAnswer(values.swarm);
+    const project = heldAnswer(values.project);
     const { calls, follow } = pages(placements, values);
 
-    network.use(getSwarmViewMockHandler(swarm.resolver));
-
-    // The swarm read once on /cluster, then left for more than 15 seconds: a hover reads it again, ahead.
-    const router = renderAt("/cluster");
-
-    await followed(follow, 2);
-    await act(() => router.navigate({ to: "/apps" }));
-    await followed(follow, 3);
-    await act(() => vi.advanceTimersByTimeAsync(16_000));
-    expect(calls("GET /api/docker/swarm")).toBe(1);
-
-    const link = (await screen.findAllByRole("link", { name: "Cluster" }))[0]!;
-
-    swarm.held.isHeld = true;
-    fireEvent.mouseEnter(link);
-    await waitFor(() => expect(calls("GET /api/docker/swarm")).toBe(2));
-
-    // The prefetch, which no page observes, runs as the containers change, the swarm with them.
-    swarm.held.isHeld = false;
     values.now.containers = "c2";
+    network.use(getDockerProjectMockHandler(project.resolver));
+    renderAt("/apps");
+    await followed(follow, 1);
+
+    const link = await screen.findByRole("link", { name: "app-1" });
+
+    // The prefetch, which no page observes, runs as the containers change.
+    project.held.isHeld = true;
+    fireEvent.mouseEnter(link);
+    await waitFor(() => expect(calls("GET /api/docker/apps/app-1")).toBe(1));
+    project.held.isHeld = false;
+    values.now.containers = "c3";
     await tell(follow, values.change("containers"));
-    act(() => swarm.held.release());
-    await act(() => vi.advanceTimersByTimeAsync(50));
+    act(() => project.held.release());
+    await settle();
 
     fireEvent.click(link);
 
-    await waitFor(() => expect(calls("GET /api/docker/swarm")).toBe(3));
-    await act(() => vi.advanceTimersByTimeAsync(50));
-    expect(calls("GET /api/docker/swarm")).toBe(3);
+    await waitFor(() => expect(calls("GET /api/docker/apps/app-1")).toBe(2));
+    await settle();
+    expect(calls("GET /api/docker/apps/app-1")).toBe(2);
   });
 
   it("5. ends on the server's last value when a change comes while a read of an earlier one runs", async () => {
@@ -586,7 +615,9 @@ describe("useFollowChanges, a read and a notice that cross", () => {
     expect(dashboardReads(calls)).toEqual([1, 1, 1, 1]);
   });
 
-  it("7. reads again, once the tab is shown again, the one value that changed while it was hidden", async () => {
+  it("7. reads again, once the tab is shown again past 15 seconds, the one value that changed while it was hidden", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
     const { calls, follow, values } = pages();
 
     await dashboardFollowed(follow);
@@ -595,11 +626,35 @@ describe("useFollowChanges, a read and a notice that cross", () => {
     act(() => setHidden(true));
     await waitFor(() => expect(follow.open()).toBe(0));
     values.now.overview = "o2";
+    // Every read the page shows is stale by then: TanStack would read each again as the tab is shown.
+    await act(() => vi.advanceTimersByTimeAsync(16_000));
     act(() => setHidden(false));
     await followed(follow, 3);
 
     await waitFor(() => expect(dashboardReads(calls)).toEqual([1, 1, 2, 1]));
-    await settle();
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    expect(dashboardReads(calls)).toEqual([1, 1, 2, 1]);
+  });
+
+  it("7b. reads again, once the network is back past 15 seconds, the one value that changed while it was gone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const { calls, follow, values } = pages();
+
+    await dashboardFollowed(follow);
+    await screen.findByText(/Amsterdam/);
+
+    // The stream is lost with the network, and connected again a second later.
+    act(() => setOffline(true));
+    act(() => follow.end());
+    values.now.overview = "o2";
+    await act(() => vi.advanceTimersByTimeAsync(16_000));
+    await followed(follow, 3);
+    // Every read the page shows is stale by then: TanStack would read each again as the network is back.
+    act(() => setOffline(false));
+
+    await waitFor(() => expect(dashboardReads(calls)).toEqual([1, 1, 2, 1]));
+    await act(() => vi.advanceTimersByTimeAsync(50));
     expect(dashboardReads(calls)).toEqual([1, 1, 2, 1]);
   });
 
@@ -631,13 +686,13 @@ describe("useFollowChanges, a read and a notice that cross", () => {
     await tell(follow, values.change("containers"), values.change("images"));
     await waitFor(() => expect(dashboardReads(calls)).toEqual([1, 1, 1, 2]));
 
-    // The containers make the swarm stale too, which /cluster shows, and the apps it no longer shows.
-    await act(() => router.navigate({ to: "/cluster" }));
+    // The containers make an app stale too, which its page shows, and the apps it no longer shows.
+    await act(() => router.navigate({ to: "/apps/$project", params: { project: "app-1" } }));
     await followed(follow, 3);
-    await waitFor(() => expect(calls("GET /api/docker/swarm")).toBe(1));
+    await waitFor(() => expect(calls("GET /api/docker/apps/app-1")).toBe(1));
     values.now.containers = "c3";
     await tell(follow, values.change("containers"));
-    await waitFor(() => expect(calls("GET /api/docker/swarm")).toBe(2));
+    await waitFor(() => expect(calls("GET /api/docker/apps/app-1")).toBe(2));
     await settle();
     expect(calls("GET /api/docker/apps")).toBe(2);
 
@@ -646,7 +701,7 @@ describe("useFollowChanges, a read and a notice that cross", () => {
     await waitFor(() => expect(calls("GET /api/docker/apps")).toBe(3));
     await settle();
     expect(dashboardReads(calls)).toEqual([1, 1, 1, 3]);
-    expect(calls("GET /api/docker/swarm")).toBe(2);
+    expect(calls("GET /api/docker/apps/app-1")).toBe(2);
   });
 
   it("10. reads a card whose route failed from its first read once it serves, and nothing while it fails", async () => {

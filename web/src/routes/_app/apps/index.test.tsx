@@ -287,6 +287,8 @@ describe("/apps", () => {
       getDockerProjectsMockHandler(() => {
         throw problem(503, "the Docker daemon could not be read. See the server's log.");
       }),
+      // The server serves none of the Docker values either.
+      followFeed(() => ({ failing: true, version: null })).handler,
     );
 
     renderAt("/apps");

@@ -1,4 +1,4 @@
-import type { QueryKey } from "@tanstack/react-query";
+import type { QueryFilters } from "@tanstack/react-query";
 import {
   getComposeBatchesQueryKey,
   getDockerOverviewQueryKey,
@@ -9,26 +9,25 @@ import type { Shown } from "#modules/common/api/follow-queries.ts";
 import { serviceCardQueries } from "#modules/widgets/api/service-card-queries.ts";
 
 /**
- * The reads a change of `shown` makes stale, each a key or the start of several: what the page reads again when the
- * follow stream tells it. The containers say which apps are installed too, which the swarm lists as the apps it may
- * deploy; an image check says which apps have an update. Nothing for a value a newer server tells, which this page
- * does not show. The keys are orval's, which the modules' options keep, and not their options: the frame loads this
- * before any page, and would load every read of theirs with it.
+ * The reads a change of `shown` makes stale, each by its key or the start of several: what the page compares, and reads
+ * again, when the follow stream tells it. An image check says which apps have an update. The swarm view is its key
+ * alone, as it lists the swarm's version only: the tasks of a stack under it hold none, and are polled. Nothing for a
+ * value a newer server tells, which this page does not show. The keys are orval's, which the modules' options keep, and
+ * not their options: the frame loads this before any page, and would load every read of theirs with it.
  */
-export function staleAfter(shown: Shown): readonly QueryKey[] {
+export function staleAfter(shown: Shown): readonly QueryFilters[] {
   switch (shown.kind) {
     case "containers":
-      return [getDockerProjectsQueryKey(), getSwarmViewQueryKey()];
     case "images":
-      return [getDockerProjectsQueryKey()];
+      return [{ queryKey: getDockerProjectsQueryKey() }];
     case "overview":
-      return [getDockerOverviewQueryKey()];
+      return [{ queryKey: getDockerOverviewQueryKey() }];
     case "batches":
-      return [getComposeBatchesQueryKey()];
+      return [{ queryKey: getComposeBatchesQueryKey() }];
     case "swarm":
-      return [getSwarmViewQueryKey()];
+      return [{ queryKey: getSwarmViewQueryKey(), exact: true }];
     case "card":
-      return [serviceCardQueries(shown.service, shown.widget)];
+      return [{ queryKey: serviceCardQueries(shown.service, shown.widget) }];
   }
 
   return [];

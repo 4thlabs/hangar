@@ -76,7 +76,9 @@ export async function followed(follow: FollowFeed, opens: number) {
   await waitFor(() => expect(follow.bodies).toHaveLength(opens));
 }
 
-/** Tells `changes` on the last follow stream the page opened, once it opened one, as the server does as values change. */
+/**
+ * Tells `changes` on the last follow stream the page opened, once it opened one, as the server does as values change.
+ */
 export async function tell(follow: FollowFeed, ...changes: Change[]) {
   await waitFor(() => expect(follow.open()).toBeGreaterThan(0));
   act(() => {
