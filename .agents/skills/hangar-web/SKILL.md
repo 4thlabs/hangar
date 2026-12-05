@@ -415,11 +415,13 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   `/cluster`. It goes at the first reload that succeeds.
 - **Loading** (#268, the maintainer's decisions of 2026-12-01), one rule for every page, card and widget, in
   `common/components/pending.tsx`. While a read waits, its place is a `<Pending className label>`: transparent, of the
-  size its class gives, no fill and no pulse. Past 600 ms a `Spinner` with its label fades in, the delay in CSS alone.
-  What a read shows on a page, data or failure, from the cache or not, fades in as it mounts, over 100 ms. The two
-  durations are the theme's `--animation-delay-loader` and `--animation-duration-fade` in `styles.css`; a fade of
-  `0ms` turns it off, as the content's fade has no delay and no fill mode. Under `prefers-reduced-motion`, the duration
-  goes to 0 (`motion-reduce:animation-duration-0`), never the animation, whose delay holds the loader back.
+  size its class gives, no fill and no pulse. Past 600 ms a `Spinner` with its label shows, the delay in CSS alone.
+  What a read shows on a page, data or failure, from the cache or not, comes in at once as it mounts (#305, the
+  maintainer's decision): the fade's duration is `0ms`, its switch kept. The two durations are the theme's
+  `--animation-delay-loader` and `--animation-duration-fade` in `styles.css`; a fade of `0ms` turns it off, as the
+  content's fade has no delay and no fill mode, and the loader still waits its delay, then shows at once. Under
+  `prefers-reduced-motion`, the duration goes to 0 (`motion-reduce:animation-duration-0`), never the animation, whose
+  delay holds the loader back.
   `QueryRegion` does it all: its default `fallback` is a `Pending`, and it fades in what it shows in `FadeIn`, a
   `contents` box that fades each of its children and leaves the place's grid or flex alone. What mounts fades, what
   stays does not: a view that shows another read, as the stack sheet's tasks of another stack, is keyed by it. A
