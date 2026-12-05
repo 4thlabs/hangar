@@ -54,11 +54,11 @@
  * a read shows on a page, from the cache or not, fade in over `fade` as they mount. A widget's content never fades.
  * tw-animate-css's `delay-loader` and `animation-duration-fade` read them. A `fade` of 0ms turns the fade off: the
  * content's fade has no delay and no fill mode, so it shows at once, never a frame at opacity 0; the loader still waits
- * its delay, then shows at once.
+ * its delay, then shows at once. The fade is off (#305): what a read shows comes in at once, its switch kept.
  */
 @theme {
   --animation-delay-loader: 600ms;
-  --animation-duration-fade: 100ms;
+  --animation-duration-fade: 0ms;
 }
 
 @layer base {

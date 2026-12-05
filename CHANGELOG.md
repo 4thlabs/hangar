@@ -82,9 +82,9 @@ All notable changes to Hangar are written in this file. The format follows
   install, an uninstall, a save of `hangar.yml` or of a compose file, the end of a store sync (#265), and as the
   follow stream says a value changed, below (#281).
 - The pages no longer show grey skeletons while they read, nor a "Reading…" line at once. A read that waits keeps its
-  place, empty and transparent, and past 600 ms a loader fades in, saying what is read. What a page shows, read now or
-  already, fades in over 100 ms. A widget does not fade: it keeps its frame and its title while it reads, and shows its
-  content at once. Nothing fades under the reduced motion setting (#268).
+  place, empty and transparent, and past 600 ms a loader shows, saying what is read. What a page shows, read now or
+  already, comes in at once, with no fade (#305). A widget keeps its frame and its title while it reads, and shows its
+  content at once (#268).
 - The logs of the server and of `hangar` show `REDACTED` in place of the credentials of a URL, a sensitive value and a
   `Bearer` token: they write through quoll's `Scrubbed`. A panic is written to the logs too, rather than to stderr as it
   is (#275).
