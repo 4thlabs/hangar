@@ -269,9 +269,10 @@ error stays in the server's log. Its first events are the state of each value, t
 told by what keeps it. quoll-cache's `Changes` tells a follower what a read is served (quoll v0.16.0): the value, even
 while its reloads fail, each one that differs, the failure once no value is served, and the first value after it. A read
 made of several values is built by one function from the parts read so far, a value or an error each as served: it
-says whether the read still waits for a part it needs, and what it answers once it has them. Its route reads the parts
-at once with `get` and answers as soon as the function does (`read_joined`), and the stream runs the same fold on what
-each follower tells (`told_joined`), so that the route answers when the stream tells, and what it tells. The functions
+says whether the read still waits for a part it needs, and what it answers once it has them. Its route reads the first
+part with `get`, then the second only when the function needs it (`read_joined`), so that it never starts the load of a
+part it does without, and the stream runs the same fold on what each follower tells (`told_joined`), so that the route
+answers when the stream tells, and what it tells. The functions
 are `ContainersView::of`, the containers and the store's apps (`StoreFiles`), a value of quoll-cache like any other,
 which answers a failure of the containers without waiting for the apps; `SwarmRead::of`, the swarm and the apps, which
 say which stacks a manager manages, a worker or a node outside a swarm answering from the swarm alone; and
@@ -319,8 +320,8 @@ the store's apps, the installed apps and the categories; the images' the digests
 digests left out before the first image check, as no app shows an update then. A read hashes the values it served: the
 projects hash the containers and the apps they read, and the images as they got them, none when they did not load in
 5 seconds. The swarm's version hashes the swarm and the stacks the read marks manageable. A manager reads the store's
-apps for them, and fails when they cannot be read; a worker, or a node outside a swarm, manages none, and does not wait
-for them. The swarm's version covers the apps it marks manageable, so the swarm read lists it alone. The images' version hashes the digests the registries served, not which check
+apps for them, and fails when they cannot be read; a worker, or a node outside a swarm, manages none, and does not read
+them. The swarm's version covers the apps it marks manageable, so the swarm read lists it alone. The images' version hashes the digests the registries served, not which check
 served them: a check that finds the same digests tells nothing. A value served while its reloads fail keeps its version, which the
 stream tells as a read gives it. A failing value, one the server serves none of, has no version. Another build of the
 server may hash otherwise, which costs a page one read per value at its next opening.

@@ -7693,7 +7693,7 @@
             "type": "array"
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7717,7 +7717,7 @@
             "type": "array"
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7742,7 +7742,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7767,7 +7767,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7792,7 +7792,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7817,7 +7817,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7842,7 +7842,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7867,7 +7867,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7892,7 +7892,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7917,7 +7917,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7942,7 +7942,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7967,7 +7967,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -7992,7 +7992,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -8017,7 +8017,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },
@@ -8042,7 +8042,7 @@
             "description": "What the route reads."
           },
           "versions": {
-            "description": "The version of each value it was built from, as it served it. A value it did not get in time, as the images of\nthe projects, has the version of what it served without it; one it could not read, as the containers of the\nswarm while they fail, is left out.",
+            "description": "The version of each value it was built from, as it served it: each one, as a read that fails lists none. A\nvalue it did without, as the images of the projects not read in time, has the version of what it served\nwithout it.",
             "items": {
               "$ref": "#/components/schemas/ShownVersion"
             },

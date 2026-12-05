@@ -1831,6 +1831,43 @@ async fn tells_the_containers_as_the_apps_read_whole_after_a_stream_opened_on_ap
     Ok(())
 }
 
+/// What `changes` tells until it has told each of `kinds` once: their first state.
+async fn told_each(changes: &mut quoll::Events<Change>, kinds: &[Shown]) -> Vec<Change> {
+    within("the first state of each kind", async {
+        let mut told: Vec<Change> = Vec::new();
+
+        while !kinds
+            .iter()
+            .all(|kind| told.iter().any(|change| change.shown == *kind))
+        {
+            let change = changes.next().await.expect("the stream goes on");
+
+            told.push(change.expect("a change"));
+        }
+
+        told
+    })
+    .await
+}
+
+/// The next change of `shown` that `changes` tells, the others skipped.
+async fn next_of(changes: &mut quoll::Events<Change>, shown: &Shown) -> Change {
+    within("the next change", async {
+        loop {
+            let change = changes
+                .next()
+                .await
+                .expect("the stream goes on")
+                .expect("a change");
+
+            if change.shown == *shown {
+                return change;
+            }
+        }
+    })
+    .await
+}
+
 /// The version `told` gives of `shown`, the last told of it.
 fn told_version(told: &[Change], shown: &Shown) -> Option<String> {
     told.iter()
@@ -1849,10 +1886,18 @@ async fn tells_each_value_at_the_version_its_next_read_gives_the_same_through_an
     let clock = advancing_clock(FINE);
 
     app.start().await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
 
     let mut changes = follow(&api, true).await;
-    let state = told(&mut changes, Duration::from_secs(1)).await;
+    let state = told_each(
+        &mut changes,
+        &[
+            Shown::Containers,
+            Shown::Images,
+            Shown::Overview,
+            Shown::Swarm,
+        ],
+    )
+    .await;
     let projects = api.docker().projects().await?;
     let project = api.docker().project("alpha").await?;
     let overview = api.docker().overview().await?;
@@ -1880,17 +1925,12 @@ async fn tells_each_value_at_the_version_its_next_read_gives_the_same_through_an
         swarm.version(&Shown::Swarm)
     );
 
-    // Reloaded, the same containers: nothing told, the same version read.
-    events.send(alpha_died()).expect("the daemon follows");
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    // Reloaded, the same containers: the same version read, and nothing told, as the next change of the containers is
+    // the one below.
+    let lists = daemon.lists();
 
-    assert!(
-        of(
-            &told(&mut changes, Duration::from_secs(1)).await,
-            &Shown::Containers
-        )
-        .is_empty()
-    );
+    events.send(alpha_died()).expect("the daemon follows");
+    daemon.listed(lists + 1).await;
     assert_eq!(
         api.docker().projects().await?.version(&Shown::Containers),
         containers.as_deref(),
@@ -1901,7 +1941,7 @@ async fn tells_each_value_at_the_version_its_next_read_gives_the_same_through_an
     daemon.set_state(&alpha_id(), "exited");
     events.send(alpha_died()).expect("the daemon follows");
 
-    let changed = told(&mut changes, Duration::from_secs(2)).await;
+    let changed = [next_of(&mut changes, &Shown::Containers).await];
     let read = api.docker().projects().await?;
     let alpha = read
         .value
@@ -1930,10 +1970,9 @@ async fn tells_the_containers_at_the_version_the_reads_serve_while_hangar_yml_do
     let clock = advancing_clock(FINE);
 
     app.start().await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
 
     let mut changes = follow(&api, false).await;
-    let state = told(&mut changes, Duration::from_secs(1)).await;
+    let state = told_each(&mut changes, &[Shown::Containers]).await;
     let file = fixture.data.join("app-store/config/hangar.yml");
     let source = fs::read_to_string(&file).expect("read");
 
