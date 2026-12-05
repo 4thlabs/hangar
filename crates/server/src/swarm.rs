@@ -17,7 +17,7 @@ use hangar_api::{
 };
 use hangar_core::{
     Docker, DockerError, JoinRequest, LabelChanges, NodeRefusal, Runtime, Secrets, StackCommand,
-    StackError, StackPresence, Stacks, StoreApp, SwarmError,
+    StackError, StackPresence, Stacks, SwarmError,
 };
 use quoll::{Error, Events, Result};
 use regex::Regex;
@@ -29,7 +29,7 @@ use crate::docker::{DockerState, LoadFailed};
 use crate::failure::Failure;
 use crate::notifications::{Notification, Notifier};
 use crate::store::CommandLog;
-use crate::store_files::StoreFiles;
+use crate::store_files::{Apps, StoreFiles};
 use views::SwarmViews;
 
 /// An address a node is reached at: a host, `host:port`, `[ipv6]:port` or an interface's name, as `eth0`. ASCII, as the
@@ -78,32 +78,40 @@ impl SwarmState {
     }
 
     /// The swarm as the server's node sees it, its stacks marked manageable when they are installed apps that can run
-    /// in it, with the versions of the swarm and of the containers, which hash the store's apps it read: the latter
-    /// with the containers as they are now, never waited for, and left out while they fail or the apps cannot be read.
-    /// The apps are read beside the swarm, as a manager's view takes them.
+    /// in it, with the versions of the swarm, which hashes the stacks it marks, and of the containers. A manager reads
+    /// the store's apps, and fails when they cannot be read; a worker, or a node outside a swarm, manages no stack and
+    /// waits for none, taking the apps only for the containers' version. The containers and, on such a node, the apps
+    /// are taken as they are now, never waited for: the containers' version is left out while either is not served.
     async fn view(&self) -> Result<Versioned<hangar_api::SwarmView>> {
-        let (view, apps) = tokio::join!(self.docker.swarm(), self.files.apps());
-        let view = view.map_err(|error| Self::load_failed(&error))?;
-        let installed = apps.map(|apps| (apps.installed(), apps));
-        let manageable = match &*view {
-            hangar_core::SwarmView::Manager(_) => Self::manageable(
-                &installed
-                    .as_ref()
-                    .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, error))?
-                    .0,
+        let view = self
+            .docker
+            .swarm()
+            .await
+            .map_err(|error| Self::load_failed(&error))?;
+        let apps = match &*view {
+            hangar_core::SwarmView::Manager(_) => Some(
+                self.files
+                    .apps()
+                    .await
+                    .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?,
             ),
             hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => {
-                BTreeSet::new()
+                state_now(self.files.apps_changes()).and_then(std::result::Result::ok)
             }
         };
-        let mut versions = vec![shown_version(Shown::Swarm, swarm_version(&view))];
+        // A manager's apps are read above: only a worker's, or an outside node's, may be missing, and it manages none.
+        let manageable = Self::manageable(&view, apps.as_deref()).unwrap_or_default();
+        let mut versions = vec![shown_version(
+            Shown::Swarm,
+            swarm_version(&view, &manageable),
+        )];
 
-        if let (Ok((installed, apps)), Some(Ok(containers))) =
-            (&installed, state_now(self.docker.containers_changes()))
+        if let (Some(apps), Some(Ok(containers))) =
+            (&apps, state_now(self.docker.containers_changes()))
         {
             versions.push(shown_version(
                 Shown::Containers,
-                containers_version(&containers, installed, &apps.config.categories),
+                containers_version(&containers, &apps.installed(), &apps.config.categories),
             ));
         }
 
@@ -113,13 +121,26 @@ impl SwarmState {
         })
     }
 
-    /// The `installed` apps that can run in the swarm, by id.
-    fn manageable(installed: &[StoreApp]) -> BTreeSet<String> {
-        installed
-            .iter()
-            .filter(|app| app.swarm_ready)
-            .map(|app| app.id.clone())
-            .collect()
+    /// The stacks Hangar manages in `view`, by id: on a manager, the installed `apps` that can run in the swarm, `None`
+    /// while they are not served; none on a worker or outside a swarm, whatever the apps. The read and the follow
+    /// stream both take them from here.
+    pub(crate) fn manageable(
+        view: &hangar_core::SwarmView,
+        apps: Option<&Apps>,
+    ) -> Option<BTreeSet<String>> {
+        match view {
+            hangar_core::SwarmView::Manager(_) => Some(
+                apps?
+                    .installed()
+                    .into_iter()
+                    .filter(|app| app.swarm_ready)
+                    .map(|app| app.id)
+                    .collect(),
+            ),
+            hangar_core::SwarmView::Outside { .. } | hangar_core::SwarmView::Worker { .. } => {
+                Some(BTreeSet::new())
+            }
+        }
     }
 
     /// Creates a swarm, once its address is checked, then reads it again.

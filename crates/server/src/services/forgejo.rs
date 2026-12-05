@@ -108,7 +108,9 @@ impl Card for Forgejo {
 
     const NAME: &'static str = "Forgejo";
 
-    const SERVICE: &'static str = "forgejo";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::Forgejo { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<Option<&'a [String]>> {
         match found {

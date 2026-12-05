@@ -66,7 +66,9 @@ impl Card for Github {
 
     const NAME: &'static str = "GitHub";
 
-    const SERVICE: &'static str = "github";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::Github { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<&'a [String]> {
         match found {

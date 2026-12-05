@@ -26,7 +26,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hangar_api::{ErrorCode, ShownCard};
+use hangar_api::{ErrorCode, Shown, ShownCard};
 use hangar_core::{Config, FollowedCard, GlobalEnv, ServiceOptions, StoreApp, WidgetKind};
 use http::header::{AUTHORIZATION, HeaderValue};
 use quoll::Route;
@@ -199,7 +199,7 @@ impl ServicesState {
                     .widget
                     .kind
                     .clone();
-                let shown = card.shown();
+                let shown = Shown::Card(card.clone());
 
                 match card {
                     ShownCard::Backrest { read, .. } => self.backrest.follow(shown, kind, read),

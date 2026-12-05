@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use hangar_api::Changes as _;
 use hangar_api::Services as _;
-use hangar_api::{Follow, GithubData, GithubRead, GithubRelease, Shown};
+use hangar_api::{Follow, GithubData, GithubRead, GithubRelease, Shown, ShownCard};
 use hangar_server::Settings;
 use http::StatusCode;
 use serde_json::json;
@@ -440,12 +440,68 @@ async fn follows_no_card_hangar_yml_does_not_place_or_places_as_a_widget_of_anot
             .map(|change| (&change.shown, change.failing))
             .collect::<Vec<_>>(),
         [(
-            &Shown::Card {
-                service: "github".to_owned(),
+            &Shown::Card(ShownCard::Github {
                 widget: github,
-            },
+                read: GithubRead { releases: true },
+            }),
             false
         )],
         "the card placed alone"
+    );
+}
+
+#[tokio::test]
+async fn tells_two_reads_of_one_widget_apart_each_at_the_version_of_its_read() {
+    let (_fixture, server) = serve(
+        "  - { type: github-releases, column: 3, repositories: [4thlabs/hangar] }\n",
+        github(Calls::default()).await,
+    )
+    .await;
+    let key = server.key("github-releases").await;
+    let card = |releases| ShownCard::Github {
+        widget: key.clone(),
+        read: GithubRead { releases },
+    };
+    let mut read = Vec::new();
+
+    for releases in [true, false] {
+        let versioned = server
+            .api()
+            .services()
+            .github(&key, GithubRead { releases })
+            .await
+            .expect("read");
+
+        read.push(
+            versioned
+                .version(&Shown::Card(card(releases)))
+                .map(str::to_owned),
+        );
+    }
+
+    let request = Follow {
+        cards: vec![card(true), card(false)],
+        swarm: false,
+    };
+    let mut changes = server
+        .api()
+        .changes()
+        .follow(&request)
+        .await
+        .expect("followed");
+    let mut told = card_changes(&mut changes, Duration::from_secs(1)).await;
+
+    told.sort_by_key(|change| change.shown != Shown::Card(card(true)));
+
+    assert_ne!(read[0], read[1], "two cards, of two versions");
+    assert_eq!(
+        told.into_iter()
+            .map(|change| (change.shown, change.version))
+            .collect::<Vec<_>>(),
+        [
+            (Shown::Card(card(true)), read[0].clone()),
+            (Shown::Card(card(false)), read[1].clone()),
+        ],
+        "each told under its own name, at the version of its read"
     );
 }

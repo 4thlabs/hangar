@@ -57,7 +57,9 @@ impl Card for Gluetun {
 
     const NAME: &'static str = "gluetun";
 
-    const SERVICE: &'static str = "gluetun";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::Gluetun { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {

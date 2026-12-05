@@ -140,7 +140,9 @@ impl Card for Backrest {
 
     const NAME: &'static str = "Backrest";
 
-    const SERVICE: &'static str = "backrest";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::Backrest { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {

@@ -188,7 +188,7 @@
           }
         ]
       },
-      "BackrestRead": {
+      "BackrestReadInput": {
         "description": "What a card reads of Backrest, in one call: each part asked is in the answer, the others are `null`.",
         "properties": {
           "repositories": {
@@ -197,6 +197,20 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "BackrestReadOutput": {
+        "description": "What a card reads of Backrest, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "repositories": {
+            "default": false,
+            "description": "Its repositories, from its summary dashboard.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "repositories"
+        ],
         "type": "object"
       },
       "BackrestRepository": {
@@ -378,7 +392,7 @@
         ],
         "type": "object"
       },
-      "BeszelRead": {
+      "BeszelReadInput": {
         "description": "What a card reads of Beszel, in one call: each part asked is in the answer, the others are `null`.",
         "properties": {
           "systems": {
@@ -387,6 +401,20 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "BeszelReadOutput": {
+        "description": "What a card reads of Beszel, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "systems": {
+            "default": false,
+            "description": "The systems the hub monitors.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "systems"
+        ],
         "type": "object"
       },
       "BeszelSystem": {
@@ -531,27 +559,24 @@
             "type": "object"
           },
           {
-            "description": "A card: `service` as its route names it (`finnhub`, `tcg-collector`), `widget` its placement's key.",
-            "properties": {
-              "kind": {
-                "const": "card",
-                "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ShownCardOutput"
               },
-              "service": {
-                "description": "The service.",
-                "type": "string"
-              },
-              "widget": {
-                "description": "The placement's key.",
-                "type": "string"
+              {
+                "properties": {
+                  "kind": {
+                    "const": "card",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
               }
-            },
-            "required": [
-              "kind",
-              "service",
-              "widget"
             ],
-            "type": "object"
+            "description": "A card, as a body of [`Follow`] names it: its service as its route names it (`finnhub`, `tcg-collector`), its\nplacement's key and its read. Two reads of one widget are two cards, each with its own version."
           }
         ],
         "properties": {
@@ -3667,7 +3692,7 @@
         ],
         "type": "object"
       },
-      "FinnhubRead": {
+      "FinnhubReadInput": {
         "description": "What a card reads of Finnhub, in one call: each part asked is in the answer, the others are `null`. Each costs a\ncall per symbol, of the 60 a minute Finnhub's free plan gives, kept for the widget's `ttl`.",
         "properties": {
           "closes": {
@@ -3688,6 +3713,32 @@
         },
         "type": "object"
       },
+      "FinnhubReadOutput": {
+        "description": "What a card reads of Finnhub, in one call: each part asked is in the answer, the others are `null`. Each costs a\ncall per symbol, of the 60 a minute Finnhub's free plan gives, kept for the widget's `ttl`.",
+        "properties": {
+          "closes": {
+            "default": false,
+            "description": "The daily closes of each symbol over the last month.",
+            "type": "boolean"
+          },
+          "profiles": {
+            "default": false,
+            "description": "The company and the currency of each symbol.",
+            "type": "boolean"
+          },
+          "quotes": {
+            "default": false,
+            "description": "The quote of each symbol.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "quotes",
+          "profiles",
+          "closes"
+        ],
+        "type": "object"
+      },
       "Follow": {
         "description": "What a page follows of the values the server reloads only while a page follows them: the cards it shows, and the\nswarm. The containers, the images, the overview and the batches are told to every stream.",
         "properties": {
@@ -3695,7 +3746,7 @@
             "default": [],
             "description": "The cards the page shows, each as its route reads it, 100 at most: a body with more is refused. A card named\ntwice is followed once.",
             "items": {
-              "$ref": "#/components/schemas/ShownCard"
+              "$ref": "#/components/schemas/ShownCardInput"
             },
             "maxItems": 100,
             "type": "array"
@@ -3738,7 +3789,7 @@
         ],
         "type": "object"
       },
-      "ForgejoRead": {
+      "ForgejoReadInput": {
         "description": "What a card reads of Forgejo, in one call: each part asked is in the answer, the others are `null`. Both cover the\nwidget's `owners`, or every repository its key sees.",
         "properties": {
           "repositories": {
@@ -3752,6 +3803,26 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "ForgejoReadOutput": {
+        "description": "What a card reads of Forgejo, in one call: each part asked is in the answer, the others are `null`. Both cover the\nwidget's `owners`, or every repository its key sees.",
+        "properties": {
+          "repositories": {
+            "default": false,
+            "description": "The repositories.",
+            "type": "boolean"
+          },
+          "runs": {
+            "default": false,
+            "description": "The runs that have not finished, in every repository that runs Actions.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "repositories",
+          "runs"
+        ],
         "type": "object"
       },
       "ForgejoRepository": {
@@ -3926,7 +3997,7 @@
         ],
         "type": "object"
       },
-      "FrigateRead": {
+      "FrigateReadInput": {
         "description": "What a card reads of Frigate, in one call: each part asked is in the answer, the others are `null`.",
         "properties": {
           "events": {
@@ -3946,6 +4017,32 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "FrigateReadOutput": {
+        "description": "What a card reads of Frigate, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "events": {
+            "default": null,
+            "description": "The latest events, newest first: at most this many.",
+            "format": "uint32",
+            "maximum": 50,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "stats": {
+            "default": false,
+            "description": "How its detection runs: its cameras, its detectors.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stats",
+          "events"
+        ],
         "type": "object"
       },
       "FrigateStats": {
@@ -3996,7 +4093,7 @@
         ],
         "type": "object"
       },
-      "GithubRead": {
+      "GithubReadInput": {
         "description": "What a card reads of GitHub, in one call: each part asked is in the answer, the others are `null`.",
         "properties": {
           "releases": {
@@ -4005,6 +4102,20 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "GithubReadOutput": {
+        "description": "What a card reads of GitHub, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "releases": {
+            "default": false,
+            "description": "The latest release of each repository of the widget.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "releases"
+        ],
         "type": "object"
       },
       "GithubRelease": {
@@ -4094,7 +4205,7 @@
         ],
         "type": "object"
       },
-      "GluetunRead": {
+      "GluetunReadInput": {
         "description": "What a card reads of gluetun, in one call: each part asked is in the answer, the others are `null`.",
         "properties": {
           "publicIp": {
@@ -4103,6 +4214,20 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "GluetunReadOutput": {
+        "description": "What a card reads of gluetun, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "publicIp": {
+            "default": false,
+            "description": "Where the tunnel exits, from the control server.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "publicIp"
+        ],
         "type": "object"
       },
       "ImageCounts": {
@@ -4259,7 +4384,7 @@
         ],
         "type": "object"
       },
-      "JellyfinRead": {
+      "JellyfinReadInput": {
         "description": "What a card reads of Jellyfin, in one call: each part asked is in the answer, the others are `null`.",
         "properties": {
           "counts": {
@@ -4279,6 +4404,32 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "JellyfinReadOutput": {
+        "description": "What a card reads of Jellyfin, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "counts": {
+            "default": false,
+            "description": "What the server holds, in every library.",
+            "type": "boolean"
+          },
+          "latest": {
+            "default": null,
+            "description": "The movies, episodes and albums added last that the widget's `user` may see, newest first, grouped as Jellyfin\ngroups them: at most this many.",
+            "format": "uint32",
+            "maximum": 100,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "counts",
+          "latest"
+        ],
         "type": "object"
       },
       "Job": {
@@ -4658,7 +4809,7 @@
         ],
         "type": "object"
       },
-      "MinifluxRead": {
+      "MinifluxReadInput": {
         "description": "What a card reads of Miniflux, in one call: each part asked is in the answer, the others are `null`.",
         "properties": {
           "entries": {
@@ -4678,6 +4829,32 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "MinifluxReadOutput": {
+        "description": "What a card reads of Miniflux, in one call: each part asked is in the answer, the others are `null`.",
+        "properties": {
+          "entries": {
+            "default": null,
+            "description": "The newest entries, read or not, newest first: at most this many.",
+            "format": "uint32",
+            "maximum": 100,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unread": {
+            "default": false,
+            "description": "How many entries are unread, in every feed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unread",
+          "entries"
+        ],
         "type": "object"
       },
       "NewApp": {
@@ -5891,7 +6068,7 @@
         ],
         "type": "object"
       },
-      "ShownCard": {
+      "ShownCardInput": {
         "description": "A card a page shows: its service, as its route names it, the key of its placement, and its read, the query of its\nroute. A card is followed only when its read is the one the route was given, field for field.",
         "oneOf": [
           {
@@ -5900,7 +6077,7 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/BackrestRead"
+                    "$ref": "#/components/schemas/BackrestReadInput"
                   }
                 ],
                 "description": "The read."
@@ -5927,7 +6104,7 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/BeszelRead"
+                    "$ref": "#/components/schemas/BeszelReadInput"
                   }
                 ],
                 "description": "The read."
@@ -5954,7 +6131,7 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/FinnhubRead"
+                    "$ref": "#/components/schemas/FinnhubReadInput"
                   }
                 ],
                 "description": "The read."
@@ -5981,7 +6158,7 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/ForgejoRead"
+                    "$ref": "#/components/schemas/ForgejoReadInput"
                   }
                 ],
                 "description": "The read."
@@ -6008,7 +6185,7 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/FrigateRead"
+                    "$ref": "#/components/schemas/FrigateReadInput"
                   }
                 ],
                 "description": "The read."
@@ -6035,7 +6212,7 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/GithubRead"
+                    "$ref": "#/components/schemas/GithubReadInput"
                   }
                 ],
                 "description": "The read."
@@ -6062,7 +6239,7 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/GluetunRead"
+                    "$ref": "#/components/schemas/GluetunReadInput"
                   }
                 ],
                 "description": "The read."
@@ -6089,7 +6266,7 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/JellyfinRead"
+                    "$ref": "#/components/schemas/JellyfinReadInput"
                   }
                 ],
                 "description": "The read."
@@ -6116,7 +6293,7 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/MinifluxRead"
+                    "$ref": "#/components/schemas/MinifluxReadInput"
                   }
                 ],
                 "description": "The read."
@@ -6143,7 +6320,282 @@
               "read": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/TcgCollectorRead"
+                    "$ref": "#/components/schemas/TcgCollectorReadInput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "tcg-collector",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ShownCardOutput": {
+        "description": "A card a page shows: its service, as its route names it, the key of its placement, and its read, the query of its\nroute. A card is followed only when its read is the one the route was given, field for field.",
+        "oneOf": [
+          {
+            "description": "A card of `GET /services/backrest/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/BackrestReadOutput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "backrest",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/beszel/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/BeszelReadOutput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "beszel",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/finnhub/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/FinnhubReadOutput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "finnhub",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/forgejo/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ForgejoReadOutput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "forgejo",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/frigate/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/FrigateReadOutput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "frigate",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/github/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/GithubReadOutput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "github",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/gluetun/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/GluetunReadOutput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "gluetun",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/jellyfin/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/JellyfinReadOutput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "jellyfin",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/miniflux/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/MinifluxReadOutput"
+                  }
+                ],
+                "description": "The read."
+              },
+              "service": {
+                "const": "miniflux",
+                "type": "string"
+              },
+              "widget": {
+                "description": "The placement's key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "service",
+              "widget",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A card of `GET /services/tcg-collector/{widget}`.",
+            "properties": {
+              "read": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/TcgCollectorReadOutput"
                   }
                 ],
                 "description": "The read."
@@ -6235,27 +6687,24 @@
             "type": "object"
           },
           {
-            "description": "A card: `service` as its route names it (`finnhub`, `tcg-collector`), `widget` its placement's key.",
-            "properties": {
-              "kind": {
-                "const": "card",
-                "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ShownCardOutput"
               },
-              "service": {
-                "description": "The service.",
-                "type": "string"
-              },
-              "widget": {
-                "description": "The placement's key.",
-                "type": "string"
+              {
+                "properties": {
+                  "kind": {
+                    "const": "card",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
               }
-            },
-            "required": [
-              "kind",
-              "service",
-              "widget"
             ],
-            "type": "object"
+            "description": "A card, as a body of [`Follow`] names it: its service as its route names it (`finnhub`, `tcg-collector`), its\nplacement's key and its read. Two reads of one widget are two cards, each with its own version."
           }
         ],
         "properties": {
@@ -7103,7 +7552,7 @@
         ],
         "type": "object"
       },
-      "TcgCollectorRead": {
+      "TcgCollectorReadInput": {
         "description": "What a card reads of tcg-collector, in one call: each part asked is in the answer, the others are `null`. Both\ncover the cards the widget follows, in the order `hangar.yml` lists them.",
         "properties": {
           "cards": {
@@ -7117,6 +7566,26 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "TcgCollectorReadOutput": {
+        "description": "What a card reads of tcg-collector, in one call: each part asked is in the answer, the others are `null`. Both\ncover the cards the widget follows, in the order `hangar.yml` lists them.",
+        "properties": {
+          "cards": {
+            "default": false,
+            "description": "Each card, as the catalog has it, with its latest prices.",
+            "type": "boolean"
+          },
+          "prices": {
+            "default": false,
+            "description": "The prices of each card over the widget's `days`.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cards",
+          "prices"
+        ],
         "type": "object"
       },
       "TcgDailyPrices": {

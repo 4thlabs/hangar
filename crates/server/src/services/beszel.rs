@@ -75,7 +75,9 @@ impl Card for Beszel {
 
     const NAME: &'static str = "Beszel";
 
-    const SERVICE: &'static str = "beszel";
+    fn shown(widget: String, read: Self::Read) -> hangar_api::ShownCard {
+        hangar_api::ShownCard::Beszel { widget, read }
+    }
 
     fn options<'a>(found: Declared<'a>) -> Option<()> {
         match found {

@@ -275,10 +275,7 @@ impl Server {
             .follow(&request)
             .await
             .expect("followed");
-        let shown = Shown::Card {
-            service: service.to_owned(),
-            widget: key.to_owned(),
-        };
+        let shown = Shown::Card(request.cards[0].clone());
         let read: Versioned<Value> = serde_json::from_slice(&body).expect("a versioned card");
         let card = Change {
             version: read.version(&shown).map(str::to_owned),
@@ -327,7 +324,7 @@ async fn card_change(changes: &mut quoll::Events<Change>) -> Change {
                 .expect("the stream goes on")
                 .expect("a change");
 
-            if matches!(change.shown, Shown::Card { .. }) {
+            if matches!(change.shown, Shown::Card(_)) {
                 return change;
             }
         }
@@ -343,7 +340,7 @@ async fn card_changes(changes: &mut quoll::Events<Change>, wait: Duration) -> Ve
         while let Some(change) = changes.next().await {
             let change = change.expect("a change");
 
-            if matches!(change.shown, Shown::Card { .. }) {
+            if matches!(change.shown, Shown::Card(_)) {
                 told.push(change);
             }
         }

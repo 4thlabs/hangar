@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use hangar_api::{Shown, Versioned};
+use hangar_api::{Shown, ShownCard, Versioned};
 use hangar_core::WidgetKind;
 use quoll_cache::{Cache, Policy};
 
@@ -39,8 +39,9 @@ pub(super) trait Card: 'static {
     /// The service's name, as the logs write it.
     const NAME: &'static str;
 
-    /// The service, as its route and [`Shown::Card`] name it: `finnhub`, `tcg-collector`.
-    const SERVICE: &'static str;
+    /// The card of the widget placed as `widget`, as `read` asks it, as a body of [`Follow`](hangar_api::Follow) and
+    /// [`Shown::Card`] name it: its variant of [`ShownCard`], which names the service.
+    fn shown(widget: String, read: Self::Read) -> ShownCard;
 
     /// What `found` gives a load of this service; `None` for a declaration of another service's widget, whose key the
     /// route answers 404.
@@ -167,6 +168,7 @@ impl<C: Card> Cards<C> {
             return Err(ServicesState::unknown(key));
         }
 
+        let shown = Shown::Card(C::shown(key.to_owned(), read.clone()));
         let card = self
             .cards
             .get((placement.widget.kind.clone(), read))
@@ -183,11 +185,6 @@ impl<C: Card> Cards<C> {
 
                 Failure::logged(code, &error)
             })?;
-        let shown = Shown::Card {
-            service: C::SERVICE.to_owned(),
-            widget: key.to_owned(),
-        };
-
         Ok(Versioned {
             versions: vec![shown_version(shown, card_version(&card))],
             value: card,
