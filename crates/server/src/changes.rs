@@ -119,8 +119,8 @@ impl<J: Joined> Parts<J> {
     }
 }
 
-/// What a read of `J` answers: both parts read at once, with `get`, the answer as soon as [`Joined::of`] gives one, as
-/// the stream tells it. A part `of` does not wait for is not waited for.
+/// What a read of `J` answers, its parts folded by [`Parts`] as the stream folds them: the first read with `get`, then
+/// the second only when [`Joined::of`] needs it, so that a read never starts the load of a part it does without.
 ///
 /// # Errors
 ///
@@ -134,18 +134,14 @@ pub(crate) async fn read_joined<J: Joined>(
     second: impl Future<Output = Served<J::Second>>,
 ) -> std::result::Result<J, NotServed> {
     let mut parts = Parts::<J>::default();
-    let mut read = std::pin::pin!(stream::select(
-        first.into_stream().map(Either::Left),
-        second.into_stream().map(Either::Right),
-    ));
 
-    while let Some(next) = read.next().await {
-        if let Some(answer) = parts.with(next) {
-            return answer;
-        }
+    if let Some(answer) = parts.with(Either::Left(first.await)) {
+        return answer;
     }
 
-    unreachable!("`of` answers once both parts are read")
+    parts
+        .with(Either::Right(second.await))
+        .unwrap_or_else(|| unreachable!("`of` answers once both parts are read"))
 }
 
 /// The version of `value`: a hash of its content, by its `Hash`, which is consistent with its `PartialEq`. Equal for

@@ -193,14 +193,14 @@ pub struct ShownVersion {
 pub struct Versioned<T> {
     /// What the route reads.
     pub value: T,
-    /// The version of each value it was built from, as it served it. A value it did not get in time, as the images of
-    /// the projects, has the version of what it served without it; one it could not read, as the containers of the
-    /// swarm while they fail, is left out.
+    /// The version of each value it was built from, as it served it: each one, as a read that fails lists none. A
+    /// value it did without, as the images of the projects not read in time, has the version of what it served
+    /// without it.
     pub versions: Vec<ShownVersion>,
 }
 
 impl<T> Versioned<T> {
-    /// The version it gives of `shown`: `None` for a value it was not built from, or could not read.
+    /// The version it gives of `shown`: `None` for a value it was not built from.
     ///
     /// ```
     /// use hangar_api::{Shown, ShownVersion, Versioned};

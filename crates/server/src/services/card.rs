@@ -185,6 +185,7 @@ impl<C: Card> Cards<C> {
 
                 Failure::logged(code, &error)
             })?;
+
         Ok(Versioned {
             versions: vec![shown_version(shown, card_version(&card))],
             value: card,

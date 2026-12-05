@@ -142,7 +142,7 @@ impl SwarmState {
 
     /// The swarm as the server's node sees it, its stacks marked manageable when they are installed apps that can run
     /// in it, with its version, built as the follow stream builds it. A manager waits for the store's apps, and fails
-    /// when they cannot be read; a worker, or a node outside a swarm, manages no stack and does not wait for them.
+    /// when they cannot be read; a worker, or a node outside a swarm, manages no stack and does not read them.
     pub(crate) async fn view(&self) -> Result<Versioned<hangar_api::SwarmView>> {
         let read = read_joined::<SwarmRead>(self.docker.swarm(), self.files.apps())
             .await

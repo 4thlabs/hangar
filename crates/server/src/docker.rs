@@ -81,7 +81,7 @@ impl DockerState {
     /// How long a settle waits for its load: a daemon that hangs holds a command's next step that long at most, well
     /// under the 1.5 minutes or so a hung load takes to fail, three attempts of the client's deadline of 30 s and the
     /// waits between them, and the page reads what is kept until the load ends.
-    pub(crate) const SETTLE: Duration = Duration::from_secs(5);
+    const SETTLE: Duration = Duration::from_secs(5);
 
     /// How long the events of the containers, the images and the swarm gather before one reload: the first opens the
     /// window, which the others join, so that a steady trickle cannot put the reload off as a debounce would.
@@ -233,8 +233,8 @@ impl DockerState {
     pub(crate) async fn images_view(&self) -> ImagesView {
         let registry = self.registry_digests();
 
-        // Before the first check, `ImagesView::of` takes no digest: the images are not waited for.
-        if registry.is_empty() {
+        // A view that takes no digest does not wait for the images.
+        if !ImagesView::takes_digests(&registry) {
             return ImagesView::of(None, registry);
         }
 
@@ -350,19 +350,24 @@ pub(crate) struct ImagesView {
 
 impl ImagesView {
     /// The view of the `images` as a read is served them, `None` when they were not read, with the digests the
-    /// `registry` served: a failure serves no digest, and before the first image check no digest counts, as no app
-    /// shows an update then.
+    /// `registry` served: a failure serves no digest, and nor does a `registry` that takes none, as `takes_digests` says.
     pub(crate) fn of(
         images: Option<&Served<Arc<ImageDigests>>>,
         registry: Arc<RegistryDigests>,
     ) -> Self {
         Self {
             digests: images
-                .filter(|_| !registry.is_empty())
+                .filter(|_| Self::takes_digests(&registry))
                 .and_then(|served| served.as_ref().ok())
                 .cloned(),
             registry,
         }
+    }
+
+    /// Whether a view takes the image digests with what the `registry` served: not before the first image check, as no
+    /// app shows an update then.
+    fn takes_digests(registry: &RegistryDigests) -> bool {
+        !registry.is_empty()
     }
 
     /// The version a read of it lists.
