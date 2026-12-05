@@ -30,8 +30,6 @@ follows quoll's docs.
   is the binary `hangar`, on the core. `hangar-api` (`crates/api`) is the server's contract, written as quoll's docs
   say, one `quoll::group!` per area; `hangar-server` (`crates/server`) implements it, on the core.
 - One subject per module, in `name.rs`, with its submodules in `name/`. There is no `mod.rs`.
-- Reuse before you write, and write each rule once: a decision or a shape computed in two places drifts apart, and a
-  fix then lands in one only. Two entry points to one behaviour share one function.
 - `lib.rs` holds the crate's docs, its modules and what it re-exports; the code lives in the modules. `main.rs`
   holds `main`, which calls the rest.
 - What users name is re-exported where they look for it: `hangar_core::Store`, not `hangar_core::store::Store`.
@@ -41,6 +39,8 @@ follows quoll's docs.
 - A dependency stays out of the core's public signatures, so that it can be replaced, unless the caller must hold
   its type, as a `CancellationToken` it cancels.
 - No `unsafe`. A need for it goes to the maintainer first.
+- Reuse before you write, and write each rule once: a decision or a shape computed in two places drifts apart, and a
+  fix then lands in one only. Two entry points to one behaviour share one function.
 
 ## API
 
