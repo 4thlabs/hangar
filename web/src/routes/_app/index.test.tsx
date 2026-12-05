@@ -32,8 +32,8 @@ import {
   getStoreStatusMockHandler,
   getWidgetsPlacementsMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, network, versioned } from "#mock/network.ts";
-import { renderAt } from "#mock/page.tsx";
+import { coded, countCalls, followFeed, network, versioned } from "#mock/network.ts";
+import { followed, renderAt, tell } from "#mock/page.tsx";
 
 const placements: WidgetPlacement[] = [
   { key: "clock-1", type: "clock", column: 1, link: null },
@@ -605,28 +605,36 @@ describe("/", () => {
     act(() => focusManager.setFocused(undefined));
   });
 
-  it("reads the Docker card's host and apps again every 10 seconds", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  it("reads the Docker card's host and its apps again each as the follow stream says it changed, and not before", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
 
     const calls = countCalls();
+    const follow = followFeed();
+    const docker = () => [calls("GET /api/docker/overview"), calls("GET /api/docker/apps")];
 
     dashboard();
+    network.use(follow.handler);
     renderAt("/");
     await card("Local");
-    expect([calls("GET /api/docker/overview"), calls("GET /api/docker/apps")]).toEqual([1, 1]);
+    // Opened again as the cards mount: the state each opening tells reads nothing again.
+    await followed(follow, 2);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(docker()).toEqual([1, 1]);
 
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await tell(follow, { kind: "overview", failing: false });
+    await waitFor(() => expect(docker()).toEqual([2, 1]));
 
-    await waitFor(() => expect([calls("GET /api/docker/overview"), calls("GET /api/docker/apps")]).toEqual([2, 2]));
+    await tell(follow, { kind: "images", failing: false });
+    await waitFor(() => expect(docker()).toEqual([2, 2]));
   });
 
-  it("shows the Docker card again at the next poll, after it failed", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-
+  it("shows the Docker card again as the follow stream says the daemon is back, after it failed", async () => {
     let isDaemonDown = true;
     const calls = countCalls();
+    const follow = followFeed();
 
     network.use(
+      follow.handler,
       getWidgetsPlacementsMockHandler(placements.filter(placement => placement.type === "docker-general-stats")),
       // A refusal that is not tried again, so that the test waits for no retry.
       getDockerOverviewMockHandler(() => {
@@ -644,7 +652,8 @@ describe("/", () => {
     expect(await screen.findByText("Local is unavailable")).toBeDefined();
 
     isDaemonDown = false;
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await followed(follow, 1);
+    await tell(follow, { kind: "overview", failing: false });
 
     expect(await screen.findByText("Docker 29.0.1")).toBeDefined();
     expect(calls("GET /api/docker/overview")).toBe(2);

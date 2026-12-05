@@ -31,7 +31,10 @@ All notable changes to Hangar are written in this file. The format follows
   what a page shows: the containers, the images, the overview and the compose batches, the swarm when asked, and the
   cards named in its body. Each event says which value to read again, and whether its route fails. A card or the
   swarm it follows is loaded and reloaded while the stream lasts, whatever its state, and no longer once it closes. A
-  body names 100 cards at most, and a card named twice is followed once. No page opens it yet (#280).
+  body names 100 cards at most, and a card named twice is followed once. Each tab of the page opens one (#280, #281).
+- A small **Disconnected** mark shows beside a value whose source fails, while the server's reloads of it fail: on a
+  widget's card, the dashboard's Docker card, `/apps`, an app's page and `/cluster`. The page keeps the last value
+  beside it, and the mark goes at the first reload that succeeds (#281).
 
 ### Changed
 
@@ -73,24 +76,22 @@ All notable changes to Hangar are written in this file. The format follows
   that shows it, rather than read again: a page seen again within 15 seconds reads nothing again, while a change saved
   is still read at once (#261).
 - The server loads what it keeps of Docker at its start and keeps it warm, each value never older than its fresh: a
-  minute for the apps, five for the overview, and the swarm read every minute. A page never waits on the daemon, at the
-  start or after a quiet spell (#264). The Docker pages read their routes again every 10 seconds while the tab is
-  visible, an open stack's tasks too, and at once after Hangar's own commands: the end of a compose batch, an install,
-  an uninstall, a save of `hangar.yml` or of a compose file, the end of a store sync. A change made outside Hangar shows
-  within 10 seconds while the server follows the daemon's events, within about a minute when the daemon refuses them,
-  and the swarm's within about 20 seconds (#265).
+  minute for the apps and five for the overview. A page never waits on the daemon, at the start or after a quiet spell
+  (#264). The Docker pages read their routes again at once after Hangar's own commands: the end of a compose batch, an
+  install, an uninstall, a save of `hangar.yml` or of a compose file, the end of a store sync (#265), and as the
+  follow stream says a value changed, below (#281).
 - The pages no longer show grey skeletons while they read, nor a "Reading…" line at once. A read that waits keeps its
   place, empty and transparent, and past 600 ms a loader fades in, saying what is read. What a page shows, read now or
   already, fades in over 100 ms. A widget does not fade: it keeps its frame and its title while it reads, and shows its
   content at once. Nothing fades under the reduced motion setting (#268).
 - The logs of the server and of `hangar` show `REDACTED` in place of the credentials of a URL, a sensitive value and a
   `Bearer` token: they write through quoll's `Scrubbed`. A panic is written to the logs too, rather than to stderr as it
-  is. Hangar is built on quoll v0.13.0, and `cargo quoll` is installed at that tag (#275).
+  is (#275).
 - The server keeps what it reads of Docker in quoll-cache rather than in a cache of its own. It loads the containers,
   the images, the overview and the swarm at its start, and tries the first three again when their first load fails, 2
   seconds later, doubled up to their fresh, until one is kept. The swarm is then no longer read every minute with no
   page: only by the reads of `/cluster` and on the daemon's events, and `/cluster` shows its last view at once after a
-  quiet spell, read again behind it; until #281, it shows that view with no sign that the daemon fails. An uninstall
+  quiet spell, read again behind it, with the disconnected mark while the daemon fails (#281). An uninstall
   asks the daemon for the services of the app's stack before it decides whether to remove it, within the client's
   deadline of 30 seconds: when the daemon fails or does not answer in time, it removes none, and notifies that the stack
   may be left when the app ships a `compose.swarm.yml`. A page waits 5 seconds at most for the images to show the
@@ -133,6 +134,17 @@ All notable changes to Hangar are written in this file. The format follows
   unlinked by hand. A key saved in **Settings → Environment** is used from the card's next load, as a kept card is
   served for its `ttl`, and a user removed in **Settings → Configuration** is signed out at their next request; the
   Configuration tab still shows the file as it is written (#277).
+
+- The Docker pages, the swarm and the dashboard's cards are read again as they change: each tab follows one stream,
+  `POST /api/follow`, which says when the server's value of what the page shows changed, and the page reads it then,
+  from the server's memory. A change made outside Hangar shows on the Docker pages as soon as the server has loaded
+  it, a batch started from another tab as it starts, and an open dashboard shows a card's new value as soon as the
+  server has it, a card shown being read again before its `ttl` runs out. The swarm is no longer read on a timer by
+  the page: the server reads it every 9 seconds while `/cluster` is open, and an open stack's tasks are still read
+  every 10 seconds. The stream is closed while the tab is hidden, so nothing calls a widget's API while no visible tab
+  shows its card. A page still reads each value once per load: the stream's opening reads nothing again. A stream lost
+  connects again a second later, doubled up to 30 seconds, with no notice, and once back the page reads again what it
+  shows. A session that expired while the stream was open goes to the sign-in page (#281).
 
 ### Removed
 

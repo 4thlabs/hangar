@@ -2,10 +2,32 @@ import { cn } from "cn";
 import { ExternalLinkIcon } from "lucide-react";
 import { Children, Fragment, type ComponentProps, type ReactNode } from "react";
 import { compactRelativeTime, relativeTime } from "#libs/format";
+import type { Shown } from "#modules/common/api/follow-queries.ts";
+import { DisconnectedMark } from "#modules/common/components/disconnected-mark.tsx";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "#modules/common/ui/card.tsx";
 import type { WidgetIcon } from "#modules/widgets/helpers/widget-appearance.ts";
 import { formatInteger } from "#modules/widgets/helpers/widget-format.ts";
 import { WidgetIconImage } from "./widget-icon.tsx";
+
+type FollowedWidgetProps = {
+  /** What the widget shows of the server's values, as the follow stream names them. */
+  shown: readonly Shown[];
+  /** The widget's region. */
+  children: ReactNode;
+};
+
+/**
+ * A widget whose values the page's follow stream tells, and in its corner, over its header, the disconnected mark while
+ * the server's reloads of any of them fail: its last value stays as it was beside it.
+ */
+export function FollowedWidget({ shown, children }: FollowedWidgetProps) {
+  return (
+    <div className="relative">
+      {children}
+      <DisconnectedMark shown={shown} className="absolute top-3 right-4" />
+    </div>
+  );
+}
 
 export function WidgetCard({ className, ...props }: ComponentProps<typeof Card>) {
   return <Card className={cn("w-full gap-3 bg-background pt-0", className)} {...props} />;

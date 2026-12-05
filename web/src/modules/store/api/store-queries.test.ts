@@ -12,7 +12,7 @@ import { countCalls, network, problem, versioned } from "#mock/network.ts";
 import { allDockerQueries, dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { storeMutations, storeQueries } from "#modules/store/api/store-queries.ts";
 
-/** A client whose apps a page shows, once read, and the calls made: its `stop` ends the page's poll. */
+/** A client whose apps a page shows, once read, and the calls made: its `stop` ends the page's observer. */
 async function dockerShown() {
   const calls = countCalls();
   const client = createQueryClient();

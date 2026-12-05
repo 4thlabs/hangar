@@ -276,7 +276,11 @@ Clarity beats cleverness and brevity.
   as #205 amended it). A test adds its handlers before the page calls them.
 - A refusal is thrown from the handler: `problem(status, detail)`, or `coded(status, error)` for one of Hangar's codes,
   typed by the contract. An `Events` route is `feed<T>(path)`, on msw's `sse()`, or `events(items)` as the body of
-  orval's handler for a stream that ends. `countCalls()` counts what the page called.
+  orval's handler for a stream that ends. One read with a `POST` that does not end, as the follow stream, is
+  `postedFeed<T>(path, opening)`, which sends `opening(body)` as each stream opens: the shell's defaults answer the
+  follow stream with the state of each value its body names, as the server does, and a test that drives it adds
+  `followFeed()`, waits for the opening it means with `followed(follow, opens)`, and sends with
+  `tell(follow, ...changes)`. `countCalls()` counts what the page called.
 - `FakeEventSource` (`mock/page.tsx`, put in place by `stubEventSource()`) is only for a test that drives a lost stream
   and its reconnection.
 - The clock is the fake timers' (`vi.useFakeTimers({ now })`), not a prop added for the test.

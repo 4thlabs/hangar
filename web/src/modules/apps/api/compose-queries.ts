@@ -1,12 +1,11 @@
 import { getComposeBatchesQueryOptions } from "#libs/api";
-import { dockerPollMs } from "#modules/common/api/docker-queries.ts";
 import { valueRead } from "#modules/common/api/value-read.ts";
 
 /** The reads of the compose commands. */
 export const composeQueries = {
   /**
-   * The batches the server runs or ran last, whichever page started them: polled as the Docker reads are, and read
-   * again as one this page started opens and ends.
+   * The batches the server runs or ran last, whichever page started them: read again as the page's follow stream says
+   * one starts or ends, and as one this page started opens and ends.
    */
-  batches: () => valueRead(getComposeBatchesQueryOptions({ query: { refetchInterval: dockerPollMs } })),
+  batches: () => valueRead(getComposeBatchesQueryOptions()),
 };

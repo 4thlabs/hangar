@@ -11,8 +11,13 @@ import {
   getSwarmViewQueryKey,
   getSwarmViewQueryOptions,
 } from "#libs/api";
-import { dockerPollMs } from "#modules/common/api/docker-queries.ts";
 import { valueRead } from "#modules/common/api/value-read.ts";
+
+/**
+ * How often an open stack's tasks are read again, in milliseconds: the daemon tells no change of a task, so time alone
+ * moves them. TanStack stops while the tab is hidden.
+ */
+export const swarmTasksPollMs = 10_000;
 
 /**
  * The key of the join commands, outside the Docker reads: they carry the tokens, and are read when the dialog asks for
@@ -25,10 +30,13 @@ const staleAfterSwarmChange: readonly QueryKey[] = [getSwarmViewQueryKey()];
 
 /** The reads of `/cluster`. */
 export const clusterQueries = {
-  /** The swarm as the server's node sees it, polled as the Docker reads are. Warmed. */
-  view: () => valueRead(getSwarmViewQueryOptions({ query: { refetchInterval: dockerPollMs } })),
-  /** The tasks of a stack, current and past, polled as the Docker reads are while its sheet is open. */
-  tasks: (stack: string) => getSwarmTasksQueryOptions(stack, { query: { refetchInterval: dockerPollMs } }),
+  /**
+   * The swarm as the server's node sees it, read again as the page's follow stream says it changed: the server reloads
+   * it while a page shows it. Warmed.
+   */
+  view: () => valueRead(getSwarmViewQueryOptions()),
+  /** The tasks of a stack, current and past, polled while its sheet is open. */
+  tasks: (stack: string) => getSwarmTasksQueryOptions(stack, { query: { refetchInterval: swarmTasksPollMs } }),
   /**
    * The join commands, read anew each time the dialog opens, and forgotten as it closes: they carry the swarm's tokens,
    * so their `gcTime` of 0 overrides the client's, which keeps a read until the page is reloaded.

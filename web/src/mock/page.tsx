@@ -1,7 +1,9 @@
 import { createBrowserHistory, createMemoryHistory, RouterProvider, type RouterHistory } from "@tanstack/react-router";
-import { render } from "@testing-library/react";
-import { onTestFinished, vi } from "vitest";
+import { act, render, waitFor } from "@testing-library/react";
+import { expect, onTestFinished, vi } from "vitest";
+import type { Change } from "#libs/api";
 import { AppProviders } from "#app-providers.tsx";
+import type { FollowFeed } from "#mock/network.ts";
 import { createPage } from "#page.ts";
 
 /** An `EventSource` the test drives: each one the page opens is kept, which the test opens and sends items on. */
@@ -62,6 +64,26 @@ export class FakeEventSource {
 export function stubEventSource() {
   FakeEventSource.sources = [];
   vi.stubGlobal("EventSource", FakeEventSource);
+}
+
+/**
+ * Waits until the page opened its follow stream `opens` times: a page whose body changes, as the dashboard's as its
+ * cards mount or `/cluster`'s as it shows the swarm, opens it again, and a change told before would go to the stream it
+ * closes. What the test tells after goes to the last one, after the state it opened with. A stream the page closed as
+ * its answer came may still count as open: msw tells its handler nothing of it.
+ */
+export async function followed(follow: FollowFeed, opens: number) {
+  await waitFor(() => expect(follow.bodies).toHaveLength(opens));
+}
+
+/** Tells `changes` on the last follow stream the page opened, once it opened one, as the server does as values change. */
+export async function tell(follow: FollowFeed, ...changes: Change[]) {
+  await waitFor(() => expect(follow.open()).toBeGreaterThan(0));
+  act(() => {
+    for (const change of changes) {
+      follow.send(change);
+    }
+  });
 }
 
 /** The page at `path`, with the preferences the cookies hold. */

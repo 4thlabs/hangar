@@ -2,9 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { DockerOverview, ProjectSummary } from "#libs/api";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
+import { dockerShown } from "#modules/common/api/follow-queries.ts";
 import { QueryRegion } from "#modules/common/components/region.tsx";
 import { WidgetFailure, WidgetPending } from "#modules/widgets/components/widget-states.tsx";
 import {
+  FollowedWidget,
   WidgetCard,
   WidgetContent,
   WidgetFooter,
@@ -27,8 +29,8 @@ export const dockerWidget = defineWidget("docker-general-stats", {
 
 /**
  * The containers, images and volumes of the Docker host Hangar runs on, and the installed apps the image check found
- * behind their registry, from the Docker routes, in its own region, read again every 10 seconds while the tab is
- * visible. The card never asks a registry itself.
+ * behind their registry, from the Docker routes, in its own region, read again as the page's follow stream says they
+ * changed, with the disconnected mark while the server's reloads of them fail. The card never asks a registry itself.
  */
 export function DockerCard() {
   const look = widgetLook(dockerWidget);
@@ -37,14 +39,16 @@ export function DockerCard() {
   const { data: projects } = useQuery(dockerQueries.projects());
 
   return (
-    <QueryRegion
-      query={overview}
-      fallback={<WidgetPending look={look} />}
-      fade={false}
-      failure={failure => <WidgetFailure look={look} {...failure} />}
-    >
-      {host => <DockerHost overview={host} projects={projects ?? []} />}
-    </QueryRegion>
+    <FollowedWidget shown={[...dockerShown.overview, ...dockerShown.projects]}>
+      <QueryRegion
+        query={overview}
+        fallback={<WidgetPending look={look} />}
+        fade={false}
+        failure={failure => <WidgetFailure look={look} {...failure} />}
+      >
+        {host => <DockerHost overview={host} projects={projects ?? []} />}
+      </QueryRegion>
+    </FollowedWidget>
   );
 }
 

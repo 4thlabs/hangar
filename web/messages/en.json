@@ -230,6 +230,8 @@
   "common_not_found_title": "Page not found",
   "common_not_found_description": "Nothing lives at this address.",
   "common_not_found_back": "Back to the dashboard",
+  "common_follow_disconnected": "Disconnected",
+  "common_follow_disconnected_description": "Its source does not answer: this is its last value, until it does again.",
   "common_actions_clear_filters": "Clear all",
   "common_actions_confirm": "Confirm",
   "common_actions_cancel": "Cancel",

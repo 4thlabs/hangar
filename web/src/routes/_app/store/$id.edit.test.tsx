@@ -21,8 +21,8 @@ import {
   getEditorReadMockHandler,
   getEditorWriteMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, feed, network, problem, versioned } from "#mock/network.ts";
-import { renderAt, renderInBrowserAt } from "#mock/page.tsx";
+import { coded, countCalls, feed, followFeed, network, problem, versioned } from "#mock/network.ts";
+import { renderAt, renderInBrowserAt, tell } from "#mock/page.tsx";
 import { mayLeave } from "#modules/common/helpers/may-leave.ts";
 
 const alpha: AppFileList = {
@@ -636,6 +636,7 @@ describe("/store/$id/edit", () => {
   it("shows only why a read again failed, not the services it read before", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let isDown = false;
+    const follow = followFeed();
 
     editor({
       docker: () => {
@@ -647,6 +648,7 @@ describe("/store/$id/edit", () => {
       },
     });
 
+    network.use(follow.handler);
     renderAt("/store/alpha/edit");
 
     const panel = await servicesPanel();
@@ -654,20 +656,21 @@ describe("/store/$id/edit", () => {
     await panel.findByText("web");
 
     isDown = true;
-    // The next poll, then its retries.
-    await act(() => vi.advanceTimersByTimeAsync(10_000 + 8_000));
+    // A change of the containers, then the read's retries.
+    await tell(follow, { kind: "containers", failing: false });
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
 
     expect(await panel.findByText("Could not read the services")).toBeDefined();
     expect(panel.queryByText("web")).toBeNull();
   });
 
-  it("reads the services again at the next poll, 10 seconds on", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-
+  it("reads the services again as the follow stream says the containers changed", async () => {
     let detail = neverStarted;
     const calls = countCalls();
+    const follow = followFeed();
 
     editor({ docker: () => detail });
+    network.use(follow.handler);
     renderAt("/store/alpha/edit");
 
     const panel = await servicesPanel();
@@ -677,7 +680,7 @@ describe("/store/$id/edit", () => {
     const before = calls("GET /api/docker/apps/alpha");
 
     detail = running;
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await tell(follow, { kind: "containers", failing: false });
 
     expect(await panel.findByText("web")).toBeDefined();
     expect(calls("GET /api/docker/apps/alpha")).toBe(before + 1);

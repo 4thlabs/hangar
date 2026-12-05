@@ -12,6 +12,7 @@ import { SwarmSetup } from "#modules/cluster/components/swarm-setup.tsx";
 import { TokensDialog } from "#modules/cluster/components/tokens-dialog.tsx";
 import { validateClusterSearch, type StackSortColumn } from "#modules/cluster/helpers/cluster-search.ts";
 import { clusterView } from "#modules/cluster/helpers/cluster-view.ts";
+import { DisconnectedMark } from "#modules/common/components/disconnected-mark.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
@@ -32,8 +33,8 @@ export const Route = createFileRoute("/_app/cluster/")({
 
 /**
  * `/cluster`: the swarm's nodes and stacks on a manager, what a node that cannot describe it knows otherwise, and the
- * forms that create or join one on a node in none. Read again every 10 seconds while the tab is visible, and after
- * the page's own changes.
+ * forms that create or join one on a node in none. Read again as the page's follow stream says the swarm changed, with
+ * the disconnected mark while the server's reloads of it fail, and after the page's own changes.
  */
 function ClusterPage() {
   const search = useSearch({ from: "/_app/cluster/" });
@@ -58,7 +59,10 @@ function ClusterPage() {
       <title>{m.cluster_page_document_title()}</title>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{m.cluster_page_title()}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold">{m.cluster_page_title()}</h1>
+            <DisconnectedMark shown={[{ kind: "swarm" }]} />
+          </div>
           <p className="text-sm text-muted-foreground">
             {cluster ? (
               <>

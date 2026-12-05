@@ -150,8 +150,8 @@ answers the one held as Stay, as does the editor going away while it asks. The d
 asked; a save that ends while it asks, leaving nothing unsaved, lets the navigation go. A session found expired, a 401
 of any other call, goes to `/login` through the router, which the editor asks about too, and once there `forgetUser`'s
 rule drops what the user read.
-Under the tree, the app's services as Docker runs them, from `GET /api/docker/apps/<app>`, read again every 10 seconds
-and at once after a save that changed a compose file: each one unfolds into its containers, their state, CPU, memory and logs. An app with no
+Under the tree, the app's services as Docker runs them, from `GET /api/docker/apps/<app>`, read again as the page's
+follow stream says the containers changed, and at once after a save that changed a compose file: each one unfolds into its containers, their state, CPU, memory and logs. An app with no
 container says it is not started; one that is not installed, the 404 `docker.unknown_project`, says so; any other failure
 says why, with a Retry. Each service's line of `compose.yml` ends with its status and its count of containers running,
 their CPU and memory from `/api/docker/stats`, or `not created` for a service Docker has no container of; no mark while
@@ -229,8 +229,8 @@ and its waits between them, rather than answering the last error at once. The sw
 for ever, is not warm: after its first load, it is loaded by the reads of `/cluster`, which get the last view at once,
 even after a quiet spell, and reload it behind them once it is past its fresh, by the daemon's events, and by a follow
 stream that shows it, which loads it whatever its state and reloads it every 9 seconds; never with no page, no stream
-and no event. A first load that fails is not tried again until one of them. Until #281 gives the Docker pages their
-disconnected mark, `/cluster` shows its last view with no sign that the daemon fails. A page never waits on the daemon,
+and no event. A first load that fails is not tried again until one of them. While its reloads fail, `/cluster` shows
+its last view with the disconnected mark. A page never waits on the daemon,
 at the start or after a quiet spell, once a value is kept. Hangar's own commands, a compose batch after each app, an
 update, a change of the swarm, read again what they changed before they go on, 5 seconds at most: a daemon that hangs
 holds them no longer, and the page reads what is kept until the load ends. An uninstall decides whether to remove the
@@ -244,14 +244,17 @@ events of a quarter of a second gathered in one load, two seconds for the overvi
 after the daemon went away, everything is loaded again, and when the daemon refuses them for good, the values are still
 loaded and kept warm.
 
-The Docker pages read their routes again every 10 seconds while the tab is visible, and nothing while it is hidden: a
-change made outside Hangar shows within 10 seconds while the server follows the daemon's events, within about a minute
-when the daemon refuses them, and the swarm, which no event tells of a task, within about 20 seconds. Hangar's own
+The Docker pages read their routes again as the page's follow stream says a value changed (below), and nothing else
+reads them again on a timer: a change made outside Hangar shows as soon as the server has loaded it, a quarter of a
+second after the daemon's events while the server follows them, within about a minute when the daemon refuses them, and
+the swarm, which no event tells of a task, within the 9 seconds of its reloads while `/cluster` is open. Hangar's own
 commands read them again at once: the end of a compose batch, which the server's containers have settled before, or its
 output cut short, an install, an uninstall, a save of `hangar.yml`, the end of a store sync, and a save of a compose
-file. A batch started from another tab shows at the next read. An open stack's tasks are read again every 10 seconds
-too. A daemon down shows once the cache no longer serves its last value, as a failed read with its Retry, and the apps
-come back at the next read once it answers. The stats of the installed apps' containers, a frame a second, the installed
+file. A batch started from another tab shows as it starts. An open stack's tasks are read again every 10 seconds,
+`swarmTasksPollMs`, as no event tells of a task. While the server's reloads of a value fail, the pages that show it,
+`/apps`, an app's page, `/cluster` and the dashboard's Docker card, keep its last value with a small **Disconnected**
+mark, gone at the first reload that succeeds; a daemon down shows as a failed read with its Retry only once the cache no
+longer serves its last value, at the next read. The stats of the installed apps' containers, a frame a second, the installed
 apps read again at each change of the containers or of the store's files, an app linked by hand included, and the log of
 a container, its last 200 lines then followed, are streamed from the daemon, never kept; a log ends with an `end` event
 once its container stops, and an app Hangar did not install, or an id of no container of the app, is a 404. A daemon
@@ -261,7 +264,7 @@ backups (see [Backups](#backups)), and a container's console comes with the term
 
 `POST /api/follow` is the stream of the changes of what a page shows: the route `follow` of the group `Changes`, in
 `crates/server/src/changes.rs`, which a client calls as `api.changes().follow(&Follow { cards, swarm })` and the page as
-`changesFollow(follow)`; no page opens it yet (#281 will). Its body, `Follow`, names the cards the page shows, each by
+`changesFollow(follow)`. Its body, `Follow`, names the cards the page shows, each by
 its service, its placement's key and its read, and whether it shows the swarm. Each event names a value to read again,
 `kind` and, for a card, `service`, `widget` and `read`, as the body names it, so that two reads of one widget are two
 values, and `failing` when its route fails, the server serving no value of it: the page keeps what it has, with a mark, and the
@@ -325,6 +328,27 @@ them. The swarm's version covers the apps it marks manageable, so the swarm read
 served them: a check that finds the same digests tells nothing. A value served while its reloads fail keeps its version, which the
 stream tells as a read gives it. A failing value, one the server serves none of, has no version. Another build of the
 server may hash otherwise, which costs a page one read per value at its next opening.
+
+The page opens one follow stream per tab, in its frame: `useFollowChanges` (`web/src/routes/_app/-shell/`), on
+`useEventFeed` with the body as its request. The body is built from the queries active in TanStack's cache: each card's
+read carries its `ShownCard` in its options' `meta.followed`, and the swarm is followed while `/cluster`'s view is read.
+It is written as one canonical string, each card once, in one order, the first 100 of them as the server refuses a body
+with more, so the stream opens again only when the set of values changes: as the dashboard's cards mount, or as the page
+leaves them. It is closed while the tab is hidden, and connected again a second after it is lost, doubled up to 30
+seconds; a 401 goes to `/login`, as any read refused so, and a 200 that is no event stream counts as a failure. The
+first events of each opening, the state of each value, set the marks and read nothing: the page read each value once as
+it loaded, and a page seen again within 15 seconds is not read again (#261). Only an opening after a gap, the stream
+lost or the tab hidden, reads again, by that state, what the page shows, as a change may have come meanwhile; one for a
+new body, as cards mount or the page changes, is no gap, and an opening after a gap that closes before it told every
+state leaves the rest to the next one. Each later event that is not `failing` invalidates the reads `staleAfter` names
+for its value, with TanStack's default: a read that runs is cancelled and made again, so that it does not end on the
+value before the change. TanStack cancels a read only when its query has data, so a first read, or a prefetch as a link
+is hovered, is made stale again once it settles (`query.promise`). The containers make the apps and the swarm stale, the
+swarm listing the apps it may deploy, the images the apps, the overview the host, the batches the compose batches, the
+swarm the swarm and its tasks, a card its reads. Each event also writes whether its value fails under a key of its own,
+`["follow", kind, ...]`, which no route serves: `DisconnectedMark` (`web/src/modules/common/components/`) reads it
+beside the value. A `failing` event reads nothing, so the page keeps its last value; the marks stay as they were while
+the stream is closed.
 
 **Apps → Up**, **Restart** and **Down** run `docker compose up -d`, with `--pull always` and `--force-recreate` as Up's
 menu ticks them, `restart` or `down` on the apps selected, or on an app from its page, as a batch: `POST

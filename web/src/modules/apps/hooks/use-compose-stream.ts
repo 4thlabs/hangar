@@ -57,7 +57,7 @@ export function useComposeStream() {
       }),
     /** Reads the output of `batch`, which runs already, from its start. */
     follow: (batch: ComposeBatch) => stream.read(getComposeOutputUrl(batch.id), emptyComposeOutput(batch.apps)),
-    /** Stops reading: the batch goes on, which the next poll of the Docker reads shows. */
+    /** Stops reading: the batch goes on, which the Docker reads show as the follow stream says they changed. */
     stop: stream.stop,
   };
 }

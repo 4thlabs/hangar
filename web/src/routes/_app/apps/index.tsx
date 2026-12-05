@@ -24,6 +24,8 @@ import { filterProjects } from "#modules/apps/helpers/project-filter.ts";
 import { useComposeCommand } from "#modules/apps/hooks/use-compose-command.ts";
 import { useDockerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
+import { dockerShown } from "#modules/common/api/follow-queries.ts";
+import { DisconnectedMark } from "#modules/common/components/disconnected-mark.tsx";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { composeSubject } from "#modules/common/helpers/compose-actions.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
@@ -135,7 +137,8 @@ function NoApps({ isInstalled }: { isInstalled: boolean }) {
 
 /**
  * `/apps`: the installed apps as Docker runs them, narrowed by the filters and the `q` of the URL. Read again when the
- * server says the daemon changed them, and their usage live.
+ * page's follow stream says the daemon changed them, with the disconnected mark while the server's reloads fail, and
+ * their usage live.
  */
 function AppsPage() {
   const search = useSearch({ from: "/_app/apps/" });
@@ -174,7 +177,10 @@ function AppsPage() {
       <title>{m.apps_list_document_title()}</title>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{m.apps_list_title()}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold">{m.apps_list_title()}</h1>
+            <DisconnectedMark shown={dockerShown.projects} />
+          </div>
           <p className="text-sm text-muted-foreground">{m.apps_list_description()}</p>
         </div>
         {/*

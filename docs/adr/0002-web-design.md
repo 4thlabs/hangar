@@ -21,7 +21,12 @@
   opening reads nothing again, and the client's default `staleTime` is 15 seconds. By #265 on the maintainer's decision
   of 2026-11-30, [decisions 2](#decision-2-state-each-kind-in-one-place) and
   [3](#decision-3-one-model-for-quoll-events), and [rule 15](#rule-15-route-preloading): the Docker reads are polled
-  every 10 seconds from the server's warm cache, and read again after Hangar's own commands; the Docker feed goes.
+  every 10 seconds from the server's warm cache, and read again after Hangar's own commands; the Docker feed goes. By
+  #281 on the maintainer's decisions of 2026-12-02 and 2026-12-03 (#267) and of 2026-12-04 (#281),
+  [decisions 2](#decision-2-state-each-kind-in-one-place) and [3](#decision-3-one-model-for-quoll-events), and
+  [rule 15](#rule-15-route-preloading), superseding #265's poll: one follow stream per tab, `POST /api/follow`, says
+  when the server's value of a Docker read, the swarm or a widget's card changed, and whether its reloads fail, which
+  the page marks beside the value.
 - **Deciders:** Thomas
 - **Study:** read-only, on `origin/main` at `d4eeec5` (#176 merged since, at `e37fd06`), and the web changes of
   `4thlabs/issue-176` and `4thlabs/issue-178`. The rewrite of two modules was made in a scratch worktree. Its patch
@@ -249,7 +254,12 @@ or invalidate a key, open a stream, or write a word that is chosen by a code or 
   everything under the feed's prefix is invalidated when the feed opens again, to catch up. **Amended by #261 on the
   maintainer's decision of 2026-11-30:** not at its first opening, which reads nothing again (decision 3). **Amended by
   #265 on the maintainer's decision of 2026-11-30:** the Docker feed and its map go. A feed is for data that flows
-  (stats, logs, compose output, notifications), not for a value a route serves.
+  (stats, logs, compose output, notifications), not for a value a route serves. **Amended by #281 on the maintainer's
+  decision of 2026-12-02 (#267), superseding the last sentence:** a feed may tell when a value a route serves changed,
+  as long as it carries no value, so that the route stays the value's one source. The follow stream is that feed, one
+  per tab: its map is `staleAfter`, from a value it names to the keys it makes stale. Its first events are the state of
+  each value, which read again what the page shows only when it opens after a gap, the stream lost or the tab hidden,
+  by the maintainer's decision of 2026-12-04 (decision 3).
 - **URL state**: search params validated by the route's `validateSearch`, on the module's root functions
   (`validateAppsSearch`); the settings tab is the hash. It is read, never mirrored into state.
 - **Local UI state** lives in the component or hook that owns it.
@@ -257,7 +267,9 @@ or invalidate a key, open a stream, or write a word that is chosen by a code or 
   addendum replaces this: jotai goes, and the preferences become a `Preferences` instance.
 - **Polling** stays only where no event exists: the store sync and the jobs, each second. Both are candidates for an
   event later. **Amended by #265 on the maintainer's decision of 2026-11-30:** the Docker reads are polled too, every
-  10 seconds while the tab is visible (decision 3).
+  10 seconds while the tab is visible (decision 3). **Amended by #281 on the maintainer's decision of 2026-12-02
+  (#267):** superseded for the Docker reads, which the follow stream makes stale; an open stack's tasks alone are
+  polled, every 10 seconds, as no event tells of a task.
 
 ## Decision 3: one model for quoll `Events`
 
@@ -268,7 +280,8 @@ doubled to 30 s), `followEvents`, and `readEvents` (fetch, POST, the `problem` e
 ```ts
 // A feed that does not end: connected again when lost, closed while the tab is hidden, none for a null url.
 // The handlers are the latest render's (useEffectEvent), so changing them does not reconnect.
-useEventFeed<T>(url: string | null, { onItem, onOpen?, onDown?, onClose? }): { isDown: boolean }
+// With a body (#281), a POST of it as JSON, connected again as the body changes: a canonical string.
+useEventFeed<T>(url: string | null, { onItem, onOpen?, onDown?, onClose? }, body?: string): { isDown: boolean }
 
 // A stream that ends: its items folded into S, rendered once a frame, at most 500 items waiting for one; `end`
 // gives "ended", a close before it gives "error" when requiresEnd, with no failure. read() from a click or an effect.
@@ -295,7 +308,8 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   page's first read or the focus's read kept on a tab shown again, may miss a change that lands before the opening.
   The page then shows it at the next change, the next focus or mount after 15 seconds, or a reload. No version, no wait,
   and no tracking of the reads in flight. A dashboard that places the Docker card twice opens two feeds, which is accepted too.
-- **Docker's reads, amended by #265 on the maintainer's decision of 2026-11-30, replacing the feed:** the Waku model in
+- **Docker's reads, amended by #265 on the maintainer's decision of 2026-11-30, replacing the feed (superseded by #281,
+  below; the text stays as it was decided):** the Waku model in
   the SPA, the study `quoll-studies/hangar-cache-report.md`'s option A. #263 tried feeds that carry whole values; each
   of its review rounds found a hole of the same family, as a value had two sources, a route and a feed, whose errors the
   page had to reconcile. Now one source per value: a page reads its route, which serves a cache the server keeps warm
@@ -315,6 +329,36 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   no longer serves its last value, and the recovery at the next read. The route `GET /api/docker/changes`,
   `useDockerChanges` and the "Reconnecting" notice go. The feeds stay for data that flows: the stats, the logs, the
   compose output and the notifications.
+- **The follow stream, amended by #281 on the maintainer's decisions of 2026-12-02 and 2026-12-03 (#267) and of
+  2026-12-04 (#281), superseding #265's poll:** one stream per tab, `POST /api/follow`, opened in the frame by
+  `useFollowChanges` (`routes/_app/-shell/`) on `useEventFeed`, which takes the body as its request and is closed while
+  the tab is hidden. It is notice-only: each event, a `Change`, names a value, the containers, the images, the overview,
+  the batches, the swarm or a card, and says whether its last reload failed; it carries no value, so each value keeps
+  one source, its route, which #265 asked. The body says what the page shows of the values the server reloads only while
+  a page follows them, built from the queries active in TanStack's cache: each card, whose read carries what the stream
+  names it in its options' `meta.followed`, and the swarm while `/cluster` reads it. It is written as one canonical
+  string, so the stream opens again only when that set changes, as the dashboard's cards mount, and not at each render.
+  Its first events are the state of each value, then its changes. #261's rule stays, as the maintainer decided on
+  2026-12-04: the state an opening tells sets the marks and reads nothing, so a page reads each value once per load, and
+  a page seen again within 15 seconds is not read again. Only an opening after a gap reads again, by that state, what
+  the page shows, as what changed meanwhile is in no event: after the stream was lost, as `onDown` told, or after the
+  tab was hidden, as #261's `useDockerChanges` did. An opening for a new body, as cards mount or the page changes, is no
+  gap; one after a gap that closes before it told every state leaves the rest to the next opening's state. The page has
+  no "Reconnecting" notice. While it is down the stream connects again, a second after the loss, doubled up to 30
+  seconds, and nothing polls meanwhile; a 401 goes to `/login`, as any read refused so, and a 200 that is no event
+  stream is a failure, not an opening. A later event that is not `failing` invalidates what `staleAfter` names with
+  TanStack's default, `cancelRefetch: true`, decided on 2026-12-04 in place of #267's `cancelRefetch: false`: a read
+  that runs as the change comes is cancelled and made again, as one kept would end on the value before it, with nothing
+  to read it again. TanStack cancels a read only when its query has data, so a change during a first read, which has
+  none, or during a prefetch, which no page observes, makes that query stale again once its read settles,
+  `query.promise`, chosen by TanStack's own state, `fetchStatus`, `data` and `isActive()`, with no flag, counter or list
+  of the page's own (the maintainer's decision of 2026-12-04). A `failing` one reads nothing. Each sets whether its
+  value fails in the query cache, under `["follow", ...]`, a key no route serves, which `DisconnectedMark`
+  (`modules/common`) reads beside the value: on each widget card, the dashboard's Docker card, `/apps`, an app's page
+  and `/cluster`, not on the batches, which are Hangar's own runs. The marks stay as they were while the stream is
+  closed. `dockerPollMs` goes; a stack's tasks keep their 10 seconds, `swarmTasksPollMs`. A change made outside Hangar
+  now shows as soon as the server has loaded it, and an open dashboard shows a card's new value as soon as the server
+  has it.
 - **Not chosen:** TanStack Query's `experimental_streamedQuery`. It turns an AsyncIterable into a query, but a
   compose run is a POST started by a click, and its output belongs to no cache entry. A server-side multiplexer of all
   feeds was not chosen either: it changes the contract for no gain at this size.
@@ -1290,10 +1334,14 @@ the jobs) and `/store/new` (the template) have one:
   store's apps have no loader.
 - **Amended by #261 on the maintainer's decision of 2026-11-30:** the client's default is 15 seconds,
   `staleTime: 15_000` in `createQueryClient`, and no module restates it. A loader's prefetch is not read again as its
-  card mounts, and a page seen again within 15 seconds is not read again. A mutation's `meta.invalidates` and the
-  Docker feed still make their reads stale at once. **Amended by #265:** the Docker feed is gone; a poll's
-  `refetchInterval` reads again whatever the `staleTime`. A read that keeps another value says so in its options: the
-  template's `Infinity`, the session's `freshness`, and the 0 of `freshFile` and of the join commands.
+  card mounts, and a page seen again within 15 seconds is not read again. A mutation's `meta.invalidates` and the Docker
+  feed still make their reads stale at once. **Amended by #265:** the Docker feed is gone; a poll's `refetchInterval`
+  reads again whatever the `staleTime`. **Amended by #281, on the maintainer's decision of 2026-12-04:** the Docker
+  reads are polled no longer; the follow stream's changes make them stale at once, as a mutation's `meta.invalidates`
+  does, but the state each opening of the stream tells reads nothing, so a page reads each value once per load and a
+  page seen again within 15 seconds is not read again: only an opening after a gap, the stream lost or the tab hidden,
+  reads again what the page shows. A read that keeps another value says so in its options: the template's `Infinity`,
+  the session's `freshness`, and the 0 of `freshFile` and of the join commands.
 
 ### Rule 16: client global state
 

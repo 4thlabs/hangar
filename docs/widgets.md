@@ -44,10 +44,11 @@ by its own pages or by hand on the disk, which it watches. A card saved in **Set
 is another card, read at its next read. A key saved in **Settings → Environment**, or written in
 `.env.global` by hand, is used from the card's next load: a card kept is served for its `ttl` first.
 
-Hangar keeps each card it reads until it restarts. Within the widget's `ttl`, a card is served as
-it is. Past it, the card is still served at once, however old, and Hangar reads the service again
-behind it: the next read shows the new card. Nothing yet tells an open page that a card was read
-again: until then, the page shows the new card at its next focus or mount.
+Hangar keeps each card it reads until it restarts. While a visible tab shows a card, Hangar reads
+its service again before the widget's `ttl` runs out, and the page shows the new card as soon as
+Hangar has it. A card no tab shows is served as it is within its `ttl`; past it, the card is still
+served at once, however old, and Hangar reads the service again behind it, which the open page then
+shows.
 
 When a service cannot be reached, or fails one of the calls a card needs, the card keeps its last
 good answer whole for as long as Hangar runs. A card never shows part of an answer in place of a
@@ -55,7 +56,9 @@ good one: only what the service says it has not, as a repository with no release
 from the key, as a private repository, is left out. A service that withholds every item of a card,
 or refuses its key, fails it: that is a token too narrow or a limit, not the data.
 After a failed read, Hangar asks the service again no sooner than 2 seconds later, then waits twice
-as long after each failure, up to the `ttl`. Nothing calls a service while no page reads its card.
+as long after each failure, up to the `ttl`. While those reads fail, the card shows a small
+**Disconnected** mark beside its last answer, gone at the first read that succeeds. Nothing calls a
+service while no visible tab shows its card.
 A card Hangar does not hold waits for its service, and shows the error when the service does not
 answer: one not read since Hangar started, one whose first read failed, one whose declaration
 changed in `hangar.yml`, and one of the least read past the 1,000 cards a service keeps.

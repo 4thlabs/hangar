@@ -9,7 +9,7 @@ import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { settingsMutations } from "#modules/settings/api/settings-queries.ts";
 import { useSyncEnd } from "#modules/settings/hooks/use-sync-end.ts";
 
-/** A client whose apps a page shows, once read, and the calls made: its `stop` ends the page's poll. */
+/** A client whose apps a page shows, once read, and the calls made: its `stop` ends the page's observer. */
 async function dockerShown() {
   const calls = countCalls();
   const client = createQueryClient();
