@@ -12,7 +12,9 @@ publish = false
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false }
+base64 = "0.22"
 futures = "0.3"
+getrandom = "0.4"
 hangar-api = { path = "crates/api" }
 hangar-core = { path = "crates/core" }
 http = "1"

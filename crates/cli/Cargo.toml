@@ -11,8 +11,12 @@ name = "hangar"
 path = "src/main.rs"
 
 [dependencies]
+# The token `hangar user token` prints, in base64url, which a header takes as it is.
+base64.workspace = true
 clap = { version = "4", features = ["derive"] }
 futures.workspace = true
+# The random bytes of a token `hangar user token` prints, from the OS.
+getrandom.workspace = true
 hangar-core.workspace = true
 # The writer of the logs, which masks the credentials of a URL and the sensitive values.
 quoll.workspace = true

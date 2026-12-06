@@ -13,14 +13,14 @@ path = "src/main.rs"
 [dependencies]
 axum.workspace = true
 # What the cookies hold, JSON in base64url, which a cookie's value takes as it is.
-base64 = "0.22"
+base64.workspace = true
 # The jars axum-extra's `SignedCookieJar` and `PrivateCookieJar` wrap, under quoll's handlers, which take no extractor:
 # HMAC-signed and AES-GCM-encrypted cookies, their keys derived from `HANGAR_SECRET` with HKDF.
 cookie = { version = "0.18", features = ["key-expansion", "private", "signed"] }
 # The loads of the Docker cache, shared by the readers that wait for one, and the streams of the Docker routes.
 futures.workspace = true
 # The epoch of the notifications' ids, drawn at random each time they start again from 1.
-getrandom = "0.4"
+getrandom.workspace = true
 hangar-api = { workspace = true, features = ["server"] }
 hangar-core.workspace = true
 http.workspace = true

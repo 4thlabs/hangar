@@ -72,6 +72,10 @@ pub(crate) enum Failure {
     #[error(transparent)]
     Password(#[from] PasswordError),
 
+    /// The OS gave no random bytes for a token.
+    #[error("could not draw a token: no random bytes from the OS")]
+    Random(#[source] getrandom::Error),
+
     /// What the command prints could not be written to stdout.
     #[error("could not write to stdout")]
     Write(#[source] io::Error),

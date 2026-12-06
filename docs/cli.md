@@ -121,6 +121,7 @@ its variables on to `docker` and `git`. It needs only what a command uses: `HANG
 | `swarm <target> <verb> [args...]`                  | a `docker stack` verb on an app, or a category's swarm apps          |
 | `swarm ls [args...]`                               | `docker stack ls`, with the arguments                                |
 | `user hash`                                        | the argon2id hash of a password, for a user of `hangar.yml`          |
+| `user token`                                       | a new token and its SHA-256, for a user of `hangar.yml`              |
 
 A command with an argument the table does not list, as `down --volumes` or `up -d --build`, is
 passed through as well, and so is an `up` on a target without `-d`, `--detach`, `--wait` or
@@ -162,6 +163,19 @@ Or write it to a file, the hash alone, for a Docker secret that `<NAME>_PASSWORD
 ```bash
 printf '%s\n' "$PASSWORD" | hangar user hash > secrets/thomas_password_hash
 ```
+
+`user token` prints a new token, `hgr_` and 32 random bytes from the OS in base64url, then its SHA-256, in
+hexadecimal. It needs no variable and reads nothing:
+
+```text
+token: hgr_…
+tokenHash: 3f2a…
+```
+
+The hash goes under the user in `hangar.yml`, as their `tokenHash` (see [the store](store.md#users)), and the token to
+the agent that signs in as that user, as `Authorization: Bearer <token>` (see
+[getting started](getting-started.md#agents-mcp)). The token is printed once and kept nowhere: a lost token is
+replaced by a new one, its hash in place of the old.
 
 A few more rules:
 

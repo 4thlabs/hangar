@@ -283,6 +283,64 @@ not. A file that cannot be read, that is no regular file or larger than 4 KiB, o
 as a wrong hash does, and the log names the variable and the file, never their content. Set either
 `<NAME>_PASSWORD_HASH` or `<NAME>_PASSWORD_HASH_FILE`: both set sign nobody in, and the log says to keep one.
 
+## Agents (MCP)
+
+Hangar serves its features as MCP tools at `/mcp`, over streamable HTTP, so that an agent such as Claude Code operates
+the host: the store, the apps, Docker, the swarm, the jobs and the backups. An agent signs in as a user of
+`hangar.yml`, with that user's token, and may then do what the user may do. `hangar user token` prints a new token,
+once, and its hash:
+
+```bash
+docker run --rm --entrypoint hangar ghcr.io/4thlabs/hangar:latest user token
+```
+
+```text
+token: hgr_…
+tokenHash: 3f2a…
+```
+
+Put the hash under the user in `hangar.yml`, as their `tokenHash` (see [the store](store.md#users)), and keep the
+token for the agent: Hangar keeps it nowhere, and nothing prints it again. Hangar reads the hash at each request, so a
+new `tokenHash` replaces the old token at once, and removing it, or the user, refuses the token at its next request.
+
+Give the token to Claude Code in a variable rather than in its configuration: set `HANGAR_TOKEN` in the environment
+Claude Code starts in, and add Hangar as a server. The single quotes keep `${HANGAR_TOKEN}` as it is, for Claude Code
+to read when it connects; with the variable not set, Hangar answers 401:
+
+```bash
+claude mcp add --transport http hangar https://hangar.example.com/mcp --header 'Authorization: Bearer ${HANGAR_TOKEN}'
+```
+
+Or in a project's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "hangar": {
+      "type": "http",
+      "url": "https://hangar.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${HANGAR_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+A few more rules:
+
+- Over plain HTTP, the token crosses the network as it is, as the session cookie does: keep Hangar on a trusted
+  network, or behind a proxy that serves it over HTTPS.
+- A reverse proxy passes `/mcp` on to Hangar and does not buffer `text/event-stream`, which `/mcp` answers in, as
+  [Behind a reverse proxy](#behind-a-reverse-proxy) says of the page's streams.
+- A proxy that authenticates its users, by forward-auth as Authelia or Authentik, would stop the agent at its own
+  sign-in: exempt `/mcp` from it, or have it pass `Authorization` on to Hangar.
+- Hangar has no OAuth: the MCP authorization spec says a server should offer it, and Hangar takes a token instead. An
+  agent that signs in by OAuth alone, as the web connectors of Claude.ai and ChatGPT, cannot connect.
+- With an agent, keep the users' password hashes in Hangar's environment, as `<NAME>_PASSWORD_HASH` (see
+  [A user's password hash](#a-users-password-hash)), rather than as `passwordHash` in `hangar.yml`: the tool
+  `config_read` gives an agent the file as it is written.
+
 ## Terminal on the host
 
 > [!NOTE]

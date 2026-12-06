@@ -290,7 +290,7 @@ users:
 | `email`        | string | —       | The email the user signs in with, whatever its case. Each email appears once.        |
 | `passwordHash` | string | none    | The argon2id hash `hangar user hash` prints. It wins over `<NAME>_PASSWORD_HASH`.    |
 | `oidcSubject`  | string | none    | The subject (`sub`) the identity provider gives the user. Each subject appears once. |
-| `tokenHash`    | string | none    | The SHA-256 of the user's token, 64 hexadecimal digits. Each hash appears once.      |
+| `tokenHash`    | string | none    | The SHA-256 of a token, which `hangar user token` prints. Each hash appears once.    |
 
 `hangar user hash` asks the password twice and prints its hash. A password is 8 to 128 characters long, and its hash
 argon2id with the costs `hangar user hash` gives every hash (`m=19456,t=2,p=1`): a hash of other costs is refused, so
