@@ -19,6 +19,10 @@ All notable changes to Hangar are written in this file. The format follows
   among the users, whose last whole list then stands until the file is fixed. A `tokenHash` malformed, or another
   user's, refuses the users' list as a wrong user does. A token that is no user's is a 401 `auth.unknown_token`. The
   session cookie works as before (#313).
+- `hangar user token` prints a new token, `hgr_` and 32 random bytes, once, and its SHA-256, the `tokenHash` to put
+  under a user in `hangar.yml`. Getting started gains a section "Agents (MCP)": how to give the token to Claude Code,
+  with `claude mcp add` or `.mcp.json`, what a reverse proxy, an authenticating one included, lets through to `/mcp`,
+  and why the password hashes then stay out of `hangar.yml` (#314).
 - The logs of a container, `GET /api/docker/apps/{project}/containers/{container}/logs`, and of a service,
   `GET /api/docker/swarm/stacks/{stack}/services/{service}/logs`, take a `tail` query, as `docker logs --tail`: the
   last N lines, of each task for a service, then each new one. It goes from 1 to 200, and is 200 when none, as before.

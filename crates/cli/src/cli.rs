@@ -85,6 +85,10 @@ enum UserCommand {
     /// `<NAME>_PASSWORD_HASH` in Hangar's environment. The password is asked on the terminal, or read from the first
     /// line of stdin.
     Hash,
+
+    /// Prints a new token, once, and its SHA-256, for a user of hangar.yml: their `tokenHash`, which an agent signs in
+    /// with as `Authorization: Bearer <token>`.
+    Token,
 }
 
 /// The commands of `hangar swarm`.
@@ -149,6 +153,9 @@ impl Cli {
             Commands::User {
                 command: UserCommand::Hash,
             } => return UserCommands::hash().await,
+            Commands::User {
+                command: UserCommand::Token,
+            } => return UserCommands::token(),
         };
 
         match command {
@@ -247,6 +254,19 @@ mod tests {
             cli.command,
             Commands::User {
                 command: UserCommand::Hash
+            }
+        ));
+    }
+
+    #[test]
+    fn takes_user_token() {
+        let cli =
+            Cli::try_parse_from(["hangar", "user", "token"]).expect("the command line parses");
+
+        assert!(matches!(
+            cli.command,
+            Commands::User {
+                command: UserCommand::Token
             }
         ));
     }
