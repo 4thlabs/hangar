@@ -1,31 +1,34 @@
 //! The store's files as the server reads them: `hangar.yml` parsed, its users, the variables of `.env.global`, and
-//! the store's apps. Each is one value of quoll-cache, loaded at its first read, then kept until a change reloads it:
-//! never at a request or a call, nor after a time.
+//! the store's apps. Each is one value of quoll-cache, read at the start, watched or not, then kept until a change
+//! reloads it: never after a time. A read loads only a value with none kept, and never replaces a kept one. So a
+//! request or a call reads no file, but while no whole value of it was read: a `hangar.yml` broken at the start is
+//! read at each read of its users until it parses, and a `.env.global` not there in a cloned store at each read of its
+//! variables until a deploy writes it.
 //!
 //! One rule holds for every reader: a file of the store is read whole or not at all. A load that finds a file not
 //! there or empty, as git and editors leave it while they write it, fails with [`BeingWritten`], and one that finds it
 //! not parsing fails with its own error; either way quoll-cache keeps the last whole value, which every reader gets.
 //! Before any whole value, a reader gets none: no file of a store not cloned yet declares anything. The apps are no
-//! file: they are listed from `store/` and `app-installed/` with the `hangar.yml` of the disk, or, while it is not
-//! whole, with the one its value serves, so a change of the apps is a value of its own, never a failure that carries
-//! one. Every reader takes the value kept, `config()`, `users()`, `env()` or `apps()`, a decision that acts as one
-//! that shows.
+//! file: they are listed from `store/` and `app-installed/` with the `hangar.yml` its value keeps, which the same
+//! reload has just read, so a change of the apps is a value of its own, never a failure that carries one. Every reader
+//! takes the value kept, `config()`, `users()`, `env()` or `apps()`, a decision that acts as one that shows.
 //!
-//! A change is seen at four events. A watcher of the data directory sees the writers outside the server, the CLI, git,
-//! an editor over SSH, within moments: the data directory itself and `app-installed/`, not recursive, and `app-store/`
-//! recursive, never `app-data/` nor `app-backups/`; each event, an error or an overflow included, reloads the values
-//! once a burst of 100 ms is over. The server says so of each write it makes, [`StoreFiles::changed`], which awaits the
-//! reloads, so that it reads its own writes at once; a sync of the store says so too, even with nothing to pull. A
-//! restart reads them anew. A change the watcher misses, as a write through another mount of the data directory than
-//! the server's, is read at the next of these. A change reloads, never drops: a reader is never left waiting for a
-//! load, nor with none.
+//! A change is seen at four events, each one reload of the four values in order: `hangar.yml`, its users and
+//! `.env.global`, then the apps. No other code replaces a value. A watcher of the data directory sees the writers
+//! outside the server, the CLI, git, an editor over SSH, within moments: the data directory itself and
+//! `app-installed/`, not recursive, and `app-store/` recursive, never `app-data/` nor `app-backups/`; it gathers its
+//! events, an error or an overflow included, until 100 ms after the first, then reloads. The server says so of each
+//! write it makes, [`StoreFiles::changed`], which awaits the reload, so that it reads its own writes at once; a sync of
+//! the store says so too, even with nothing to pull. A restart reads them anew. A change the watcher misses, as a write
+//! through another mount of the data directory than the server's, is read at the next of these. A change reloads,
+//! never drops: a reader is never left waiting for a load, nor with none.
 
 use std::collections::BTreeMap;
 use std::error::Error as StdError;
 use std::future::IntoFuture;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hangar_api::ErrorCode;
 use hangar_core::{Config, DataDir, Dotenv, Runtime, Store, StoreApp, StoreError, User};
@@ -80,22 +83,16 @@ struct Values {
 }
 
 impl Values {
-    /// Reloads the four values once [`BURST`] is over, the events that come meanwhile joining the same loads.
-    fn reload_after_burst(&self) {
-        self.config.refresh_after(BURST);
-        self.users.refresh_after(BURST);
-        self.env.refresh_after(BURST);
-        self.apps.refresh_after(BURST);
-    }
-
-    /// Reloads the four values now, and waits for the loads: a load that fails leaves its last whole value.
+    /// Reloads the four values now, the one load of an event, and waits for the loads: `hangar.yml`, its users and
+    /// `.env.global` together, then the apps, which take the `hangar.yml` this reload has just kept. A load that fails
+    /// leaves its last whole value. No other code reloads a value: a read loads only a value with none kept.
     async fn reload(&self) {
         let _ = tokio::join!(
             self.config.refresh().into_future(),
             self.users.refresh().into_future(),
             self.env.refresh().into_future(),
-            self.apps.refresh().into_future(),
         );
+        let _ = self.apps.refresh().await;
     }
 }
 
@@ -117,18 +114,18 @@ struct ConfigFailed(#[source] quoll_cache::Error);
 /// What a load of a file fails with: the store's error, [`BeingWritten`], or the one of a value it waited for.
 pub(crate) type LoadFailure = Box<dyn StdError + Send + Sync>;
 
-/// Each value's policy: kept until a change reloads it, and never loaded again on a timer, a failed load included,
-/// which quoll-cache would otherwise try again every 2 s to 10 minutes while the value is followed, as by the crons of
-/// the backups: a load with no reader starts at an event alone. A read with no whole value kept still loads, so that a
-/// `hangar.yml` broken at the start is read again at each request until it parses. quoll-cache takes a wait of 100
-/// years or more as never.
+/// Each value's policy: kept until an event's reload replaces it, and never loaded again on a timer, a failed load
+/// included, which quoll-cache would otherwise try again every 2 s to 10 minutes while the value is followed, as by the
+/// crons of the backups. A read with no whole value kept still loads, so that a `hangar.yml` broken at the start is
+/// read again at each read of its users until it parses, and a `.env.global` not there in a cloned store at each read
+/// of its variables until a deploy writes it. quoll-cache takes a wait of 100 years or more as never.
 const KEPT: Policy = Policy::fresh(Duration::MAX).retry(Duration::MAX);
 
 /// How long the watcher's events are gathered into one reload: git writes hundreds of files in a pull.
 const BURST: Duration = Duration::from_millis(100);
 
 impl StoreFiles {
-    /// The files of the store of `settings`, read with `runtime`, and watched. Nothing is read before a value is.
+    /// The files of the store of `settings`, read with `runtime` at once, and watched.
     pub(crate) fn of(settings: &Settings, runtime: Runtime) -> Self {
         Self::new(Store::new(
             settings.store_url.clone(),
@@ -137,8 +134,8 @@ impl StoreFiles {
         ))
     }
 
-    /// The files of `store`, watched in its data directory, the reloads on the Tokio runtime this runs on. Nothing is
-    /// read before a value is.
+    /// The files of `store`, read at once and watched in its data directory, the reloads on the Tokio runtime this runs
+    /// on.
     pub(crate) fn new(store: Store<Runtime>) -> Self {
         let data_dir = store.data_dir().clone();
         let values = Self::values(&Arc::new(store));
@@ -151,7 +148,7 @@ impl StoreFiles {
     }
 
     /// The files of `store`, not watched, as on a mount that sends no event: a change the server does not make is seen
-    /// at the next [`changed`](Self::changed) alone.
+    /// at the next [`changed`](Self::changed) alone, and a value is read at its first read.
     #[cfg(test)]
     pub(crate) fn unwatched(store: Store<Runtime>) -> Self {
         Self {
@@ -237,11 +234,10 @@ impl StoreFiles {
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
     }
 
-    /// The store's apps, with the `hangar.yml` they are read from, through `config`, its one reader: read again at each
-    /// load of the apps, at their first read and at each change, so that the apps are current with it and `config` with
-    /// them, or, while the file is not whole, not there, empty or not parsing, the one `config` serves: its last whole
-    /// one, or the defaults while none was read whole and the file is not there or empty. The apps are a value either
-    /// way, current with `store/` and `app-installed/`. An app the store shares is no app. `store/` is listed whenever
+    /// The store's apps, with the `hangar.yml` they are read from: the one `config` keeps, which an event's reload
+    /// replaces before it reloads the apps, so that the apps rest on the `hangar.yml` of the same event; its last whole
+    /// one while the file is not whole, or the defaults while none was read whole and the file is not there or empty.
+    /// The apps are a value either way, current with `store/` and `app-installed/`. An app the store shares is no app. `store/` is listed whenever
     /// it is there, and an app whose `compose.yml` does not read is skipped and logged, the others current: the rule of
     /// the whole file is `hangar.yml`'s, not an app's.
     ///
@@ -315,27 +311,10 @@ impl StoreFiles {
         Self::or_none(self.values.config.get().await)
     }
 
-    /// `hangar.yml` read again now by `config`, its value, for the load of the apps: or its last whole one when
-    /// it is not whole, logged at `WARN` as the apps then rest on a value older than the file, or the defaults while
-    /// none was read whole and the file is not there or empty.
+    /// `hangar.yml` as `config` keeps it, for the load of the apps: never read again here, but loaded while `config`
+    /// has none kept, or the defaults while none was read whole and the file is not there or empty.
     async fn config_of(config: &Cache<Arc<Config>>) -> Result<Arc<Config>, quoll_cache::Error> {
-        let read = match config.refresh().await {
-            Ok(value) => Ok(value),
-            Err(error) => {
-                let kept = config.get().await;
-
-                if kept.is_ok() {
-                    tracing::warn!(
-                        error = %Failure::chain(&error),
-                        "hangar.yml read again for the apps is not whole: its last whole value is used"
-                    );
-                }
-
-                kept
-            }
-        };
-
-        Self::or_none(read)
+        Self::or_none(config.get().await)
     }
 
     /// What follows `hangar.yml`, as the crons of the backups do: the last whole one, then each whole one that differs,
@@ -390,12 +369,12 @@ impl StoreFiles {
         Ok(self.apps().await?.installed())
     }
 
-    /// Once the watcher's first watches are in place, and the values reloaded, or it gave up.
+    /// Once the restart's reload is over, after the watcher's first watches are in place, or it gave up.
     #[cfg(test)]
     pub(crate) async fn watching(&self) {
         let mut watching = self._watch.watching.clone();
 
-        // A watcher that gave up drops its sender: nothing more to wait for.
+        // A thread that did not start drops its sender: nothing more to wait for.
         let _ = watching.wait_for(|ready| *ready).await;
     }
 
@@ -481,7 +460,7 @@ enum Watched {
 #[derive(Debug)]
 struct Watch {
     stop: mpsc::Sender<Watched>,
-    /// Whether the first watches are in place, or the watcher gave up: what a test awaits, rather than a sleep.
+    /// Whether the restart's reload is over: what a test awaits, rather than a sleep.
     #[cfg(test)]
     watching: watch::Receiver<bool>,
 }
@@ -540,9 +519,9 @@ impl Folders {
 }
 
 impl Watch {
-    /// Watches the store's files of `data_dir`, each event reloading `values` on the Tokio runtime this runs on. A
-    /// watcher that does not start is logged once, at `WARN`: a change the server does not make is then read at the
-    /// next save, sync or restart alone.
+    /// Watches the store's files of `data_dir`, reading `values` at the start, watched or not, then reloading them
+    /// after each burst of events, on the Tokio runtime this runs on. A watcher that does not start is logged once, at
+    /// `WARN`: a change the server does not make is then read at the next save, sync or restart alone.
     fn start(data_dir: &DataDir, values: Values) -> Self {
         let (sender, events) = mpsc::channel();
         let runtime = tokio::runtime::Handle::try_current();
@@ -580,8 +559,9 @@ impl Watch {
         }
     }
 
-    /// The watcher's thread: reloads `values` at each event, an error or a rescan included, until told to stop; and
-    /// watches `app-store/` or `app-installed/` again once it appears, created or renamed into place.
+    /// The watcher's thread: reads `values` at the start, watched or not, then reloads them after each burst of
+    /// events, an error or a rescan included, until told to stop; and watches `app-store/` or `app-installed/` again
+    /// once it appears, created or renamed into place.
     fn run(
         folders: &Folders,
         values: &Values,
@@ -590,6 +570,79 @@ impl Watch {
         events: &mpsc::Receiver<Watched>,
         ready: &watch::Sender<bool>,
     ) {
+        let watcher = Self::watcher(folders, notified);
+
+        // The restart's reload, once the first watches are in place, or at once with none: what was written before
+        // them, as `.env.global`, is read too.
+        runtime.block_on(values.reload());
+        ready.send_replace(true);
+
+        let Some(mut watcher) = watcher else { return };
+
+        while let Some(burst) = Self::burst(events) {
+            let mut reloads = false;
+            #[cfg(test)]
+            let mut paths = Vec::new();
+
+            for event in burst {
+                if let Ok(event) = &event
+                    && folders.is_in_git(event)
+                {
+                    continue;
+                }
+
+                reloads = true;
+                #[cfg(test)]
+                paths.push(
+                    event
+                        .as_ref()
+                        .map(|event| event.paths.clone())
+                        .unwrap_or_default(),
+                );
+
+                let Ok(event) = event else { continue };
+
+                if Self::puts_in_place(event.kind) {
+                    for path in &event.paths {
+                        Self::appeared(&mut watcher, folders, path);
+                    }
+                }
+            }
+
+            if reloads {
+                runtime.block_on(values.reload());
+
+                #[cfg(test)]
+                values
+                    .reloaded_by
+                    .lock()
+                    .expect("no test panics with the lock")
+                    .extend(paths);
+            }
+        }
+    }
+
+    /// The next burst of `events`: the first, then each that comes until [`BURST`] after it, as git writes hundreds of
+    /// files in a pull. Those that come during the reload after it join the next. None once told to stop.
+    fn burst(events: &mpsc::Receiver<Watched>) -> Option<Vec<notify::Result<Event>>> {
+        let Ok(Watched::Event(first)) = events.recv() else {
+            return None;
+        };
+        let until = Instant::now() + BURST;
+        let mut burst = vec![first];
+
+        loop {
+            match events.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(Watched::Event(event)) => burst.push(event),
+                Ok(Watched::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+                Err(mpsc::RecvTimeoutError::Timeout) => return Some(burst),
+            }
+        }
+    }
+
+    /// notify's watcher of the data directory and of `app-store/` and `app-installed/`, once in place; none when it
+    /// does not start, logged once.
+    fn watcher(folders: &Folders, notified: mpsc::Sender<Watched>) -> Option<RecommendedWatcher> {
         // The core kinds alone: with the access events, each read of a file would reload the values.
         let config = notify::Config::default().with_event_kinds(EventKindMask::CORE);
         let watcher = RecommendedWatcher::new(
@@ -601,13 +654,16 @@ impl Watch {
         );
         let mut watcher = match watcher {
             Ok(watcher) => watcher,
-            Err(error) => return Self::not_watched(&error),
+            Err(error) => {
+                Self::not_watched(&error);
+                return None;
+            }
         };
 
-        // A data directory not there is not made, which is the operator's to mount: the watcher gives up, logged once,
-        // and a change the server does not make is read at the next save, sync or restart.
+        // A data directory not there is not made, which is the operator's to mount.
         if let Err(error) = watcher.watch(&folders.root, RecursiveMode::NonRecursive) {
-            return Self::not_watched(&error);
+            Self::not_watched(&error);
+            return None;
         }
 
         // Not there yet, each is watched once it appears, which the watch of the data directory sees.
@@ -615,39 +671,7 @@ impl Watch {
             Self::appeared(&mut watcher, folders, folder);
         }
 
-        // What was written before the watches were in place, as `.env.global`, is read again, before the watcher says
-        // it watches.
-        runtime.block_on(values.reload());
-        ready.send_replace(true);
-
-        while let Ok(Watched::Event(event)) = events.recv() {
-            if let Ok(event) = &event
-                && folders.is_in_git(event)
-            {
-                continue;
-            }
-
-            #[cfg(test)]
-            values
-                .reloaded_by
-                .lock()
-                .expect("no test panics with the lock")
-                .push(
-                    event
-                        .as_ref()
-                        .map(|event| event.paths.clone())
-                        .unwrap_or_default(),
-                );
-            values.reload_after_burst();
-
-            let Ok(event) = event else { continue };
-
-            if Self::puts_in_place(event.kind) {
-                for path in &event.paths {
-                    Self::appeared(&mut watcher, folders, path);
-                }
-            }
-        }
+        Some(watcher)
     }
 
     /// Whether an event of `kind` may put a folder in place: created, or renamed to it, as by `mv app-store.bak
@@ -664,8 +688,8 @@ impl Watch {
 
     /// Watches `path` when it is `app-store/`, a folder of it but `.git`, or `app-installed/`; `app-store/`'s folders
     /// with it. What was written in it before its watch was in place, as by a clone, is read by the reload after: at
-    /// the start, once the first watches are in place; past it, at the end of the burst of the event that put the
-    /// folder in place, which this watch comes within. A folder not there is watched once it appears; a watch that
+    /// the start, once the first watches are in place; past it, by the reload of the burst of the event that put the
+    /// folder in place, which this watch comes before. A folder not there is watched once it appears; a watch that
     /// fails otherwise, as past inotify's `max_user_watches`, is logged.
     fn appeared(watcher: &mut RecommendedWatcher, folders: &Folders, path: &Path) {
         let Some(mode) = folders.mode(path) else {
@@ -1324,5 +1348,167 @@ pub(crate) mod tests {
                 == Some("2")
         })
         .await;
+    }
+
+    /// Writes a `hangar.yml` of one category, `category`, and one user, `user`, in the store at `store`.
+    fn write_config_and_user(store: &std::path::Path, category: &str, user: &str) {
+        write_config(store, category);
+
+        let file = store.join("config/hangar.yml");
+        let config = std::fs::read_to_string(&file).expect("read");
+
+        std::fs::write(
+            &file,
+            format!("{config}users:\n  - {{ name: {user}, email: {user}@example.com }}\n"),
+        )
+        .expect("written");
+    }
+
+    /// The names of the users of `files`; none while they cannot be read.
+    async fn user_names(files: &StoreFiles) -> Vec<String> {
+        files.users().await.map_or_else(
+            |_| Vec::new(),
+            |users| users.iter().map(|user| user.name.clone()).collect(),
+        )
+    }
+
+    #[tokio::test]
+    async fn reads_no_hangar_yml_again_at_the_first_read_of_the_apps() {
+        use futures::FutureExt;
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_config_and_user(&store, "X", "Ana");
+
+        let files = unwatched(&dir);
+        // Followed from the start, as by the crons of the backups.
+        let mut crons = files.config_changes();
+
+        assert!(crons.next().await.expect("a state").is_ok());
+
+        // Edited by hand, with no event; then a page reads the apps for the first time.
+        write_config_and_user(&store, "Y", "Bob");
+        files.apps().await.expect("the apps");
+
+        assert_eq!(
+            categories(&files).await,
+            ["X"],
+            "hangar.yml read again by the apps"
+        );
+        assert!(
+            crons.next().now_or_never().is_none(),
+            "the crons told of a hand edit at a page view"
+        );
+    }
+
+    #[tokio::test]
+    async fn reloads_no_hangar_yml_at_a_read_of_apps_that_fail_and_keeps_its_users_with_it() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+        let installed = dir.path().join("app-installed");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_config_and_user(&store, "X", "Ana");
+        // An `app-installed/` that cannot be listed, as on a mount that refuses it: the apps have no value.
+        std::fs::create_dir_all(&installed).expect("created");
+        std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o000)).expect("set");
+
+        let files = unwatched(&dir);
+
+        assert_eq!(categories(&files).await, ["X"]);
+        assert_eq!(user_names(&files).await, ["Ana"]);
+        assert!(
+            files.apps().await.is_err(),
+            "app-installed/ cannot be listed"
+        );
+
+        // Edited by hand, with no event; then three pages read the apps, each a load.
+        write_config_and_user(&store, "Y", "Bob");
+
+        for _ in 0..3 {
+            assert!(files.apps().await.is_err());
+        }
+
+        let read = (categories(&files).await, user_names(&files).await);
+
+        std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o755)).expect("set");
+        assert_eq!(read, (vec!["X".to_owned()], vec!["Ana".to_owned()]));
+    }
+
+    #[tokio::test]
+    async fn the_apps_rest_on_the_hangar_yml_of_the_same_watcher_event() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_config(&store, "C");
+
+        let files = files(&dir);
+
+        files.watching().await;
+
+        let mut older = Vec::new();
+
+        for n in 0..20 {
+            let name = format!("C{n}");
+
+            write_config(&store, &name);
+            seen("hangar.yml edited by hand", || async {
+                categories(&files).await == [name.clone()]
+            })
+            .await;
+            // Its event's reload over, the apps' load included: the marker's event is taken after it.
+            files
+                .is_first_reload(&dir.path().join(format!("marker-{n}")))
+                .await;
+
+            if files.apps().await.expect("the apps").config.categories[0].name != name {
+                older.push(name);
+            }
+        }
+
+        assert!(
+            older.is_empty(),
+            "apps on an older hangar.yml than their event's: {older:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn reads_every_value_at_the_start_with_no_watcher_and_no_file_at_a_first_read() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let root = dir.path().join("data");
+        let files = StoreFiles::new(Store::new(
+            String::new(),
+            DataDir::new(&root).expect("a data directory"),
+            Runtime::new(),
+        ));
+
+        // The watcher gave up on a data directory not there, and the values were read.
+        files.watching().await;
+
+        let store = root.join("app-store");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_config_and_user(&store, "Late", "Ana");
+
+        assert_eq!(
+            (
+                user_names(&files).await,
+                categories(&files).await,
+                files
+                    .apps()
+                    .await
+                    .expect("the apps")
+                    .config
+                    .categories
+                    .len()
+            ),
+            (Vec::<String>::new(), Vec::<String>::new(), 0),
+            "a first read at a request read the file"
+        );
     }
 }

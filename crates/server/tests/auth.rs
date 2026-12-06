@@ -383,9 +383,43 @@ async fn nobody_signs_in_while_a_user_of_hangar_yml_is_wrong_and_no_list_was_rea
     );
 }
 
+/// Writes `STEP=<step>` to `.env.global` by hand, then waits until the server reads it, each read signed in with
+/// `cookie` and answered 200: the watcher's reload reads every file of the store, so a `hangar.yml` written before it
+/// has been read too. Panics past 5 s.
+async fn reloaded(root: &Path, url: &str, cookie: &str, step: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+
+    std::fs::write(root.join(".env.global"), format!("STEP={step}\n")).expect("written");
+
+    loop {
+        let read = reqwest::Client::new()
+            .get(format!("{url}/api/env"))
+            .header(COOKIE, cookie)
+            .send()
+            .await
+            .expect("the server answers");
+
+        assert_eq!(read.status(), StatusCode::OK, "the session stands: {step}");
+
+        if read.json::<Value>().await.expect("JSON")["variables"]["STEP"] == step {
+            return;
+        }
+
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{step} read within 5 s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test]
 async fn a_session_ends_once_a_pull_writes_hangar_yml_whole_again_without_the_user() {
     let dir = data_dir();
+
+    // Kept from the start, so that a read of it is the watcher's.
+    std::fs::write(dir.path().join(".env.global"), "STEP=start\n").expect("written");
+
     let url = serve(dir.path()).await;
     let cookie = session_of(&login(&url, "ana@example.com", "correct horse").await);
     let file = DataDir::new(dir.path())
@@ -393,14 +427,32 @@ async fn a_session_ends_once_a_pull_writes_hangar_yml_whole_again_without_the_us
         .config_file()
         .to_owned();
 
-    // As a pull leaves it, not there, empty, then with a mistake, each step read at the watcher's event: the last whole
-    // list stands through them, which the users' own tests check step by step, as no request here can tell when the
-    // watcher read each one.
+    // As a pull leaves it, not there, empty, then with a mistake: the last whole list stands through each, once read.
     std::fs::remove_file(&file).expect("removed");
+    reloaded(dir.path(), &url, &cookie, "not there").await;
+    assert_eq!(
+        session(&url, &cookie).await.status(),
+        StatusCode::OK,
+        "not there"
+    );
+
     std::fs::write(&file, "").expect("written");
+    reloaded(dir.path(), &url, &cookie, "empty").await;
+    assert_eq!(
+        session(&url, &cookie).await.status(),
+        StatusCode::OK,
+        "empty"
+    );
+
     write_config(
         dir.path(),
         "categories: []\nusers:\n  - { name: Bo, email: bo }\n",
+    );
+    reloaded(dir.path(), &url, &cookie, "a mistake").await;
+    assert_eq!(
+        session(&url, &cookie).await.status(),
+        StatusCode::OK,
+        "a mistake"
     );
 
     // Whole again, without Ana.
