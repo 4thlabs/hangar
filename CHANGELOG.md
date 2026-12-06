@@ -15,7 +15,8 @@ All notable changes to Hangar are written in this file. The format follows
   own streams. `/mcp` is always on (#312).
 - A user's token signs in as `Authorization: Bearer <token>`, over HTTP and over `/mcp`, on every route a session
   reaches but `/api/auth/session`: `hangar.yml` holds its SHA-256, a user's `tokenHash`, 64 hexadecimal digits, read
-  at each request, so that removing it or the user refuses the token at once. A `tokenHash` malformed, or another
+  at each request, so that removing it or the user refuses the token at once, unless the same edit leaves a mistake
+  among the users, whose last whole list then stands until the file is fixed. A `tokenHash` malformed, or another
   user's, refuses the users' list as a wrong user does. A token that is no user's is a 401 `auth.unknown_token`. The
   session cookie works as before (#313).
 - **Update Hangar** waits for the update in a toast with a spinner, and reloads the page by itself once the new Hangar

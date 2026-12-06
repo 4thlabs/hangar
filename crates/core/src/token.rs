@@ -26,7 +26,7 @@ pub struct TokenHashError;
 /// assert!(!stored.matches("hgr_another"));
 /// # Ok::<(), hangar_core::TokenHashError>(())
 /// ```
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Eq)]
 pub struct TokenHash([u8; 32]);
 
 impl TokenHash {
@@ -58,7 +58,7 @@ impl TokenHash {
 
     /// Whether `token` is the one hashed, compared in constant time.
     pub fn matches(&self, token: &str) -> bool {
-        Self::of(token).0.ct_eq(&self.0).into()
+        Self::of(token) == *self
     }
 
     /// The value of the hexadecimal digit `digit`.
@@ -67,6 +67,13 @@ impl TokenHash {
             .to_digit(16)
             .and_then(|value| u8::try_from(value).ok())
             .ok_or(TokenHashError)
+    }
+}
+
+impl PartialEq for TokenHash {
+    /// Compared in constant time, so that the time of a comparison with a token's hash tells nothing of a stored one.
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ct_eq(&other.0).into()
     }
 }
 

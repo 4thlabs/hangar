@@ -339,7 +339,9 @@ An agent signs in with a user's token rather than a session: it sends `Authoriza
 takes the request as the user's whose `tokenHash` is the token's SHA-256, on every route a session reaches but
 `/api/auth/session`. The token itself is kept nowhere in Hangar. A `tokenHash` that is not 64 hexadecimal digits, or
 that another user has too, is a mistake among the users, as an email listed twice is. Removing the `tokenHash`, or the
-user, refuses the token at its next request, with no restart; a token changed leaves the user's sessions open.
+user, refuses the token at its next request, with no restart, as long as the users still parse: an edit that also
+leaves a mistake among them keeps the last whole list, and the old token with it, until the file is fixed. A token
+changed leaves the user's sessions open.
 
 The users are checked at each sign-in and each request, against the file as it is on the disk: a user added in
 **Settings → Configuration**, by hand or by a store installed with the CLI, can sign in at once, and one removed, or

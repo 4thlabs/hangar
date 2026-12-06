@@ -84,14 +84,14 @@ from the file their `_FILE` names instead, read once by `Environment::variable_o
 
 ### Signing in
 
-The users of `hangar.yml` sign in (see [the store](store.md#users)), by password or through an OpenID Connect
-provider, and every route but those of `/api/auth` and `/api/health` answers 401 without a session. The session is
-a cookie the server signs with a key derived from `HANGAR_SECRET`, `openssl rand -base64 32` prints one: it holds the
-user's email, when they signed in, its expiry, and a value of their credentials, and nothing is kept on the server. A
-session lasts seven days, and is renewed once a day old while the page is open, but never past thirty days from the
-sign-in. Signing out clears the cookie; a user removed from
-`hangar.yml`, or whose password's hash or `oidcSubject` changed, is signed out at their next request; changing
-`HANGAR_SECRET` signs everyone out.
+The users of `hangar.yml` sign in (see [the store](store.md#users)), by password or through an OpenID Connect provider,
+and every route but those of `/api/auth` and `/api/health` answers 401 without a session or a user's token as
+`Authorization: Bearer`. The session is a cookie the server signs with a key derived from `HANGAR_SECRET`,
+`openssl rand -base64 32` prints one: it holds the user's email, when they signed in, its expiry, and a value of their
+credentials, and nothing is kept on the server. A session lasts seven days, and is renewed once a day old while the page
+is open, but never past thirty days from the sign-in. Signing out clears the cookie; a user removed from `hangar.yml`,
+or whose password's hash or `oidcSubject` changed, is signed out at their next request; changing `HANGAR_SECRET` signs
+everyone out.
 
 The cookies are `HttpOnly` and `SameSite=Lax`. When `HANGAR_URL` is `https`, they are `Secure` too, with the prefix
 `__Host-` (`__Host-hangar-session`), which a page of a subdomain, as the apps Hangar serves, cannot set. Over plain
