@@ -14,7 +14,7 @@ use super::ConfigError;
 use super::rules::{List, NonEmpty, present};
 use crate::{PasswordError, PasswordHash, TokenHash, TokenHashError};
 
-pub use user_hashes::{PasswordHashError, UserHashes};
+pub use user_hashes::{UserHashError, UserHashes};
 
 /// Someone who may sign in.
 #[derive(Debug, Clone, PartialEq, Eq)]

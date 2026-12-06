@@ -640,7 +640,8 @@ pub enum ErrorCode {
     #[serde(rename = "auth.credentials_changed")]
     CredentialsChanged,
 
-    /// An `Authorization: Bearer` token whose hash is the `tokenHash` of no user `hangar.yml` lists.
+    /// An `Authorization: Bearer` token whose hash is the token hash of no user `hangar.yml` lists, from their
+    /// `tokenHash` or from Hangar's environment.
     #[serde(rename = "auth.unknown_token")]
     UnknownToken,
 
