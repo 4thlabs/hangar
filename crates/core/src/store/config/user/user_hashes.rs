@@ -19,24 +19,24 @@ use crate::{Environment, PasswordError, PasswordHash, VariableFileError, Variabl
 /// `Debug` names the variables, never their values.
 ///
 /// ```
-/// use hangar_core::{PasswordHash, PasswordHashes, User};
+/// use hangar_core::{PasswordHash, UserHashes, User};
 ///
 /// let hash = PasswordHash::new("correct horse")?;
-/// let hashes = PasswordHashes::from_variables([("ANA_PASSWORD_HASH", hash.to_string())]);
+/// let hashes = UserHashes::from_variables([("ANA_PASSWORD_HASH", hash.to_string())]);
 /// let users = hashes.fill(User::list("users:\n  - { name: Ana, email: ana@example.com }\n")?)?;
 ///
 /// assert!(users[0].password_hash.as_ref().is_some_and(|hash| hash.verify("correct horse")));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct PasswordHashes {
+pub struct UserHashes {
     /// The value of each `*_PASSWORD_HASH` variable, its own or its file's, or why it cannot be read, by its name.
     variables: BTreeMap<String, Result<VariableValue, VariableFileError>>,
 }
 
-impl PasswordHashes {
+impl UserHashes {
     /// What ends the name of a variable that gives a user's hash.
-    pub const SUFFIX: &str = "_PASSWORD_HASH";
+    pub const PASSWORD_SUFFIX: &str = "_PASSWORD_HASH";
 
     /// The `*_PASSWORD_HASH` and `*_PASSWORD_HASH_FILE` variables of `environment`: the process's, and those its
     /// `.env` adds.
@@ -79,7 +79,9 @@ impl PasswordHashes {
     fn hash_variable(name: &str) -> Option<&str> {
         let variable = name.strip_suffix(Environment::FILE_SUFFIX).unwrap_or(name);
 
-        variable.ends_with(Self::SUFFIX).then_some(variable)
+        variable
+            .ends_with(Self::PASSWORD_SUFFIX)
+            .then_some(variable)
     }
 
     /// `users` with the hash of each one that has no `passwordHash` taken from its
@@ -142,7 +144,7 @@ impl PasswordHashes {
     }
 }
 
-impl fmt::Debug for PasswordHashes {
+impl fmt::Debug for UserHashes {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_set().entries(self.variables.keys()).finish()
     }
@@ -206,7 +208,7 @@ fn quoting_hint(error: &PasswordError) -> &'static str {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{PasswordHashError, PasswordHashes};
+    use super::{PasswordHashError, UserHashes};
     use crate::{Environment, PasswordError, PasswordHash, User, VariableFileError};
 
     /// The users of `entries`, one YAML flow mapping each.
@@ -228,8 +230,7 @@ mod tests {
     #[test]
     fn gives_a_user_without_a_hash_the_one_of_their_variable() {
         let hash = PasswordHash::new("correct horse").expect("hashed");
-        let hashes =
-            PasswordHashes::from_variables([("ZO__MARTIN_PASSWORD_HASH", hash.to_string())]);
+        let hashes = UserHashes::from_variables([("ZO__MARTIN_PASSWORD_HASH", hash.to_string())]);
         let filled = hashes
             .fill(users(&["{ name: Zoé Martin, email: zoe@example.com }"]))
             .expect("the hash is valid");
@@ -240,7 +241,7 @@ mod tests {
     #[test]
     fn keeps_the_hash_of_the_file_and_does_not_read_the_variable() {
         let file = PasswordHash::new("from the file").expect("hashed");
-        let hashes = PasswordHashes::from_variables([("ANA_PASSWORD_HASH", "not a hash")]);
+        let hashes = UserHashes::from_variables([("ANA_PASSWORD_HASH", "not a hash")]);
         let filled = hashes
             .fill(users(&[&format!(
                 "{{ name: Ana, email: ana@example.com, passwordHash: '{file}' }}"
@@ -253,7 +254,7 @@ mod tests {
     #[test]
     fn leaves_a_user_with_neither_without_a_hash() {
         let hash = PasswordHash::new("correct horse").expect("hashed");
-        let hashes = PasswordHashes::from_variables([("BO_PASSWORD_HASH", hash.to_string())]);
+        let hashes = UserHashes::from_variables([("BO_PASSWORD_HASH", hash.to_string())]);
         let filled = hashes
             .fill(users(&["{ name: Ana, email: ana@example.com }"]))
             .expect("nothing to read");
@@ -263,7 +264,7 @@ mod tests {
 
     #[test]
     fn refuses_a_variable_that_is_no_hash_naming_it_and_not_its_value() {
-        let hashes = PasswordHashes::from_variables([("ANA_PASSWORD_HASH", "=19=19456,t=2,p=1")]);
+        let hashes = UserHashes::from_variables([("ANA_PASSWORD_HASH", "=19=19456,t=2,p=1")]);
         let error = hashes
             .fill(users(&["{ name: Ana, email: ana@example.com }"]))
             .expect_err("the hash is refused");
@@ -304,7 +305,7 @@ mod tests {
             "{ name: Bo, email: bo@example.com }",
             "{ name: Ana-Maria, email: anamaria@example.com }",
         ];
-        let set = PasswordHashes::from_variables([("ANA_MARIA_PASSWORD_HASH", hash.to_string())]);
+        let set = UserHashes::from_variables([("ANA_MARIA_PASSWORD_HASH", hash.to_string())]);
 
         assert_eq!(
             set.fill(users(&twins)),
@@ -314,7 +315,7 @@ mod tests {
                 second: 2,
             })
         );
-        assert!(PasswordHashes::default().fill(users(&twins)).is_ok());
+        assert!(UserHashes::default().fill(users(&twins)).is_ok());
 
         let one_with_its_own = [
             twins[0],
@@ -326,7 +327,7 @@ mod tests {
 
     #[test]
     fn keeps_the_password_hash_variables_alone_the_first_value_and_no_empty_one() {
-        let hashes = PasswordHashes::from_variables([
+        let hashes = UserHashes::from_variables([
             ("ANA_PASSWORD_HASH", "first"),
             ("ANA_PASSWORD_HASH", "second"),
             ("BO_PASSWORD_HASH", ""),
@@ -348,7 +349,7 @@ mod tests {
         let environment = Environment::with_file(&format!(
             "HANGAR_CORE_TEST_ANA_PASSWORD_HASH='{hash}'\nHANGAR_CORE_TEST_OTHER=1\n"
         ));
-        let hashes = PasswordHashes::from_environment(&environment);
+        let hashes = UserHashes::from_environment(&environment);
 
         assert_eq!(
             hashes.variables["HANGAR_CORE_TEST_ANA_PASSWORD_HASH"]
@@ -362,7 +363,7 @@ mod tests {
     #[test]
     fn keeps_the_values_out_of_debug() {
         let hash = PasswordHash::new("correct horse").expect("hashed");
-        let hashes = PasswordHashes::from_variables([("ANA_PASSWORD_HASH", hash.to_string())]);
+        let hashes = UserHashes::from_variables([("ANA_PASSWORD_HASH", hash.to_string())]);
 
         assert!(!format!("{hashes:?}").contains("argon2id"));
     }
@@ -377,12 +378,12 @@ mod tests {
     }
 
     /// The hashes of `ANA_PASSWORD_HASH_FILE` set to `path`.
-    fn from_file(path: &Path) -> PasswordHashes {
-        PasswordHashes::from_variables([("ANA_PASSWORD_HASH_FILE", path.display().to_string())])
+    fn from_file(path: &Path) -> UserHashes {
+        UserHashes::from_variables([("ANA_PASSWORD_HASH_FILE", path.display().to_string())])
     }
 
     /// The error that filling Ana, who has no `passwordHash`, with `hashes` gives.
-    fn error_for_ana(hashes: &PasswordHashes) -> PasswordHashError {
+    fn error_for_ana(hashes: &UserHashes) -> PasswordHashError {
         hashes
             .fill(users(&["{ name: Ana, email: ana@example.com }"]))
             .expect_err("Ana's hash is refused")
@@ -469,7 +470,7 @@ mod tests {
         let in_variable = PasswordHash::new("in the variable").expect("hashed");
         let in_file = PasswordHash::new("in the file").expect("hashed");
         let path = file(dir.path(), "ana", &in_file.to_string());
-        let hashes = PasswordHashes::from_variables([
+        let hashes = UserHashes::from_variables([
             ("ANA_PASSWORD_HASH", in_variable.to_string()),
             ("ANA_PASSWORD_HASH_FILE", path.display().to_string()),
         ]);
