@@ -37,7 +37,8 @@ const revealParseBudget = 100;
 /**
  * A mark at the end of a service's line: a dot and its figures, or "not created". A service with containers gets a
  * small button, which unfolds it where the page lists them; one with none has nothing to unfold, so its mark is plain
- * text. Its figures each have a width of their own, so that a frame of the stats moves none of them.
+ * text. Its figures each have a width of their own, so that a frame of the stats moves none of them, within the
+ * bound `toDOM` gives.
  */
 class ServiceMarkWidget extends WidgetType {
   constructor(
@@ -87,7 +88,8 @@ class ServiceMarkWidget extends WidgetType {
 
     if (figures) {
       text.className = "tabular-nums";
-      // Wide enough for `99/99`, `9,999.9%` and `1,023.9 MiB`, the widest a figure is written.
+      // Wide enough for `99/99`, `9,999.9%` and `1,023.9 MiB`: up to 99 containers of a service, about 100 cores busy,
+      // and any size. Past that, rare for an app of the store, a figure grows its box and moves those after it.
       text.append(
         figure(figures.count, "min-w-[5ch]"),
         " · ",

@@ -47,7 +47,7 @@ const editorPlace = () =>
   Array.from(document.querySelectorAll("[data-slot=pending]")).find(place => place.classList.contains("h-[65vh]"));
 
 describe("/store/$id/edit, its reads and its code slow", () => {
-  it("keeps one box and one tree from its reads to its code, then shows the service a row asked for meanwhile", async () => {
+  it("keeps one box and one tree from its reads to its code, Save disabled, then shows the service a row asked for meanwhile", async () => {
     let answer: () => void = () => {};
     const reads = new Promise<void>(resolve => (answer = resolve));
 
@@ -86,6 +86,8 @@ describe("/store/$id/edit, its reads and its code slow", () => {
     expect(editorPlace()).toBe(place);
     expect(place?.textContent).toBe("Reading compose.yml…");
     expect(toggle()).toBe(opened);
+    // Nothing to save that the page does not show.
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 
     await act(async () => {
       chunk.release();
@@ -96,6 +98,7 @@ describe("/store/$id/edit, its reads and its code slow", () => {
 
     expect(editorPlace()).toBeUndefined();
     expect(toggle()).toBe(opened);
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
 
     // The line ends with the service's mark: its start is the service.
     await waitFor(() => expect(document.querySelector(".cm-activeLine")?.textContent).toMatch(/^ {2}web: \{\}/));
