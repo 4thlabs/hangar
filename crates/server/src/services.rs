@@ -712,8 +712,7 @@ mod tests {
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("created");
         write("{ type: miniflux-entries, column: 1 }");
 
-        // Not watched, as on a mount that sends no event: each value is kept until a change, the apps' first load
-        // reading `hangar.yml` again.
+        // Not watched, as on a mount that sends no event: each value is kept until a change.
         let files = StoreFiles::unwatched(Store::new(
             String::new(),
             DataDir::new(dir.path()).expect("a data directory"),
@@ -734,10 +733,22 @@ mod tests {
             },
         };
 
-        files.config().await.expect("read");
+        files.apps().await.expect("read");
         write("{ type: github-releases, column: 1, repositories: [a/b] }");
+        // `app-installed/` a link to itself, which cannot be listed: the apps' reload fails, and they keep the
+        // `hangar.yml` they were read from, while its own value reloads.
+        std::os::unix::fs::symlink("app-installed", dir.path().join("app-installed"))
+            .expect("linked");
+        files.changed().await;
 
         let listed = files.apps().await.expect("read");
+        let kept = |config: &hangar_core::Config| format!("{:?}", config.widgets);
+
+        assert_ne!(
+            kept(&listed.config),
+            kept(&files.config().await.expect("read")),
+            "two copies of hangar.yml"
+        );
 
         for placement in super::Placement::all(listed.config.widgets.clone()) {
             assert!(

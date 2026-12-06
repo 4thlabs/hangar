@@ -384,7 +384,7 @@ async fn nobody_signs_in_while_a_user_of_hangar_yml_is_wrong_and_no_list_was_rea
 }
 
 #[tokio::test]
-async fn a_session_stands_on_the_last_whole_list_while_hangar_yml_is_removed_emptied_or_broken() {
+async fn a_session_ends_once_a_pull_writes_hangar_yml_whole_again_without_the_user() {
     let dir = data_dir();
     let url = serve(dir.path()).await;
     let cookie = session_of(&login(&url, "ana@example.com", "correct horse").await);
@@ -393,32 +393,17 @@ async fn a_session_stands_on_the_last_whole_list_while_hangar_yml_is_removed_emp
         .config_file()
         .to_owned();
 
-    // As a pull leaves it, not there then empty: whenever the watcher reads it, the last whole list stands.
+    // As a pull leaves it, not there, empty, then with a mistake, each step read at the watcher's event: the last whole
+    // list stands through them, which the users' own tests check step by step, as no request here can tell when the
+    // watcher read each one.
     std::fs::remove_file(&file).expect("removed");
-    assert_eq!(
-        session(&url, &cookie).await.status(),
-        StatusCode::OK,
-        "not there"
-    );
-
     std::fs::write(&file, "").expect("written");
-    assert_eq!(
-        session(&url, &cookie).await.status(),
-        StatusCode::OK,
-        "empty"
-    );
-
-    // Ana removed in the same edit as a mistake: the last whole list stands until the file is fixed.
     write_config(
         dir.path(),
         "categories: []\nusers:\n  - { name: Bo, email: bo }\n",
     );
-    assert_eq!(
-        session(&url, &cookie).await.status(),
-        StatusCode::OK,
-        "broken"
-    );
 
+    // Whole again, without Ana.
     write_config(
         dir.path(),
         "categories: []\nusers:\n  - { name: Bo, email: bo@example.com }\n",

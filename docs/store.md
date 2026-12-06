@@ -344,7 +344,7 @@ restart, as long as the users still parse: an edit that also leaves a mistake am
 and the old token with it, until the file is fixed. A token changed leaves the user's sessions open.
 
 Hangar keeps the users in memory, and reads `hangar.yml` again when it changes: at once when you save it in
-**Settings → Configuration**, and within a moment when it is written by hand, by git or by a store installed with the
+**Settings → Configuration**, and about 100 ms after it is written by hand, by git or by a store installed with the
 CLI, which Hangar watches. A user added can then sign in, and one removed, or whose password's hash or `oidcSubject`
 changed, is signed out at their next request, wherever the hash comes from; a token removed is refused. A change
 Hangar does not see is read at the next save, store sync or restart: sync the store to revoke a token or a user at

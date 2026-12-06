@@ -259,6 +259,28 @@ mod tests {
         assert!(users.find("ana@example.com").await.is_none());
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn reads_a_hangar_yml_broken_at_the_start_at_each_request_until_its_users_parse() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let users = users(&dir);
+
+        std::fs::create_dir_all(dir.path().join("app-store/.git")).expect("created");
+        write(
+            &dir,
+            "categories: []\nusers:\n  - { name: Ana, email: ana }\n",
+        );
+
+        assert!(users.find("ana@example.com").await.is_none(), "broken");
+
+        // Fixed by hand, on a mount that sends no event, at once: no whole list is kept, so the next request reads it.
+        write(
+            &dir,
+            "categories: []\nusers:\n  - { name: Ana, email: ana@example.com }\n",
+        );
+
+        assert!(users.find("ana@example.com").await.is_some(), "fixed");
+    }
+
     #[tokio::test]
     async fn signs_nobody_in_while_a_token_hash_is_malformed_or_another_user_s() {
         let dir = tempfile::tempdir().expect("a temporary directory");
