@@ -9,7 +9,7 @@ use quoll::Events;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{ErrorDetail, LogEvent, Versioned};
+use crate::{ErrorDetail, LogEvent, LogRead, Versioned};
 
 /// The swarm as the server's node sees it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -351,12 +351,12 @@ quoll::group! {
         /// for a stack that does not run.
         GET "/docker/swarm/stacks/{stack}/tasks" => tasks(stack: &str) -> Vec<StackTask>;
 
-        /// The log of a service of a stack, by its full name, `<stack>_<service>`, followed: its last 200 lines, then
-        /// each new one, every task on every node, each line labelled with its task and node, as
-        /// `2026-11-28T10:00:00.000000000Z miniflux_db.1@nas | ready`, and an `end` once the service is gone. A 404
-        /// for a service the stack does not have.
+        /// The log of a service of a stack, by its full name, `<stack>_<service>`, followed: its last `tail` lines,
+        /// 200 when none, then each new one, every task on every node, each line labelled with its task and node, as
+        /// `2026-11-28T10:00:00.000000000Z miniflux_db.1@nas | ready`, and an `end` once the service is gone. A 400
+        /// for a `tail` that is not from 1 to 200, a 404 for a service the stack does not have.
         GET "/docker/swarm/stacks/{stack}/services/{service}/logs"
-            => service_logs(stack: &str, service: &str) -> Events<LogEvent>;
+            => service_logs(stack: &str, service: &str, query read: &LogRead) -> Events<LogEvent>;
 
         /// Deploys an installed app's stack, its `compose.yml` and its `compose.swarm.yml`, or updates it, and waits for
         /// its replicas: its output as it comes, and an `end`. A 404 for an app that is not installed with a

@@ -670,7 +670,7 @@ async fn follows_a_service_s_logs_each_line_labelled_with_its_task_and_node() {
         );
 
     let logs = docker
-        .service_logs("miniflux", "miniflux_db")
+        .service_logs("miniflux", "miniflux_db", None)
         .await
         .expect("the logs");
     let read: Vec<String> = logs.map(|line| line.expect("a line")).collect().await;
@@ -692,7 +692,7 @@ async fn follows_a_service_s_logs_each_line_labelled_with_its_task_and_node() {
         ("true", "true", "200")
     );
     assert!(matches!(
-        docker.service_logs("whoami", "miniflux_db").await,
+        docker.service_logs("whoami", "miniflux_db", None).await,
         Err(SwarmError::UnknownService { .. })
     ));
 }

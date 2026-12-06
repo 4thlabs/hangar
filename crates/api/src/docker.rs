@@ -7,7 +7,7 @@ use quoll::Events;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::Versioned;
+use crate::{Limit, Versioned};
 
 /// How a compose project, or one of its services, runs as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -197,6 +197,13 @@ pub enum LogEvent {
     End,
 }
 
+/// What a followed log starts with, a container's or a service's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct LogRead {
+    /// How many lines of the past it starts with, from 1 to 200, as `docker logs --tail`: 200 when none.
+    pub tail: Option<Limit<200>>,
+}
+
 /// How many containers the host has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ContainerCounts {
@@ -258,10 +265,11 @@ quoll::group! {
         /// are those of the containers and the images.
         GET "/docker/apps/{project}" => project(project: &str) -> Versioned<ProjectDetail>;
 
-        /// The log of a container of an app, followed: its last 200 lines, then each new one, and an `end` once the
-        /// container stops. A 404 for an id that is not that of a container of the app, 12 to 64 hexadecimal digits.
+        /// The log of a container of an app, followed: its last `tail` lines, 200 when none, then each new one, and
+        /// an `end` once the container stops. A 400 for a `tail` that is not from 1 to 200, a 404 for an id that is
+        /// not that of a container of the app, 12 to 64 hexadecimal digits.
         GET "/docker/apps/{project}/containers/{container}/logs"
-            => logs(project: &str, container: &str) -> Events<LogEvent>;
+            => logs(project: &str, container: &str, query read: &LogRead) -> Events<LogEvent>;
 
         /// The resource usage of the running containers of the installed apps, a frame every second. Each stream
         /// measures its CPU shares from its own samples: the first frame has none. It does not end; a daemon that fails

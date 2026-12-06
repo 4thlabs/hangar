@@ -258,7 +258,7 @@ mark, gone at the first reload that succeeds; a daemon down shows as a failed re
 longer serves its last value, at the next read. The stats of the installed apps' containers, a frame a second, the
 installed
 apps read again at each change of the containers or of the store's files, an app linked by hand included, and the log of
-a container, its last 200 lines then followed, are streamed from the daemon, never kept; a log ends with an `end` event
+a container, its last 200 lines then followed, or as many as its `tail` query asks, from 1 to 200, are streamed from the daemon, never kept; a log ends with an `end` event
 once its container stops, and an app Hangar did not install, or an id of no container of the app, is a 404. A daemon
 that does not answer is a 503, `docker.unavailable`. An app the last image check found an update for has the badge
 **Update**, and the filter **Update** keeps those apps or the others (see [Jobs](#jobs)). An app's page shows its

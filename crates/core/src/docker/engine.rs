@@ -33,7 +33,7 @@ quoll::api! {
         /// Multiplexed frames, `application/vnd.docker.multiplexed-stream`, or the bytes as they are for a container
         /// with a TTY, `application/vnd.docker.raw-stream`.
         GET "/containers/{id}/logs?follow={follow}&stdout={stdout}&stderr={stderr}&timestamps={timestamps}&tail={tail}"
-            => logs(id: &str, follow: bool, stdout: bool, stderr: bool, timestamps: bool, tail: &str) -> ByteStream;
+            => logs(id: &str, follow: bool, stdout: bool, stderr: bool, timestamps: bool, tail: u32) -> ByteStream;
         /// With `stream` false and `one-shot` true, one sample at once, with no `precpu_stats`.
         GET "/containers/{id}/stats?stream={stream}&one-shot={one_shot}"
             => stats(id: &str, stream: bool, one_shot: bool) -> StatsSample;

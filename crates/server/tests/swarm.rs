@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::extract::State;
+use axum::extract::{Path, Query, State};
 use axum::http::{Method, StatusCode, Uri, header::CONTENT_TYPE};
 use axum::response::Response;
 use axum::routing::get;
@@ -23,9 +23,9 @@ use hangar_api::Notifications as _;
 use hangar_api::Store as _;
 use hangar_api::Swarm as _;
 use hangar_api::{
-    Api, ApiClient, Change, ErrorCode, Follow, JoinRole, NodeAction, NodeChange, NodeLabelChanges,
-    NotificationEvent, NotificationLevel, NotificationMessage, Shown, StackDeployEvent,
-    StackHealth, SwarmInit, SwarmJoin, SwarmView,
+    Api, ApiClient, Change, ErrorCode, Follow, JoinRole, Limit, LogEvent, LogRead, NodeAction,
+    NodeChange, NodeLabelChanges, NotificationEvent, NotificationLevel, NotificationMessage, Shown,
+    StackDeployEvent, StackHealth, SwarmInit, SwarmJoin, SwarmView,
 };
 use hangar_core::{Docker, PasswordHash, Runtime};
 use hangar_server::{App, Settings};
@@ -37,6 +37,9 @@ const URL: &str = "https://hangar.example.com";
 
 /// How long a test waits for what it checks before it fails.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How many lines the log of a service holds: more than the 200 a log starts with.
+const LOG_LINES: usize = 250;
 
 /// A value of `.env.global`, which the output of a deploy never shows.
 const SECRET: &str = "ghp_s3cr3t_value";
@@ -74,6 +77,8 @@ struct FakeDaemon {
     /// How long each route waits before it answers: as a daemon that is slow, or that hangs.
     delays: Mutex<HashMap<String, Duration>>,
     requests: Mutex<Vec<Request>>,
+    /// The `tail` each read of a service's log asked for.
+    tails: Mutex<Vec<String>>,
 }
 
 impl FakeDaemon {
@@ -111,6 +116,7 @@ impl FakeDaemon {
 
         let router = axum::Router::new()
             .route("/v1.44/events", get(futures::future::pending::<()>))
+            .route("/v1.44/services/{id}/logs", get(Self::service_logs))
             .fallback(Self::answer)
             .with_state(Arc::clone(&daemon));
         let url = quoll::test::spawn(router).await;
@@ -166,6 +172,41 @@ impl FakeDaemon {
             .filter(|request| request.method != Method::GET)
             .cloned()
             .collect()
+    }
+
+    /// The last `tail` lines of the log of `whoami`'s one task, each with its context, then the end, as the service
+    /// went away: the whole log for a `tail` that is not a number, as the daemon reads it.
+    async fn service_logs(
+        State(daemon): State<Arc<Self>>,
+        Path(_): Path<String>,
+        Query(query): Query<HashMap<String, String>>,
+    ) -> Response {
+        let tail = query.get("tail").cloned().unwrap_or_default();
+        let count = tail.parse().unwrap_or(LOG_LINES).min(LOG_LINES);
+        let lines: String = (LOG_LINES - count + 1..=LOG_LINES)
+            .map(|number| {
+                format!("2026-11-28T10:00:00.000Z com.docker.swarm.task.id=t1 line {number}\n")
+            })
+            .collect();
+
+        daemon
+            .tails
+            .lock()
+            .expect("no test panics with the lock")
+            .push(tail);
+
+        Response::builder()
+            .header(CONTENT_TYPE, "application/vnd.docker.raw-stream")
+            .body(Body::from(lines))
+            .expect("a response")
+    }
+
+    /// The `tail` each read of a service's log asked for.
+    fn tails(&self) -> Vec<String> {
+        self.tails
+            .lock()
+            .expect("no test panics with the lock")
+            .clone()
     }
 
     async fn answer(
@@ -312,6 +353,22 @@ impl Fixture {
 
     /// [`serve`](Self::serve), the fake `docker` holding `hold` until [`release`](Self::release).
     async fn serve_holding(&self, docker_host: &str, fail: &str, hold: &str) -> ApiClient {
+        let (url, cookie) = self.start(docker_host, fail, hold).await;
+
+        quoll::client::builder()
+            .with(quoll::client::on_request(move |request, _| {
+                let headers = request.headers_mut();
+
+                headers.insert(COOKIE, cookie.parse().expect("a header's value"));
+                headers.insert(ORIGIN, URL.parse().expect("a header's value"));
+            }))
+            .build::<Api>(&url)
+            .expect("a client")
+    }
+
+    /// Serves the server as [`serve_holding`](Self::serve_holding) does; its URL and Ana's session, as `Cookie` sends
+    /// it.
+    async fn start(&self, docker_host: &str, fail: &str, hold: &str) -> (String, String) {
         let data = self.data.to_str().expect("UTF-8").to_owned();
         let settings = Settings::read(|name| match name {
             "HANGAR_DATA_DIR" => Some(data.clone()),
@@ -350,17 +407,8 @@ impl Fixture {
             .to_str()
             .expect("text");
         let cookie = Cookie::parse(set_cookie).expect("a cookie");
-        let cookie = format!("{}={}", cookie.name(), cookie.value());
 
-        quoll::client::builder()
-            .with(quoll::client::on_request(move |request, _| {
-                let headers = request.headers_mut();
-
-                headers.insert(COOKIE, cookie.parse().expect("a header's value"));
-                headers.insert(ORIGIN, URL.parse().expect("a header's value"));
-            }))
-            .build::<Api>(&url)
-            .expect("a client")
+        (url, format!("{}={}", cookie.name(), cookie.value()))
     }
 }
 
@@ -979,7 +1027,7 @@ async fn lists_a_stack_s_tasks_and_refuses_the_logs_of_a_service_it_does_not_hav
     let tasks = api.swarm().tasks("whoami").await.expect("the tasks");
     let unknown = api
         .swarm()
-        .service_logs("whoami", "absent")
+        .service_logs("whoami", "absent", &LogRead::default())
         .await
         .expect_err("no such service");
 
@@ -992,6 +1040,78 @@ async fn lists_a_stack_s_tasks_and_refuses_the_logs_of_a_service_it_does_not_hav
             service: "absent".to_owned()
         }
     );
+}
+
+/// The lines `numbers` of the log of `whoami`, labelled with its task and node, then its end.
+fn service_log_events(numbers: std::ops::RangeInclusive<usize>) -> Vec<LogEvent> {
+    numbers
+        .map(|number| LogEvent::Line {
+            line: format!("2026-11-28T10:00:00.000Z whoami.1@nas | line {number}"),
+        })
+        .chain([LogEvent::End])
+        .collect()
+}
+
+#[tokio::test]
+async fn follows_the_log_of_a_service_from_its_last_200_lines_or_from_the_tail_asked() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+    let api = fixture.serve(&docker_host, "none").await;
+    let mut logs = Vec::new();
+
+    for read in [
+        LogRead::default(),
+        LogRead {
+            tail: Limit::new(3),
+        },
+    ] {
+        let events: Vec<LogEvent> = api
+            .swarm()
+            .service_logs("whoami", "whoami", &read)
+            .await
+            .expect("the log")
+            .map(|event| event.expect("an event"))
+            .collect()
+            .await;
+
+        logs.push(events);
+    }
+
+    assert_eq!(
+        logs,
+        [
+            service_log_events(LOG_LINES - 199..=LOG_LINES),
+            service_log_events(LOG_LINES - 2..=LOG_LINES)
+        ]
+    );
+    assert_eq!(daemon.tails(), ["200", "3"]);
+}
+
+#[tokio::test]
+async fn answers_400_for_the_log_of_a_service_from_a_tail_not_from_1_to_200() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host) = FakeDaemon::serve().await;
+    let (url, cookie) = fixture.start(&docker_host, "none", "none").await;
+
+    for tail in ["0", "201", "all", "-5"] {
+        let response = reqwest::Client::new()
+            .get(format!(
+                "{url}/api/docker/swarm/stacks/whoami/services/whoami/logs?tail={tail}"
+            ))
+            .header(COOKIE, &cookie)
+            .send()
+            .await
+            .expect("the server answers");
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{tail}");
+        assert_eq!(
+            response.headers()[CONTENT_TYPE],
+            "application/problem+json",
+            "{tail}"
+        );
+    }
+
+    assert_eq!(daemon.tails(), Vec::<String>::new());
 }
 
 #[tokio::test]

@@ -8790,6 +8790,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "How many lines of the past it starts with, from 1 to 200, as `docker logs --tail`: 200 when none.",
+            "in": "query",
+            "name": "tail",
+            "required": false,
+            "schema": {
+              "format": "uint32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -8827,7 +8839,7 @@
             "Bearer": []
           }
         ],
-        "summary": "The log of a container of an app, followed: its last 200 lines, then each new one, and an `end` once the container stops. A 404 for an id that is not that of a container of the app, 12 to 64 hexadecimal digits.",
+        "summary": "The log of a container of an app, followed: its last `tail` lines, 200 when none, then each new one, and an `end` once the container stops. A 400 for a `tail` that is not from 1 to 200, a 404 for an id that is not that of a container of the app, 12 to 64 hexadecimal digits.",
         "tags": [
           "Docker"
         ]
@@ -9476,6 +9488,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "How many lines of the past it starts with, from 1 to 200, as `docker logs --tail`: 200 when none.",
+            "in": "query",
+            "name": "tail",
+            "required": false,
+            "schema": {
+              "format": "uint32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -9513,7 +9537,7 @@
             "Bearer": []
           }
         ],
-        "summary": "The log of a service of a stack, by its full name, `<stack>_<service>`, followed: its last 200 lines, then each new one, every task on every node, each line labelled with its task and node, as `2026-11-28T10:00:00.000000000Z miniflux_db.1@nas | ready`, and an `end` once the service is gone. A 404 for a service the stack does not have.",
+        "summary": "The log of a service of a stack, by its full name, `<stack>_<service>`, followed: its last `tail` lines, 200 when none, then each new one, every task on every node, each line labelled with its task and node, as `2026-11-28T10:00:00.000000000Z miniflux_db.1@nas | ready`, and an `end` once the service is gone. A 400 for a `tail` that is not from 1 to 200, a 404 for a service the stack does not have.",
         "tags": [
           "Swarm"
         ]

@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use futures::{StreamExt, stream};
 use hangar_api::{
-    DockerOverview, DockerServer, ErrorCode, LogEvent, ProjectDetail, ProjectSummary, Shown,
-    ShownVersion, StatsFrame, Versioned,
+    DockerOverview, DockerServer, ErrorCode, Limit, LogEvent, LogRead, ProjectDetail,
+    ProjectSummary, Shown, ShownVersion, StatsFrame, Versioned,
 };
 use hangar_core::DockerError;
 use quoll::{Error, Events, Response, Result};
@@ -131,15 +131,20 @@ impl DockerState {
         ]
     }
 
-    /// The followed log of the container `container` of the installed app `project`, ended by [`LogEvent::End`] once
-    /// the container stops, or by a problem when the daemon fails. The app is checked first: another compose project
-    /// of the host is none of Hangar's.
-    async fn logs(&self, project: &str, container: &str) -> Result<Events<LogEvent>> {
+    /// The followed log of the container `container` of the installed app `project`, from the read's `tail`, ended by
+    /// [`LogEvent::End`] once the container stops, or by a problem when the daemon fails. The app is checked first:
+    /// another compose project of the host is none of Hangar's.
+    async fn logs(
+        &self,
+        project: &str,
+        container: &str,
+        read: LogRead,
+    ) -> Result<Events<LogEvent>> {
         self.require_installed(project).await?;
 
         let lines = self
             .docker
-            .logs(project, container)
+            .logs(project, container, read.tail.map(Limit::get))
             .await
             .map_err(|error| match error {
                 DockerError::NotFound { .. } => ErrorCode::UnknownContainer {
@@ -193,8 +198,11 @@ impl DockerServer for App {
         _: &SignedIn,
         project: String,
         container: String,
+        read: LogRead,
     ) -> Result<Response<Events<LogEvent>>> {
-        Ok(Response::new(self.docker.logs(&project, &container).await?))
+        Ok(Response::new(
+            self.docker.logs(&project, &container, read).await?,
+        ))
     }
 
     async fn stats(&self, _: &SignedIn) -> Result<Response<Events<StatsFrame>>> {

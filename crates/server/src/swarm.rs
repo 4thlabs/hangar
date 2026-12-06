@@ -12,8 +12,8 @@ use std::sync::{Arc, LazyLock};
 
 use futures::{StreamExt, stream};
 use hangar_api::{
-    ErrorCode, JoinCommands, LogEvent, NotificationLevel, NotificationMessage, Shown, StackTask,
-    SwarmInit, SwarmJoin, Versioned,
+    ErrorCode, JoinCommands, Limit, LogEvent, LogRead, NotificationLevel, NotificationMessage,
+    Shown, StackTask, SwarmInit, SwarmJoin, Versioned,
 };
 use hangar_core::{
     Docker, DockerError, JoinRequest, LabelChanges, NodeRefusal, Runtime, Secrets, StackCommand,
@@ -265,12 +265,18 @@ impl SwarmState {
         Ok(tasks.into_iter().map(SwarmViews::task).collect())
     }
 
-    /// The followed log of a service of a stack, ended by [`LogEvent::End`], or by a problem when the daemon fails.
-    async fn service_logs(&self, stack: &str, service: &str) -> Result<Events<LogEvent>> {
+    /// The followed log of a service of a stack, from the read's `tail`, ended by [`LogEvent::End`], or by a problem
+    /// when the daemon fails.
+    async fn service_logs(
+        &self,
+        stack: &str,
+        service: &str,
+        read: LogRead,
+    ) -> Result<Events<LogEvent>> {
         let lines = self
             .docker
             .docker()
-            .service_logs(stack, service)
+            .service_logs(stack, service, read.tail.map(Limit::get))
             .await
             .map_err(|error| Self::refused(&error, &Secrets::default()))?;
         let events = lines

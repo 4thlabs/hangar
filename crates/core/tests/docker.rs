@@ -359,13 +359,23 @@ async fn follows_a_log_from_its_last_200_lines() {
     let docker = docker();
 
     // Every line written, before the log that is checked opens.
-    let mut first = Box::pin(docker.logs(&project.name, &web).await.expect("the log"));
+    let mut first = Box::pin(
+        docker
+            .logs(&project.name, &web, None)
+            .await
+            .expect("the log"),
+    );
 
     while text(&next("the line `ready`", &mut first).await.expect("a line")) != "ready" {}
 
     drop(first);
 
-    let mut log = Box::pin(docker.logs(&project.name, &web).await.expect("the log"));
+    let mut log = Box::pin(
+        docker
+            .logs(&project.name, &web, None)
+            .await
+            .expect("the log"),
+    );
     let mut tail = Vec::new();
 
     for _ in 0..200 {

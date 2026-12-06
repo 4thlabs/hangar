@@ -19,6 +19,11 @@ All notable changes to Hangar are written in this file. The format follows
   among the users, whose last whole list then stands until the file is fixed. A `tokenHash` malformed, or another
   user's, refuses the users' list as a wrong user does. A token that is no user's is a 401 `auth.unknown_token`. The
   session cookie works as before (#313).
+- The logs of a container, `GET /api/docker/apps/{project}/containers/{container}/logs`, and of a service,
+  `GET /api/docker/swarm/stacks/{stack}/services/{service}/logs`, take a `tail` query, as `docker logs --tail`: the
+  last N lines, then each new one. It goes from 1 to 200, and is 200 when none, as before. Any other value is a 400,
+  never sent to Docker. The tools `docker_logs` and `swarm_service_logs` take it as an argument, so that an agent reads
+  the newest lines of a log rather than the oldest of the 200. The page sends none (#315).
 - **Update Hangar** waits for the update in a toast with a spinner, and reloads the page by itself once the new Hangar
   answers, which then says Hangar was updated. It says when Hangar is up to date and nothing restarted, when the update
   failed and Hangar runs as before, and, when the update has not ended after a minute, that it has not, with a Reload.
