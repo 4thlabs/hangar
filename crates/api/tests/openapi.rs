@@ -26,7 +26,7 @@ fn the_document_is_the_snapshot() {
 }
 
 #[test]
-fn every_route_but_signing_in_and_health_takes_a_session() {
+fn every_route_but_signing_in_and_health_takes_a_session_or_a_token() {
     let document: Value = serde_json::from_str(&hangar_api::Api::openapi().to_json_pretty())
         .expect("the document is JSON");
     let paths = document["paths"]
@@ -38,8 +38,8 @@ fn every_route_but_signing_in_and_health_takes_a_session() {
         for (method, operation) in operations.as_object().expect("a path's operations") {
             assert_eq!(
                 operation["security"],
-                serde_json::json!([{ "Session": [] }]),
-                "{method} {path} takes no session: give its group `#[auth(crate::Session)]`"
+                serde_json::json!([{ "Session": [] }, { "Bearer": [] }]),
+                "{method} {path} takes no session or token: give its group `#[auth(crate::Session | Bearer)]`"
             );
         }
     }

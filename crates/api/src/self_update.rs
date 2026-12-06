@@ -72,7 +72,7 @@ pub struct SelfUpdateStarted {
 
 quoll::group! {
     /// Hangar's update of itself.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group SelfUpdate {
         /// The image an update pulls, or why Hangar cannot update itself where it runs.
         GET "/self-update" => status() -> SelfUpdateView;

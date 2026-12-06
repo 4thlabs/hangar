@@ -129,7 +129,7 @@ pub enum JobResult {
 
 quoll::group! {
     /// The jobs of the server, run on their schedules or when asked: the last 50 runs, kept in memory.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Jobs {
         /// The runs kept, the newest first: those that wait or run, and the last that ended, 50 in all.
         GET "/jobs" => list() -> Vec<JobRun>;

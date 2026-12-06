@@ -72,7 +72,7 @@ impl Users {
 
 #[cfg(test)]
 mod tests {
-    use hangar_core::{DataDir, PasswordHash, PasswordHashes, Runtime, Store};
+    use hangar_core::{DataDir, PasswordHash, PasswordHashes, Runtime, Store, TokenHash};
 
     use super::Users;
     use crate::store_files::StoreFiles;
@@ -178,6 +178,25 @@ mod tests {
         );
 
         assert!(users.find("ana@example.com").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn signs_nobody_in_while_a_token_hash_is_malformed_or_another_user_s() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let users = users(&dir);
+        let hash = TokenHash::of("hgr_secret");
+
+        for bo in ["abc".to_owned(), hash.to_string()] {
+            write(
+                &dir,
+                &format!(
+                    "categories: []\nusers:\n  - {{ name: Ana, email: ana@example.com, tokenHash: '{hash}' }}\n  - {{ name: Bo, email: bo@example.com, tokenHash: '{bo}' }}\n"
+                ),
+            );
+
+            assert!(users.read().await.is_err(), "{bo}");
+            assert!(users.current().await.is_empty(), "{bo}");
+        }
     }
 
     #[tokio::test]

@@ -207,6 +207,7 @@ const wordsByCode: Words = {
   "auth.session_expired": () => m.common_auth_session_expired(),
   "auth.user_removed": () => m.common_auth_user_removed(),
   "auth.credentials_changed": () => m.common_auth_credentials_changed(),
+  "auth.unknown_token": () => m.common_auth_unknown_token(),
   "auth.unreadable_cookie": () => m.common_auth_unreadable_cookie(),
   "auth.no_oidc_provider": () => m.common_auth_no_oidc_provider(),
   "auth.cross_origin": ({ origin }) => m.common_auth_cross_origin({ origin }),

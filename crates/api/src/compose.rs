@@ -119,7 +119,7 @@ pub enum ComposeEvent {
 
 quoll::group! {
     /// The compose commands of the installed apps, run in batches on the server, whoever reads their output.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Compose {
         /// Starts a batch, once every app is checked: a 400 for a name compose does not take, no app at all or more
         /// than are installed, a 404 for an app that is not installed, a 409 for an app another batch, an install or

@@ -54,7 +54,7 @@ pub struct NewApp {
 
 quoll::group! {
     /// The app editor: an app's files, and a new app.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Editor {
         /// Creates an app from its `compose.yml`, once `docker compose config` accepts it; a file refused creates
         /// nothing. A 409 when its id is taken, or while a sync of the store runs.

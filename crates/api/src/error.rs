@@ -640,6 +640,10 @@ pub enum ErrorCode {
     #[serde(rename = "auth.credentials_changed")]
     CredentialsChanged,
 
+    /// An `Authorization: Bearer` token whose hash is the `tokenHash` of no user `hangar.yml` lists.
+    #[serde(rename = "auth.unknown_token")]
+    UnknownToken,
+
     /// A `Cookie` header that is not text.
     #[serde(rename = "auth.unreadable_cookie")]
     UnreadableCookie,
@@ -768,6 +772,7 @@ impl ErrorCode {
             | Self::SessionExpired
             | Self::UserRemoved
             | Self::CredentialsChanged
+            | Self::UnknownToken
             | Self::UnreadableCookie => StatusCode::UNAUTHORIZED,
             Self::CrossOrigin { .. } => StatusCode::FORBIDDEN,
             Self::TooManySignIns => StatusCode::TOO_MANY_REQUESTS,
@@ -1036,6 +1041,7 @@ impl ErrorCode {
             Self::CredentialsChanged => {
                 "the user's credentials have changed: sign in again".to_owned()
             }
+            Self::UnknownToken => "the token is not the token of any user in hangar.yml".to_owned(),
             Self::UnreadableCookie => "the Cookie header is not text".to_owned(),
             Self::NoOidcProvider => "no OpenID Connect provider is configured".to_owned(),
             Self::CrossOrigin { origin } => {

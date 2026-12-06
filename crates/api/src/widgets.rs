@@ -52,7 +52,7 @@ pub struct WidgetPlacement {
 
 quoll::group! {
     /// The dashboard, as `hangar.yml` places its widgets.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Widgets {
         /// The widgets, in the order `hangar.yml` places them.
         GET "/widgets" => placements() -> Vec<WidgetPlacement>;

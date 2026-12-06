@@ -1,5 +1,6 @@
 //! Signing in, for the users `hangar.yml` lists: by password, or through the OpenID Connect provider for a user it
-//! references by subject or by verified email; the session a signed cookie, and nothing kept on the server.
+//! references by subject or by verified email; the session a signed cookie, and nothing kept on the server. An agent
+//! signs in with a user's token instead, as `Authorization: Bearer`, which `hangar.yml` holds the hash of.
 //!
 //! There are no roles: a user signed in may do everything, as with the Waku version's one account.
 
@@ -42,14 +43,14 @@ pub(crate) struct Auth {
     oidc: Option<Oidc>,
 }
 
-/// Who a request with a valid session comes from. Public, as the caller of an `Authenticate` that `App` implements
-/// publicly, but out of reach outside the crate: its module is private.
+/// Who a request with a valid session or token comes from. Public, as the caller of an `Authenticate` that `App`
+/// implements publicly, but out of reach outside the crate: its module is private.
 #[derive(Debug, Clone)]
 pub struct SignedIn {
     /// The user, as `hangar.yml` lists them now.
     user: User,
-    /// The session of the cookie.
-    session: Session,
+    /// The session of the cookie; `None` for a request signed in by a token, which has none.
+    session: Option<Session>,
 }
 
 impl Auth {
@@ -147,7 +148,28 @@ impl Auth {
             return Err(ErrorCode::CredentialsChanged.into());
         }
 
-        Ok(SignedIn { user, session })
+        Ok(SignedIn {
+            user,
+            session: Some(session),
+        })
+    }
+
+    /// The user of `hangar.yml` now whose `tokenHash` is the hash of `token`, with no session.
+    pub(crate) async fn signed_in_by_token(&self, token: &str) -> quoll::Result<SignedIn> {
+        let users = self.users.current().await;
+        let user = users.iter().find(|user| {
+            user.token_hash
+                .as_ref()
+                .is_some_and(|hash| hash.matches(token))
+        });
+        let Some(user) = user else {
+            return Err(ErrorCode::UnknownToken.into());
+        };
+
+        Ok(SignedIn {
+            user: user.clone(),
+            session: None,
+        })
     }
 
     /// The user `hangar.yml` references for `identity`: the one of its subject, or else the one of its verified email

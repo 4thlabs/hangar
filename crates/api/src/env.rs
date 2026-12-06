@@ -43,7 +43,7 @@ impl std::fmt::Debug for EnvChanges {
 
 quoll::group! {
     /// The global environment, `.env.global`, which every compose call reads.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Env {
         /// The variables on disk; none before the file exists.
         GET "/env" => read() -> GlobalVariables;

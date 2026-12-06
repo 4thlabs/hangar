@@ -1,9 +1,9 @@
 //! The core of Hangar, on no web framework, so that the `hangar` binary and the server both run on it. It holds its
 //! version, the environment both read their variables from, the runtime, which runs `docker`, `docker compose` and
 //! `git`, Docker, the store, with its configuration, its users and the global environment, the hashes of their
-//! passwords, compose, which brings the installed apps up and down, one or a batch, the stacks, which deploy and remove
-//! them in the swarm, the backups of the apps' data, and the secrets a command's output may echo, taken out before it
-//! is shown.
+//! passwords and of their tokens, compose, which brings the installed apps up and down, one or a batch, the stacks,
+//! which deploy and remove them in the swarm, the backups of the apps' data, and the secrets a command's output may
+//! echo, taken out before it is shown.
 
 #[cfg(unix)]
 mod backups;
@@ -15,6 +15,7 @@ mod runtime;
 mod secrets;
 mod stack;
 mod store;
+mod token;
 mod version;
 
 #[cfg(unix)]
@@ -44,5 +45,6 @@ pub use store::{
     Dotenv, FollowedCard, GlobalEnv, PasswordHashError, PasswordHashes, SavedFile, ServiceOptions,
     Store, StoreApp, StoreError, User, Widget, WidgetKind, YamlError,
 };
+pub use token::{TokenHash, TokenHashError};
 pub use tokio_util::sync::CancellationToken;
 pub use version::VERSION;

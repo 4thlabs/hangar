@@ -1,5 +1,5 @@
 //! Signing in by password, served on port 0 and called by reqwest: the session's cookie, what it lets through, and
-//! what refuses it.
+//! what refuses it; and a user's token, as `Authorization: Bearer`.
 
 use std::path::Path;
 use std::process::Command;
@@ -8,25 +8,30 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cookie::{Cookie, CookieJar, Key};
-use hangar_core::{DataDir, PasswordHash, PasswordHashes};
+use hangar_core::{DataDir, PasswordHash, PasswordHashes, TokenHash};
 use hangar_server::{App, Settings};
 use http::StatusCode;
-use http::header::{CONTENT_TYPE, COOKIE, ORIGIN, RETRY_AFTER, SET_COOKIE, WWW_AUTHENTICATE};
+use http::header::{
+    AUTHORIZATION, CONTENT_TYPE, COOKIE, ORIGIN, RETRY_AFTER, SET_COOKIE, WWW_AUTHENTICATE,
+};
 use serde_json::{Value, json};
 
 const SECRET: &str = "0123456789abcdef0123456789abcdef";
 const URL: &str = "https://hangar.example.com";
 const SESSION: &str = "__Host-hangar-session";
+/// Ana's token, whose hash `hangar.yml` holds.
+const TOKEN: &str = "hgr_ana-token";
 
-/// A data directory whose `hangar.yml` lists Ana, with a password, and Bo, with none.
+/// A data directory whose `hangar.yml` lists Ana, with a password and a token, and Bo, with neither.
 fn data_dir() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let hash = PasswordHash::new("correct horse").expect("hashed");
+    let token_hash = TokenHash::of(TOKEN);
 
     write_config(
         dir.path(),
         &format!(
-            "categories: []\nusers:\n  - {{ name: Ana, email: ana@example.com, passwordHash: '{hash}' }}\n  - {{ name: Bo, email: bo@example.com }}\n"
+            "categories: []\nusers:\n  - {{ name: Ana, email: ana@example.com, passwordHash: '{hash}', tokenHash: '{token_hash}' }}\n  - {{ name: Bo, email: bo@example.com }}\n"
         ),
     );
     dir
@@ -134,6 +139,16 @@ async fn session(url: &str, cookie: &str) -> reqwest::Response {
     reqwest::Client::new()
         .get(format!("{url}/api/auth/session"))
         .header(COOKIE, cookie)
+        .send()
+        .await
+        .expect("the server answers")
+}
+
+/// `GET` of the route `path` with `Authorization: Bearer <token>`.
+async fn with_token(url: &str, path: &str, token: &str) -> reqwest::Response {
+    reqwest::Client::new()
+        .get(format!("{url}{path}"))
+        .header(AUTHORIZATION, format!("Bearer {token}"))
         .send()
         .await
         .expect("the server answers")
@@ -715,6 +730,79 @@ async fn a_user_removed_from_hangar_yml_is_signed_out() {
     assert_eq!(
         refused.json::<Value>().await.expect("JSON")["detail"],
         "the session's user is no longer in hangar.yml"
+    );
+}
+
+#[tokio::test]
+async fn a_user_s_token_reaches_a_route_that_takes_a_session() {
+    let dir = data_dir();
+    let url = serve(dir.path()).await;
+
+    let response = with_token(&url, "/api/config", TOKEN).await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response.json::<Value>().await.expect("JSON")["source"]
+            .as_str()
+            .is_some_and(|source| source.contains("ana@example.com"))
+    );
+}
+
+#[tokio::test]
+async fn a_token_that_is_no_user_s_is_a_401() {
+    let dir = data_dir();
+    let url = serve(dir.path()).await;
+
+    let refused = with_token(&url, "/api/config", "hgr_another-token").await;
+
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert!(refused.headers().contains_key(WWW_AUTHENTICATE));
+
+    let problem = refused.json::<Value>().await.expect("JSON");
+
+    assert_eq!(problem["type"], "/problems/auth.unknown_token");
+    assert_eq!(
+        problem["detail"],
+        "the token is not the token of any user in hangar.yml"
+    );
+}
+
+#[tokio::test]
+async fn the_token_of_a_user_removed_from_hangar_yml_is_refused_at_the_next_call() {
+    let dir = data_dir();
+    let url = serve(dir.path()).await;
+
+    assert_eq!(
+        with_token(&url, "/api/config", TOKEN).await.status(),
+        StatusCode::OK
+    );
+
+    // By hand, with no watcher to see it: the users are read from the disk at each call.
+    write_config(
+        dir.path(),
+        "categories: []\nusers:\n  - { name: Bo, email: bo@example.com }\n",
+    );
+
+    let refused = with_token(&url, "/api/config", TOKEN).await;
+
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        refused.json::<Value>().await.expect("JSON")["type"],
+        "/problems/auth.unknown_token"
+    );
+}
+
+#[tokio::test]
+async fn a_token_does_not_open_the_session_route() {
+    let dir = data_dir();
+    let url = serve(dir.path()).await;
+
+    let refused = with_token(&url, "/api/auth/session", TOKEN).await;
+
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        refused.json::<Value>().await.expect("JSON")["detail"],
+        "the request carries no credential, which this route takes"
     );
 }
 

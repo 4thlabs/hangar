@@ -12,7 +12,7 @@ use serde::de::{self, Deserializer};
 use super::super::Yaml;
 use super::ConfigError;
 use super::rules::{List, NonEmpty, present};
-use crate::{PasswordError, PasswordHash};
+use crate::{PasswordError, PasswordHash, TokenHash, TokenHashError};
 
 pub use password_hashes::{PasswordHashError, PasswordHashes};
 
@@ -31,6 +31,9 @@ pub struct User {
     /// The subject, `sub`, the provider gives the user, from `oidcSubject`. Set, the provider signs the user in by it
     /// alone, whatever the email it gives.
     pub oidc_subject: Option<String>,
+    /// The hash of the token the user signs in with as `Authorization: Bearer`, from `tokenHash`; `None`, no token
+    /// signs the user in.
+    pub token_hash: Option<TokenHash>,
 }
 
 impl User {
@@ -53,7 +56,8 @@ impl User {
     ///
     /// Returns [`ConfigError::Syntax`] when `source` is not a single YAML document, and [`ConfigError::Invalid`],
     /// naming the first field at fault, when a user does not follow the rules: no name, no email or one listed
-    /// twice, a hash `hangar user hash` did not print, a subject listed twice.
+    /// twice, a hash `hangar user hash` did not print, a subject listed twice, a token hash that is not 64
+    /// hexadecimal digits or is another user's.
     pub fn list(source: &str) -> Result<Vec<Self>, ConfigError> {
         let document = Yaml::load(source).map_err(ConfigError::Syntax)?;
         let fields: UsersFields = serde_path_to_error::deserialize(document)
@@ -98,7 +102,7 @@ impl User {
         self.email.eq_ignore_ascii_case(email)
     }
 
-    /// Checks that no two users share an email or a subject, naming the entry that repeats one.
+    /// Checks that no two users share an email, a subject or a token hash, naming the entry that repeats one.
     fn check_unique(users: &[Self]) -> Result<(), ConfigError> {
         for (index, user) in users.iter().enumerate() {
             let earlier = &users[..index];
@@ -120,6 +124,19 @@ impl User {
                 return Err(ConfigError::invalid(
                     format!("users[{index}].oidcSubject"),
                     "is another user's subject",
+                ));
+            }
+
+            let repeats_token = user.token_hash.as_ref().is_some_and(|hash| {
+                earlier
+                    .iter()
+                    .any(|other| other.token_hash.as_ref() == Some(hash))
+            });
+
+            if repeats_token {
+                return Err(ConfigError::invalid(
+                    format!("users[{index}].tokenHash"),
+                    "is another user's token hash",
                 ));
             }
         }
@@ -146,6 +163,8 @@ struct UserFields {
     password_hash: Option<StoredHash>,
     #[serde(default, deserialize_with = "present")]
     oidc_subject: Option<NonEmpty>,
+    #[serde(default, deserialize_with = "present")]
+    token_hash: Option<StoredTokenHash>,
 }
 
 impl From<UserFields> for User {
@@ -155,6 +174,7 @@ impl From<UserFields> for User {
             email: fields.email.0,
             password_hash: fields.password_hash.map(|hash| hash.0),
             oidc_subject: fields.oidc_subject.map(|subject| subject.0),
+            token_hash: fields.token_hash.map(|hash| hash.0),
         }
     }
 }
@@ -199,10 +219,23 @@ impl<'de> Deserialize<'de> for StoredHash {
     }
 }
 
+/// A token hash that a request's token can be compared with.
+struct StoredTokenHash(TokenHash);
+
+impl<'de> Deserialize<'de> for StoredTokenHash {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+
+        TokenHash::parse(&text)
+            .map(Self)
+            .map_err(|error: TokenHashError| de::Error::custom(error))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::User;
-    use crate::{ConfigError, PasswordHash};
+    use crate::{ConfigError, PasswordHash, TokenHash};
 
     /// The field and the message of users that do not follow the rules.
     fn invalid(source: &str) -> (String, String) {
@@ -236,6 +269,39 @@ mod tests {
         assert!(users[1].has_email("bo@example.com"));
         assert_eq!(users[1].password_hash, None);
         assert_eq!(users[1].oidc_subject.as_deref(), Some("248289761001"));
+    }
+
+    #[test]
+    fn reads_a_token_hash() {
+        let hash = TokenHash::of("hgr_secret");
+        let source =
+            format!("users:\n  - {{ name: Ana, email: ana@example.com, tokenHash: '{hash}' }}\n");
+        let users = User::list(&source).expect("the users are valid");
+
+        assert!(
+            users[0]
+                .token_hash
+                .as_ref()
+                .is_some_and(|hash| hash.matches("hgr_secret"))
+        );
+    }
+
+    #[test]
+    fn rejects_a_token_hash_that_is_not_64_hexadecimal_digits() {
+        for hash in ["hgr_secret", "abc", ""] {
+            let source = format!(
+                "users:\n  - {{ name: Ana, email: ana@example.com, tokenHash: '{hash}' }}\n"
+            );
+
+            assert_eq!(
+                invalid(&source),
+                (
+                    "users[0].tokenHash".to_owned(),
+                    "must be the SHA-256 of a token, 64 hexadecimal digits".to_owned()
+                ),
+                "{hash:?}"
+            );
+        }
     }
 
     #[test]
@@ -301,6 +367,22 @@ mod tests {
             )
             .0,
             "users[1].oidcSubject"
+        );
+    }
+
+    #[test]
+    fn rejects_a_token_hash_listed_twice() {
+        let hash = TokenHash::of("hgr_secret");
+
+        assert_eq!(
+            invalid(&format!(
+                "users:\n  - {{ name: Ana, email: ana@example.com, tokenHash: '{hash}' }}\n  - {{ name: Bo, email: bo@example.com, tokenHash: '{}' }}\n",
+                hash.to_string().to_uppercase()
+            )),
+            (
+                "users[1].tokenHash".to_owned(),
+                "is another user's token hash".to_owned()
+            )
         );
     }
 

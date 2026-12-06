@@ -223,7 +223,7 @@ impl<T> Versioned<T> {
 
 quoll::group! {
     /// What a page follows of what it shows.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Changes {
         /// The changes of what a page shows, until it closes the stream: first the state of each value, then each
         /// change. The containers, the images, the overview and the batches are told to every stream; the swarm when

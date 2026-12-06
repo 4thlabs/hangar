@@ -171,7 +171,7 @@ pub struct SeenNotifications {
 
 quoll::group! {
     /// The notifications, one list for every user: the server keeps the last 100.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Notifications {
         /// The newest 30, the newest first, and the epoch of their ids.
         GET "/notifications" => list() -> RecentNotifications;

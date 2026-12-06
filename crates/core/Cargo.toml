@@ -24,6 +24,9 @@ serde_json.workspace = true
 serde_norway = "0.9"
 # The path of the field at fault in a `hangar.yml` that does not parse.
 serde_path_to_error = "0.1"
+# The hash of a user's token, which `hangar.yml` holds, and its comparison in constant time.
+sha2.workspace = true
+subtle.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
 tokio-util = "0.7"
