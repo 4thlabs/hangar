@@ -93,6 +93,11 @@ export function renderAt(path: string) {
   return renderIn(createMemoryHistory({ initialEntries: [path] }));
 }
 
+/** The page's router at `path`, which no component renders: only its loaders can read. */
+export function unrenderedAt(path: string) {
+  return createPage({ history: createMemoryHistory({ initialEntries: [path] }) });
+}
+
 /**
  * The page at `path` in the window's own history, for what only a browser's history does, as asking before a reload.
  * The window's history is put back once the test ends.

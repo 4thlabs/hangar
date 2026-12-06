@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -31,7 +32,8 @@ import {
   getDockerProjectsMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, events, feed, followFeed, network, problem, versioned } from "#mock/network.ts";
-import { FakeEventSource, renderAt, stubEventSource, tell } from "#mock/page.tsx";
+import { FakeEventSource, renderAt, stubEventSource, tell, unrenderedAt } from "#mock/page.tsx";
+import { backupsQueries } from "#modules/apps/api/backups-queries.ts";
 import { composeCommandLine } from "#modules/common/helpers/compose-actions.ts";
 
 /** An installed app with one container, `<name>-1`. */
@@ -185,6 +187,13 @@ async function source(url: string): Promise<FakeEventSource> {
   });
 
   return found as FakeEventSource;
+}
+
+/** Whether the backups of `project` are read or being read. */
+function backupsRead(queryClient: QueryClient, project: string) {
+  const state = queryClient.getQueryState(backupsQueries.status(project).queryKey);
+
+  return state?.status === "success" || state?.fetchStatus === "fetching";
 }
 
 /** A task later: what a promise the page did not await, as a read, has started by then. */
@@ -601,6 +610,36 @@ describe("/apps/:project", () => {
 
     expect(await screen.findByText("↓ 2 KiB · ↑ —")).toBeDefined();
     expect(liveColumnClasses()).toEqual(before);
+  });
+
+  it("starts the read of its backups from its loader, before the page renders", async () => {
+    const calls = countCalls();
+
+    appsPages();
+
+    const { queryClient, router } = unrenderedAt("/apps/alpha");
+
+    await router.load();
+
+    expect(backupsRead(queryClient, "alpha")).toBe(true);
+    await waitFor(() => expect(calls("GET /api/backups/alpha")).toBe(1));
+  });
+
+  it("reads the app, but not its backups, as its link is preloaded", async () => {
+    const calls = countCalls();
+
+    appsPages();
+
+    const { queryClient, router } = unrenderedAt("/apps");
+
+    await router.load();
+    await router.preloadRoute({ to: "/apps/$project", params: { project: "alpha" } });
+    await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBe(1));
+    await nextTask();
+
+    // A listing of the disk, which a hover alone must not wake.
+    expect(backupsRead(queryClient, "alpha")).toBe(false);
+    expect(calls("GET /api/backups/alpha")).toBe(0);
   });
 
   it("reads the app as its link is hovered, but its backups only as it is followed, and nothing again", async () => {
