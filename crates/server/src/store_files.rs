@@ -112,27 +112,44 @@ impl Values {
     }
 
     /// Logs at `WARN` that the reload of `value`, kept by `cache`, failed with `error`: its last whole value stands,
-    /// or, with none kept, its readers fail. A file being written with none kept is not logged: its readers get none,
-    /// as for a file not there. A read tells which, and loads the file again only while none is kept, as any read.
+    /// or, with none kept, each read tries the file again. Not logged: a file being written with none kept, whose
+    /// readers get none, as for a file not there; and the apps failing on `hangar.yml`, which its own failure says.
+    /// Loads nothing: the reload is the one load of its event.
     async fn failed<V>(value: &str, cache: &Cache<V>, error: &quoll_cache::Error)
     where
         V: Clone + Send + Sync + 'static,
     {
-        match cache.get().await {
-            Ok(_) => tracing::warn!(
+        if error.downcast_ref::<ConfigFailed>().is_some() {
+            return;
+        }
+
+        // A value kept is given at once, and the load asked with none kept fails at once: no file is read.
+        let kept = cache
+            .get_with(async { Err::<V, _>(NoneKept) })
+            .await
+            .is_ok();
+
+        if kept {
+            tracing::warn!(
                 value,
                 error = %Failure::chain(error),
                 "a file of the store is not read again: its last whole value stands until the next change"
-            ),
-            Err(kept) if kept.downcast_ref::<BeingWritten>().is_some() => {}
-            Err(_) => tracing::warn!(
+            );
+        } else if error.downcast_ref::<BeingWritten>().is_none() {
+            tracing::warn!(
                 value,
                 error = %Failure::chain(error),
-                "a file of the store does not read, and none was read whole: its readers fail until the next change"
-            ),
+                "a file of the store does not read, and none was read whole: each read tries the file again until it \
+                 reads"
+            );
         }
     }
 }
+
+/// What [`Values::failed`] asks a value with none kept to load with: no file, a failure at once.
+#[derive(Debug, thiserror::Error)]
+#[error("no value is kept")]
+struct NoneKept;
 
 /// What the load of a file of the store fails with while the file is not there or empty, once the store is cloned:
 /// as git and editors leave it while they write it, which is no file that declares nothing. Its last whole value
@@ -1488,6 +1505,66 @@ pub(crate) mod tests {
             (categories(&files).await, user_names(&files).await),
             (vec!["X".to_owned()], vec!["Ana".to_owned()])
         );
+    }
+
+    #[tokio::test]
+    async fn warns_of_each_file_of_a_broken_hangar_yml_with_none_kept_and_not_of_the_apps() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+
+        std::fs::create_dir_all(store.join("config")).expect("created");
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        std::fs::write(
+            store.join("config/hangar.yml"),
+            "categories:\n  - { name: Cut",
+        )
+        .expect("written");
+
+        let files = unwatched(&dir);
+        let log = crate::failure::tests::Captured::default();
+        let _log = tracing::subscriber::set_default(log.subscriber());
+
+        files.changed().await;
+
+        let warns = log
+            .text()
+            .lines()
+            .filter(|line| line.contains("WARN"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            warns.len(),
+            2,
+            "hangar.yml and its users, the apps' failure theirs: {warns:#?}"
+        );
+        assert!(
+            warns
+                .iter()
+                .all(|line| line.contains("each read tries the file again until it reads")),
+            "{warns:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn loads_nothing_to_log_a_failed_reload() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        // A value that never loads, each of its loads counted.
+        let loads = Arc::new(AtomicUsize::new(0));
+        let config: quoll_cache::Cache<Arc<Config>> = quoll_cache::Cache::builder()
+            .source(&loads)
+            .expire_after(super::KEPT)
+            .build(|loads: Arc<AtomicUsize>, _| async move {
+                loads.fetch_add(1, Ordering::SeqCst);
+
+                Err::<Arc<Config>, super::LoadFailure>("does not parse".into())
+            });
+        let error = config.refresh().await.expect_err("does not load");
+
+        super::Values::failed("hangar.yml", &config, &error).await;
+
+        assert_eq!(loads.load(Ordering::SeqCst), 1, "the reload's load alone");
     }
 
     #[tokio::test]
