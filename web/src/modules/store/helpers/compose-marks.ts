@@ -37,7 +37,7 @@ const revealParseBudget = 100;
 /**
  * A mark at the end of a service's line: a dot and its figures, or "not created". A service with containers gets a
  * small button, which unfolds it where the page lists them; one with none has nothing to unfold, so its mark is plain
- * text. The CPU and the memory each have a width of their own, so that a frame of the stats moves neither.
+ * text. Its figures each have a width of their own, so that a frame of the stats moves none of them.
  */
 class ServiceMarkWidget extends WidgetType {
   constructor(
@@ -87,12 +87,13 @@ class ServiceMarkWidget extends WidgetType {
 
     if (figures) {
       text.className = "tabular-nums";
+      // Wide enough for `99/99`, `9,999.9%` and `1,023.9 MiB`, the widest a figure is written.
       text.append(
-        figures.count,
+        figure(figures.count, "min-w-[5ch]"),
         " · ",
-        figure(figures.cpu, "min-w-[5ch]"),
+        figure(figures.cpu, "min-w-[8ch]"),
         " · ",
-        figure(figures.memory, "min-w-[8ch]"),
+        figure(figures.memory, "min-w-[11ch]"),
       );
     } else {
       text.textContent = m.store_editor_not_created();

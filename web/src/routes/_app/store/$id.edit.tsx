@@ -51,8 +51,7 @@ function EditApp({ id }: { id: string }) {
   const [composeAt] = useState(compose.dataUpdatedAt);
   const isRead = opened.dataUpdatedAt > openedAt && compose.dataUpdatedAt > composeAt;
 
-  const read =
-    isRead && opened.data && compose.data ? { id, files: opened.data.files, initialFile: compose.data } : null;
+  const read = isRead && opened.data && compose.data ? { files: opened.data.files, initialFile: compose.data } : null;
 
   const hasFailed = opened.error !== null || compose.error !== null;
   // The name as the cache holds it before the files come, which the loader warms: the title is the id only without.
@@ -107,6 +106,7 @@ function EditApp({ id }: { id: string }) {
       )}
       {(read || !hasFailed) && (
         <AppEditor
+          id={id}
           read={read}
           aside={<ServicesPanel live={live} selection={{ expanded, revealed: revealedInPanel, onSelect: selectRow }} />}
           serviceMarks={serviceMarks(live)}

@@ -1,4 +1,5 @@
 import { LazyCodeEditor } from "#modules/common/components/lazy-code-editor.tsx";
+import { m } from "#paraglide/messages.js";
 
 type YamlEditorProps = {
   /** The file the editor opens with: remount it, with a new `key`, to load another. */
@@ -18,7 +19,12 @@ type YamlEditorProps = {
 export function YamlEditor({ source, className, onChange, refusal }: YamlEditorProps) {
   return (
     <>
-      <LazyCodeEditor defaultValue={source} onChange={onChange} className={className} />
+      <LazyCodeEditor
+        defaultValue={source}
+        label={m.common_editor_loading()}
+        onChange={onChange}
+        className={className}
+      />
       {refusal !== undefined && (
         <pre role="alert" className="text-sm whitespace-pre-wrap text-destructive">
           {refusal}
