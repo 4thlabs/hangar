@@ -5,11 +5,13 @@
 
 #![cfg(unix)]
 
+use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use axum::Json;
+use axum::extract::Query;
 use axum::routing::get;
 use cookie::Cookie;
 use hangar_core::{Docker, PasswordHash, Runtime, TokenHash};
@@ -141,13 +143,51 @@ impl Fixture {
     }
 }
 
-/// A daemon of no container, whose events never come; the URL of `DOCKER_HOST`.
+/// The full id of the container of `alpha`.
+fn alpha_id() -> String {
+    "a".repeat(64)
+}
+
+/// The line `number` of the log of `alpha`'s container, from 1, of 250.
+fn log_line(number: usize) -> String {
+    format!("2026-11-26T10:00:00.000000000Z line {number}")
+}
+
+/// A daemon of one container, `alpha`'s, whose log has 250 lines and whose events never come; the URL of
+/// `DOCKER_HOST`.
 async fn daemon() -> String {
+    let container = json!({
+        "Id": alpha_id(),
+        "Names": ["/alpha-web-1"],
+        "Image": "nginx",
+        "ImageID": "sha256:nginx",
+        "State": "running",
+        "Status": "Up 2 minutes",
+        "Labels": {
+            "com.docker.compose.project": "alpha",
+            "com.docker.compose.service": "web",
+            "com.docker.compose.container-number": "1",
+        },
+        "Ports": [],
+    });
+    let logs = |Query(query): Query<HashMap<String, String>>| async move {
+        let tail = query
+            .get("tail")
+            .and_then(|tail| tail.parse().ok())
+            .unwrap_or(250_usize)
+            .min(250);
+        let lines: String = (251 - tail..=250)
+            .map(|number| format!("{}\n", log_line(number)))
+            .collect();
+
+        ([(CONTENT_TYPE, "application/vnd.docker.raw-stream")], lines)
+    };
     let router = axum::Router::new()
         .route(
             "/v1.44/containers/json",
-            get(|| async { Json(Vec::<Value>::new()) }),
+            get(move || async move { Json(vec![container]) }),
         )
+        .route("/v1.44/containers/{id}/logs", get(logs))
         .route("/v1.44/events", get(futures::future::pending::<()>));
 
     quoll::test::spawn(router)
@@ -392,6 +432,34 @@ async fn a_route_left_out_is_an_unknown_tool() {
 
     assert_eq!(message["error"]["code"], -32602, "{message}");
     assert_eq!(message["error"]["message"], "Unknown tool: env_read");
+}
+
+#[tokio::test]
+async fn docker_logs_takes_a_tail_and_answers_the_newest_lines() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(None).await;
+
+    let (is_error, window) = server
+        .call(
+            "docker_logs",
+            json!({ "project": "alpha", "container": &alpha_id()[..12], "tail": 3 }),
+        )
+        .await
+        .result();
+
+    assert!(!is_error, "{window}");
+    assert_eq!(
+        window,
+        json!({
+            "items": [
+                { "kind": "line", "line": log_line(248) },
+                { "kind": "line", "line": log_line(249) },
+                { "kind": "line", "line": log_line(250) },
+                { "kind": "end" },
+            ],
+            "ended": true,
+        })
+    );
 }
 
 #[tokio::test]

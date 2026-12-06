@@ -23,8 +23,8 @@ use hangar_api::Changes as _;
 use hangar_api::Docker as _;
 use hangar_api::Swarm as _;
 use hangar_api::{
-    Api, ApiClient, Change, Config as _, ConfigSource, ContainerHealth, ErrorCode, Follow,
-    LogEvent, ProjectStatus, ProjectSummary, Session, Shown, SwarmView,
+    Api, ApiClient, Change, Config as _, ConfigSource, ContainerHealth, ErrorCode, Follow, Limit,
+    LogEvent, LogRead, ProjectStatus, ProjectSummary, Session, Shown, SwarmView,
 };
 use hangar_core::{Docker, PasswordHash};
 use hangar_server::{App, Settings};
@@ -38,6 +38,24 @@ const URL: &str = "https://hangar.example.com";
 
 /// How long a test waits for what it checks before it fails.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How many lines every container's log holds: more than the 200 a log starts with.
+const LOG_LINES: usize = 250;
+
+/// The line `number` of a container's log, from 1, as a container with a TTY writes it.
+fn log_line(number: usize) -> String {
+    format!("2026-11-26T10:00:00.000000000Z line {number}")
+}
+
+/// The lines `numbers` of a container's log, then its end.
+fn log_events(numbers: std::ops::RangeInclusive<usize>) -> Vec<LogEvent> {
+    numbers
+        .map(|number| LogEvent::Line {
+            line: log_line(number),
+        })
+        .chain([LogEvent::End])
+        .collect()
+}
 
 /// The full id of the container of `alpha`, which is installed.
 fn alpha_id() -> String {
@@ -73,6 +91,8 @@ struct FakeDaemon {
     is_down: AtomicBool,
     /// Set, the events answer a 403, as a socket proxy that forbids them.
     refuses_events: AtomicBool,
+    /// The `tail` each read of a log asked for.
+    tails: Mutex<Vec<String>>,
 }
 
 impl FakeDaemon {
@@ -271,11 +291,34 @@ impl FakeDaemon {
         Json(json!({ "RestartCount": 1, "State": { "Health": { "Status": "healthy" } } }))
     }
 
-    /// Two lines, as a container with a TTY writes them, then the end, as the container stopped.
-    async fn logs(Path(_): Path<String>) -> Response {
-        let lines = "2026-11-26T10:00:00.000000000Z hello\n2026-11-26T10:00:01.000000000Z world\n";
+    /// The last `tail` lines of the log, as a container with a TTY writes them, then the end, as the container
+    /// stopped: the whole log for a `tail` that is not a number, as the daemon reads it.
+    async fn logs(
+        State(daemon): State<Arc<Self>>,
+        Path(_): Path<String>,
+        Query(query): Query<HashMap<String, String>>,
+    ) -> Response {
+        let tail = query.get("tail").cloned().unwrap_or_default();
+        let count = tail.parse().unwrap_or(LOG_LINES).min(LOG_LINES);
+        let lines: String = (LOG_LINES - count + 1..=LOG_LINES)
+            .map(|number| format!("{}\n", log_line(number)))
+            .collect();
+
+        daemon
+            .tails
+            .lock()
+            .expect("no test panics with the lock")
+            .push(tail);
 
         ([(CONTENT_TYPE, "application/vnd.docker.raw-stream")], lines).into_response()
+    }
+
+    /// The `tail` each read of a log asked for.
+    fn tails(&self) -> Vec<String> {
+        self.tails
+            .lock()
+            .expect("no test panics with the lock")
+            .clone()
     }
 
     async fn stats(Path(_): Path<String>) -> Json<Value> {
@@ -755,33 +798,82 @@ async fn reads_the_containers_once_then_again_when_an_event_says_they_changed() 
 }
 
 #[tokio::test]
-async fn follows_a_log_of_a_container_of_the_app_to_its_end() -> quoll::Result<()> {
+async fn follows_a_log_of_a_container_of_the_app_to_its_end_from_its_last_200_lines()
+-> quoll::Result<()> {
     let fixture = Fixture::new();
-    let (_, docker_host, _events) = FakeDaemon::serve().await;
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
     let (server, _) = fixture.serve(docker(&docker_host)).await;
 
     let events: Vec<LogEvent> = server
         .api()
         .docker()
-        .logs("alpha", &alpha_id()[..12])
+        .logs("alpha", &alpha_id()[..12], &LogRead::default())
         .await?
         .map(|event| event.expect("an event"))
         .collect()
         .await;
 
-    assert_eq!(
-        events,
-        [
-            LogEvent::Line {
-                line: "2026-11-26T10:00:00.000000000Z hello".to_owned()
-            },
-            LogEvent::Line {
-                line: "2026-11-26T10:00:01.000000000Z world".to_owned()
-            },
-            LogEvent::End,
-        ]
-    );
+    assert_eq!(events, log_events(LOG_LINES - 199..=LOG_LINES));
+    assert_eq!(daemon.tails(), ["200"]);
     Ok(())
+}
+
+#[tokio::test]
+async fn follows_a_log_of_a_container_from_the_tail_asked() -> quoll::Result<()> {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, _) = fixture.serve(docker(&docker_host)).await;
+    let read = LogRead {
+        tail: Limit::new(3),
+    };
+
+    let events: Vec<LogEvent> = server
+        .api()
+        .docker()
+        .logs("alpha", &alpha_id()[..12], &read)
+        .await?
+        .map(|event| event.expect("an event"))
+        .collect()
+        .await;
+
+    assert_eq!(events, log_events(LOG_LINES - 2..=LOG_LINES));
+    assert_eq!(daemon.tails(), ["3"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn answers_400_for_a_tail_not_from_1_to_200_and_asks_the_daemon_nothing() {
+    let fixture = Fixture::new();
+    let (daemon, docker_host, _events) = FakeDaemon::serve().await;
+    let (server, _) = fixture.serve(docker(&docker_host)).await;
+
+    for (tail, why) in [
+        ("0", "expected a number from 1 to 200, not 0"),
+        ("201", "expected a number from 1 to 200, not 201"),
+        ("all", "invalid digit found in string"),
+        ("-5", "invalid digit found in string"),
+    ] {
+        let (status, problem) = server
+            .get(&format!(
+                "/api/docker/apps/alpha/containers/{}/logs?tail={tail}",
+                &alpha_id()[..12]
+            ))
+            .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{tail}");
+        assert_eq!(
+            problem,
+            json!({
+                "type": "about:blank",
+                "title": "Bad Request",
+                "status": 400,
+                "detail": format!("the query is not valid: {why}"),
+            }),
+            "{tail}"
+        );
+    }
+
+    assert_eq!(daemon.tails(), Vec::<String>::new());
 }
 
 #[tokio::test]

@@ -121,7 +121,7 @@ pub(crate) struct ServiceLogs {
     /// The context of each line, before it and after its time: its task, its node and its service.
     pub(crate) details: bool,
     /// How many lines of the past it starts with.
-    pub(crate) tail: &'static str,
+    pub(crate) tail: u32,
 }
 
 /// A node as `GET /nodes` lists it.

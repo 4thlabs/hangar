@@ -9,8 +9,9 @@ use super::engine::{Containers as _, EngineMessage};
 use super::frames::{Demux, Output, Piece};
 use super::{Docker, DockerError};
 
-/// How many lines of the past a followed log starts with.
-const TAIL: &str = "200";
+/// How many lines of the past a followed log starts with, a container's or a service's, when the caller asks no other
+/// number.
+pub(super) const TAIL: u32 = 200;
 
 /// The content type of the logs of a container with a TTY: its bytes as they are, in no frame.
 const RAW_STREAM: &str = "application/vnd.docker.raw-stream";
@@ -182,10 +183,11 @@ impl Following {
 }
 
 impl Docker {
-    /// The log of the container of `project` whose id starts with `container_id`, followed: its last 200 lines, then
-    /// each new one, stdout and stderr together. Each line starts with the time the daemon read it, as in
-    /// `2026-11-24T10:00:00.000000000Z ready`. A line longer than 64 KiB comes in pieces, each starting with the time
-    /// of the line. The stream ends when the container stops, and dropping it stops following.
+    /// The log of the container of `project` whose id starts with `container_id`, followed: its last `tail` lines,
+    /// 200 when none, then each new one, stdout and stderr together, as `docker logs --follow --tail`. Each line starts
+    /// with the time the daemon read it, as in `2026-11-24T10:00:00.000000000Z ready`. A line longer than 64 KiB comes
+    /// in pieces, each starting with the time of the line. The stream ends when the container stops, and dropping it
+    /// stops following.
     ///
     /// # Errors
     ///
@@ -196,12 +198,13 @@ impl Docker {
         &self,
         project: &str,
         container_id: &str,
+        tail: Option<u32>,
     ) -> Result<impl Stream<Item = Result<String, DockerError>> + Send + 'static, DockerError> {
         let container = self.project_container(project, container_id).await?;
         let output = self
             .engine
             .containers()
-            .logs(&container.id, true, true, true, true, TAIL)
+            .logs(&container.id, true, true, true, true, tail.unwrap_or(TAIL))
             .await
             .map_err(|error| Self::logs_error(container_id, error))?;
 

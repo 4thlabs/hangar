@@ -1,8 +1,8 @@
 //! The routes of the group `Swarm`.
 
 use hangar_api::{
-    JoinCommands, JoinRole, LogEvent, NodeChange, NodeLabelChanges, StackDeployEvent, StackTask,
-    SwarmInit, SwarmJoin, SwarmServer, SwarmView, Versioned,
+    JoinCommands, JoinRole, LogEvent, LogRead, NodeChange, NodeLabelChanges, StackDeployEvent,
+    StackTask, SwarmInit, SwarmJoin, SwarmServer, SwarmView, Versioned,
 };
 use http::header::CACHE_CONTROL;
 use quoll::{Events, Response, Result};
@@ -63,9 +63,10 @@ impl SwarmServer for App {
         _: &SignedIn,
         stack: String,
         service: String,
+        read: LogRead,
     ) -> Result<Response<Events<LogEvent>>> {
         Ok(Response::new(
-            self.swarm.service_logs(&stack, &service).await?,
+            self.swarm.service_logs(&stack, &service, read).await?,
         ))
     }
 

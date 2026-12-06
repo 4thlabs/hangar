@@ -6,11 +6,9 @@ use std::collections::HashMap;
 use futures::{Stream, StreamExt, try_join};
 
 use super::super::engine::{NO_FILTER, Nodes as _, ServiceLogs, Services as _, Tasks as _};
+use super::super::logs::TAIL;
 use super::super::{Docker, DockerError};
 use super::{SwarmError, hostnames, rejected, service_name, stack_name, task_filters, task_name};
-
-/// How many lines of the past a followed log starts with.
-const TAIL: &str = "200";
 
 /// What a failed read of a service's log says it was doing.
 const FOLLOWING: &str = "follow a service's logs";
@@ -59,8 +57,9 @@ impl TaskLabels {
 
 impl Docker {
     /// The log of the service `service`, its full name `<stack>_<service>`, of the stack `stack`, followed: every task
-    /// on every node, its last 200 lines, then each new one, stdout and stderr together. Each line starts with the time
-    /// the daemon read it, then the task and node it comes from, as `docker service logs` prints it:
+    /// on every node, its last `tail` lines, 200 when none, then each new one, stdout and stderr together, as
+    /// `docker service logs --follow --tail`. Each line starts with the time the daemon read it, then the task and
+    /// node it comes from, as `docker service logs` prints it:
     /// `2026-11-28T10:00:00.000000000Z miniflux_miniflux.1@nas | ready`. Dropping the stream stops following.
     ///
     /// # Errors
@@ -73,6 +72,7 @@ impl Docker {
         &self,
         stack: &str,
         service: &str,
+        tail: Option<u32>,
     ) -> Result<impl Stream<Item = Result<String, DockerError>> + Send + 'static, SwarmError> {
         let listing = |error| rejected(FOLLOWING, error);
         let services = self
@@ -124,7 +124,7 @@ impl Docker {
                     stderr: true,
                     timestamps: true,
                     details: true,
-                    tail: TAIL,
+                    tail: tail.unwrap_or(TAIL),
                 },
             )
             .await
