@@ -537,7 +537,9 @@ runs one reload, `Values::reload()`, the only code that replaces a value, decide
 fails logs one `WARN`, from its error alone, in one text true whether or not a whole value is kept: its readers keep its
 last whole value, or, while none was read whole, each read tries the file again. The apps failing on `hangar.yml` are
 not logged, as its own failure says it. The log is given no value, so it can start, join or serve no load, decided with
-the maintainer on 2026-12-06 (#327). A value derived from another goes after it there, and reads it with `get()`. There
+the maintainer on 2026-12-06 (#327). So a store cloned outside Hangar logs one for `.env.global` at each event until a
+sync or a deploy writes it, and Hangar's own first sync up to three, for `hangar.yml`, its users and `.env.global`: git
+clones into `app-store/`, which counts as cloned while git still checks the files out. A value derived from another goes after it there, and reads it with `get()`. There
 is no net for a change the watcher misses, as a write through another mount of the data directory than the server's, or
 a watcher that does not start, which logs one `WARN`: it is read at the next of these events. `App::with_runtime` builds
 one, which every state that reads them shares.
@@ -573,7 +575,7 @@ to 10 minutes while the value is followed, never read the file between two event
 others. A file with no value kept yet is loaded again at each read, the maintainer's choice of 2026-12-06: for a
 `hangar.yml` broken at the start, each request reads the file until its users parse, and for a store cloned with no
 `.env.global` while no value of it is kept, each read of its variables, a batch's masking or the Environment tab,
-tries the file until a deploy writes it. A server started before the clone keeps the empty value it read then, and
+tries the file until a sync or a deploy writes it. A server started before the clone keeps the empty value it read then, and
 reads the file at each event alone.
 
 Every reader takes the value kept, `config()`, `users()`, `env()` or `apps()`, a decision that acts, or that guards a

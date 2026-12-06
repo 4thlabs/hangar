@@ -3,7 +3,7 @@
 //! kept until a change reloads it: never after a time. A read loads only a value with none kept, and never replaces a
 //! kept one. So a request or a call reads no file, but while no value of it is kept: a `hangar.yml` broken at the
 //! start is read at each read of its users until it parses, and a `.env.global` not there in a cloned store at each
-//! read of its variables until a deploy writes it, unless the server started before the clone, which keeps the empty
+//! read of its variables until a sync or a deploy writes it, unless the server started before the clone, which keeps the empty
 //! value it read then.
 //!
 //! One rule holds for every reader: a file of the store is read whole or not at all. A load that finds a file not
@@ -151,8 +151,8 @@ pub(crate) type LoadFailure = Box<dyn StdError + Send + Sync>;
 /// included, which quoll-cache would otherwise try again every 2 s to 10 minutes while the value is followed, as by the
 /// crons of the backups. A read with no value kept still loads, so that a `hangar.yml` broken at the start is read
 /// again at each read of its users until it parses, and a `.env.global` not there in a cloned store, while no value of
-/// it is kept, at each read of its variables until a deploy writes it. quoll-cache takes a wait of 100 years or more
-/// as never.
+/// it is kept, at each read of its variables until a sync or a deploy writes it. quoll-cache takes a wait of 100 years
+/// or more as never.
 const KEPT: Policy = Policy::fresh(Duration::MAX).retry(Duration::MAX);
 
 /// How long the watcher's events are gathered into one reload: git writes hundreds of files in a pull.
@@ -1579,10 +1579,7 @@ pub(crate) mod tests {
         );
         let all = warns(&log);
         assert_eq!(all.len(), 2, "{all:#?}");
-        assert!(
-            all[1].contains("its readers keep its last whole value"),
-            "{all:#?}"
-        );
+        assert!(all[1].contains(r#"value=".env.global""#), "{all:#?}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
