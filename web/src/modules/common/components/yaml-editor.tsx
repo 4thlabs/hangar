@@ -1,12 +1,9 @@
-import { lazy, Suspense } from "react";
-import { Spinner } from "#modules/common/ui/spinner.tsx";
-
-/** CodeMirror, loaded with the first page that edits a file rather than with every page. */
-const CodeEditor = lazy(async () => ({ default: (await import("#modules/common/ui/code-editor.tsx")).CodeEditor }));
+import { LazyCodeEditor } from "#modules/common/components/lazy-code-editor.tsx";
 
 type YamlEditorProps = {
   /** The file the editor opens with: remount it, with a new `key`, to load another. */
   source: string;
+  /** The size of the editor's box, which its place has while its code loads. */
   className: string;
   /** Told the file as it is typed, as a form's field takes it. */
   onChange: (source: string) => void;
@@ -21,9 +18,7 @@ type YamlEditorProps = {
 export function YamlEditor({ source, className, onChange, refusal }: YamlEditorProps) {
   return (
     <>
-      <Suspense fallback={<Spinner />}>
-        <CodeEditor defaultValue={source} onChange={onChange} className={className} />
-      </Suspense>
+      <LazyCodeEditor defaultValue={source} onChange={onChange} className={className} />
       {refusal !== undefined && (
         <pre role="alert" className="text-sm whitespace-pre-wrap text-destructive">
           {refusal}

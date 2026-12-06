@@ -4,12 +4,15 @@ import { statusDotClasses } from "#modules/apps/helpers/project-status.ts";
 import type { ContainerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import type { LiveProject } from "#modules/apps/hooks/use-live-project.ts";
 
-/** What a service's line of a compose file ends with: its text, and the classes of its dot, by how it runs. */
-export type ServiceMark = { text: string; dotClassName: string };
+/**
+ * What a service's line of a compose file ends with: how many of its containers run, their CPU and memory, each figure
+ * a dash until a frame of the stats has it, and the classes of its dot, by how it runs.
+ */
+export type ServiceMark = { count: string; cpu: string; memory: string; dotClassName: string };
 
 /**
- * The mark of each service Docker has containers of, by name: how many of them run, then their CPU and memory once a
- * frame of the stats has them, as `1/2 · 12.0% · 1.5 MiB`.
+ * The mark of each service Docker has containers of, by name: how many of them run, then their CPU and memory, as
+ * `1/2 · 12.0% · 1.5 MiB`, and `1/2 · — · —` before a frame of the stats has them.
  *
  * @returns An empty map for an app that is not installed or has no container, none of whose services Docker created;
  *   `null` while Docker tells nothing, read or failed, rather than every service marked as having no container.
@@ -30,20 +33,16 @@ export function serviceMarks({
   return new Map(detail.services.map(service => [service.name, serviceMark(service, stats)]));
 }
 
-/** The mark of `service`: its count alone before the first frame, and for a stopped service. */
+/** The mark of `service`: its figures dashes before the first frame, and for a stopped service. */
 function serviceMark(service: ProjectService, stats: ContainerStats): ServiceMark {
-  const count = `${service.runningCount}/${service.containers.length}`;
-  const dotClassName = statusDotClasses[service.status];
   const metrics = service.containers.flatMap(container => stats[container.id] ?? []);
 
-  if (metrics.length === 0) {
-    return { text: count, dotClassName };
-  }
-
-  const cpu = knownSum(metrics.map(metric => metric.cpuPercent));
-  const memory = knownSum(metrics.map(metric => metric.memoryUsage));
-
-  return { text: `${count} · ${formatPercent(cpu)} · ${formatSize(memory)}`, dotClassName };
+  return {
+    count: `${service.runningCount}/${service.containers.length}`,
+    cpu: formatPercent(knownSum(metrics.map(metric => metric.cpuPercent))),
+    memory: formatSize(knownSum(metrics.map(metric => metric.memoryUsage))),
+    dotClassName: statusDotClasses[service.status],
+  };
 }
 
 /**

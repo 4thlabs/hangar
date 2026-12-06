@@ -7,12 +7,14 @@ const PATHS = ["compose.yml", "config/settings.yml", "miniflux.env"];
 const renderTree = (selectedPath: string, unsavedPaths: string[]) =>
   renderToStaticMarkup(
     <AppFileTree
-      paths={PATHS}
-      selectedPath={selectedPath}
-      unsavedPaths={new Set(unsavedPaths)}
-      onSelect={() => {}}
-      onCreate={async () => undefined}
-      isCreating={false}
+      files={{
+        paths: PATHS,
+        selectedPath,
+        unsavedPaths: new Set(unsavedPaths),
+        select: () => {},
+        create: async () => undefined,
+        isPending: false,
+      }}
     />,
   );
 
@@ -43,5 +45,15 @@ describe("AppFileTree", () => {
     expect(html.match(/<ul/g)).toHaveLength(2);
     expect(html).toMatch(/aria-expanded="false"[^>]*>.*?compose\.yml/);
     expect(html).toContain("hidden md:flex");
+  });
+
+  it("keeps its frame while the files are read, its list a Pending of one row, the open file compose.yml", () => {
+    const html = renderToStaticMarkup(<AppFileTree files={null} />);
+
+    expect(html).toMatch(/aria-expanded="false"[^>]*>.*?compose\.yml/);
+    expect(html).toMatch(/data-slot="pending"[^>]*class="[^"]*\bh-7\b/);
+    expect(html).toContain("Reading the files…");
+    expect(html).not.toContain("<ul");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?New file/);
   });
 });

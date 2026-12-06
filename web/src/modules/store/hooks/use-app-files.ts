@@ -122,3 +122,6 @@ export function useAppFiles({ id, files, initialFile }: AppFilesOptions) {
     create: createFile,
   };
 }
+
+/** The files of an app as the editor holds them, and what it does with them. */
+export type AppFiles = ReturnType<typeof useAppFiles>;

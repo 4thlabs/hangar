@@ -8,6 +8,7 @@ import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { storeQueries } from "#modules/store/api/store-queries.ts";
 import { AppEditor } from "#modules/store/components/app-editor.tsx";
+import { appName } from "#modules/store/helpers/app-name.ts";
 import { composeFileName } from "#modules/store/helpers/compose-file.ts";
 import { m } from "#paraglide/messages.js";
 
@@ -16,6 +17,10 @@ import { m } from "#paraglide/messages.js";
  * inside it: the section has no layout route.
  */
 export const Route = createFileRoute("/_app/store/$id/edit")({
+  // The store's apps, for the app's name in the title before its files come: not its files, read by the page alone.
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(storeQueries.preloadedApps());
+  },
   component: EditAppPage,
 });
 
@@ -39,12 +44,20 @@ function EditApp({ id }: { id: string }) {
   // warmed by a loader, for the same reason. The editor opens once both reads are newer than what the cache held at
   // mount, as an edited file of the settings does: a read that fails then shows why, never a copy the cache still
   // held, which a save would write back; and a read again behind the editor that fails leaves it, and its drafts, as
-  // they are. Not `isFetchedAfterMount`, which a failed read sets too.
+  // they are. Not `isFetchedAfterMount`, which a failed read sets too. Its frame shows meanwhile, until a read fails.
   const opened = useQuery(storeQueries.files(id));
   const compose = useQuery(storeQueries.file(id, composeFileName));
   const [openedAt] = useState(opened.dataUpdatedAt);
   const [composeAt] = useState(compose.dataUpdatedAt);
   const isRead = opened.dataUpdatedAt > openedAt && compose.dataUpdatedAt > composeAt;
+
+  const read =
+    isRead && opened.data && compose.data ? { id, files: opened.data.files, initialFile: compose.data } : null;
+
+  const hasFailed = opened.error !== null || compose.error !== null;
+  // The name as the cache holds it before the files come, which the loader warms: the title is the id only without.
+  const apps = useQuery(storeQueries.preloadedApps());
+  const name = appName(id, opened.data, apps.data);
   const live = useLiveProject(id);
   // The service unfolded in the panel, and the last ones asked to be shown in `compose.yml` and in the panel: shared
   // by the panel's rows and the file's marks. A request is a new object each time, so that the same service asked
@@ -73,9 +86,9 @@ function EditApp({ id }: { id: string }) {
 
   return (
     <main>
-      <title>{m.store_editor_document_title({ name: opened.data?.app.name ?? id })}</title>
+      <title>{m.store_editor_document_title({ name })}</title>
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold">{opened.data?.app.name ?? id}</h1>
+        <h1 className="text-2xl font-semibold">{name}</h1>
         <p className="text-sm text-muted-foreground">
           The app's files, each checked before it is written: the <code>compose.yml</code> by{" "}
           <code>docker compose config</code>, and by <code>docker stack config</code> beside a{" "}
@@ -92,11 +105,9 @@ function EditApp({ id }: { id: string }) {
           <AlertDescription>{describeError(compose.error)}</AlertDescription>
         </Alert>
       )}
-      {isRead && opened.data && compose.data && (
+      {(read || !hasFailed) && (
         <AppEditor
-          id={id}
-          files={opened.data.files}
-          initialFile={compose.data}
+          read={read}
           aside={<ServicesPanel live={live} selection={{ expanded, revealed: revealedInPanel, onSelect: selectRow }} />}
           serviceMarks={serviceMarks(live)}
           serviceLinks={{ revealed: revealedInFile, onMarkSelect: selectMark }}

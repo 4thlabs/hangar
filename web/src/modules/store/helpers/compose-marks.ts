@@ -5,12 +5,17 @@ import { cn } from "cn";
 import { m } from "#paraglide/messages.js";
 
 /**
- * What the compose file's service lines end with, by service name: a text, and the classes of a dot that says how
- * the service runs. A service the file
- * declares that is not in it has no container: its line says so. The marks are `null` while Docker tells nothing, read
- * or failed: no mark at all then, rather than "not created" on every service of an app that may well run.
+ * What a service's line ends with: how many of its containers run, their CPU and memory, a dash for a figure not
+ * known yet, and the classes of a dot that says how the service runs.
  */
-export type ServiceMarks = ReadonlyMap<string, { text: string; dotClassName: string }>;
+type ServiceMark = { count: string; cpu: string; memory: string; dotClassName: string };
+
+/**
+ * What the compose file's service lines end with, by service name. A service the file declares that is not in it has
+ * no container: its line says so. The marks are `null` while Docker tells nothing, read or failed: no mark at all
+ * then, rather than "not created" on every service of an app that may well run.
+ */
+export type ServiceMarks = ReadonlyMap<string, ServiceMark>;
 
 /** A service declared under `services:`, and where its key starts. */
 export type ComposeServiceKey = { name: string; from: number };
@@ -30,38 +35,44 @@ export const setServiceMarks = StateEffect.define<MarksSet>();
 const revealParseBudget = 100;
 
 /**
- * A mark at the end of a service's line: a dot and a text. A service with containers gets a small button, which
- * unfolds it where the page lists them; one with none has nothing to unfold, so its mark is plain text.
+ * A mark at the end of a service's line: a dot and its figures, or "not created". A service with containers gets a
+ * small button, which unfolds it where the page lists them; one with none has nothing to unfold, so its mark is plain
+ * text. The CPU and the memory each have a width of their own, so that a frame of the stats moves neither.
  */
 class ServiceMarkWidget extends WidgetType {
   constructor(
     readonly service: string,
-    readonly text: string,
-    readonly dotClassName: string,
-    readonly isMissing: boolean,
+    /** Its figures, `null` for a service with no container */
+    readonly figures: ServiceMark | null,
   ) {
     super();
   }
 
-  // Compared by what they draw: a frame of the stats every second redraws only the marks whose text changed.
+  // Compared by what they draw: a frame of the stats every second redraws only the marks whose figures changed.
   override eq(other: ServiceMarkWidget) {
+    const [mine, theirs] = [this.figures, other.figures];
+
     return (
       other.service === this.service &&
-      other.text === this.text &&
-      other.dotClassName === this.dotClassName &&
-      other.isMissing === this.isMissing
+      (mine === theirs ||
+        (mine !== null &&
+          theirs !== null &&
+          mine.count === theirs.count &&
+          mine.cpu === theirs.cpu &&
+          mine.memory === theirs.memory &&
+          mine.dotClassName === theirs.dotClassName))
     );
   }
 
   override toDOM(view: EditorView) {
-    const { isMissing } = this;
-    const mark = document.createElement(isMissing ? "span" : "button");
+    const { figures } = this;
+    const mark = document.createElement(figures ? "button" : "span");
     const dot = document.createElement("span");
     const text = document.createElement("span");
 
     mark.className = cn(
       "ml-3 inline-flex items-center gap-1.5 rounded-sm px-1.5 font-sans text-xs text-muted-foreground",
-      !isMissing && "hover:bg-muted hover:text-foreground",
+      figures && "hover:bg-muted hover:text-foreground",
     );
 
     if (mark instanceof HTMLButtonElement) {
@@ -71,13 +82,36 @@ class ServiceMarkWidget extends WidgetType {
       mark.addEventListener("click", () => view.state.field(marksField).onSelect(this.service));
     }
 
-    dot.className = cn("size-2 shrink-0 rounded-full", this.dotClassName);
+    dot.className = cn("size-2 shrink-0 rounded-full", figures ? figures.dotClassName : missingDotClassName);
     dot.setAttribute("aria-hidden", "true");
-    text.textContent = this.text;
+
+    if (figures) {
+      text.className = "tabular-nums";
+      text.append(
+        figures.count,
+        " · ",
+        figure(figures.cpu, "min-w-[5ch]"),
+        " · ",
+        figure(figures.memory, "min-w-[8ch]"),
+      );
+    } else {
+      text.textContent = m.store_editor_not_created();
+    }
+
     mark.append(dot, text);
 
     return mark;
   }
+}
+
+/** A figure of a mark, right-aligned in a width of its own. */
+function figure(value: string, widthClassName: string): HTMLSpanElement {
+  const element = document.createElement("span");
+
+  element.className = cn("inline-block text-right", widthClassName);
+  element.textContent = value;
+
+  return element;
 }
 
 /** The marks of the open file, redrawn on each edit, each new set, and each step of the background parse. */
@@ -154,12 +188,8 @@ function markDecorations(state: EditorState, marks: ServiceMarks | null): Decora
   const builder = new RangeSetBuilder<Decoration>();
 
   for (const key of composeServiceKeys(state)) {
-    const mark = marks.get(key.name);
     const lineEnd = state.doc.lineAt(key.from).to;
-
-    const widget = mark
-      ? new ServiceMarkWidget(key.name, mark.text, mark.dotClassName, false)
-      : new ServiceMarkWidget(key.name, m.store_editor_not_created(), missingDotClassName, true);
+    const widget = new ServiceMarkWidget(key.name, marks.get(key.name) ?? null);
 
     builder.add(lineEnd, lineEnd, Decoration.widget({ widget, side: 1 }));
   }

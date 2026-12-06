@@ -20,6 +20,7 @@ import {
   getEditorFilesMockHandler,
   getEditorReadMockHandler,
   getEditorWriteMockHandler,
+  getStoreAppsMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, feed, followFeed, network, problem, versioned } from "#mock/network.ts";
 import { renderAt, renderInBrowserAt, tell } from "#mock/page.tsx";
@@ -214,11 +215,135 @@ async function expectCannotBeEdited() {
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 }
 
+/** A read the server never answers. */
+const never = <T,>() => new Promise<T>(() => {});
+
+/** The places that wait on the page, by their loader's words, each with its classes. */
+function pendingPlaces(): { label: string; classes: string[] }[] {
+  return Array.from(document.querySelectorAll("[data-slot=pending]"), place => ({
+    label: place.textContent ?? "",
+    classes: [...place.classList],
+  }));
+}
+
+/** The spinners shown outside a `Pending`, which a wait must not show. */
+const bareSpinners = () =>
+  Array.from(document.querySelectorAll("[data-slot=spinner]")).filter(
+    spinner => !spinner.closest("[data-slot=pending]"),
+  );
+
 /** The dialog that asks before leaving the editor. */
 const leaveDialog = () => screen.findByRole("alertdialog");
 
 /** The line of the open file the cursor is on, without its indent. */
 const cursorLine = () => document.querySelector(".cm-activeLine")?.textContent?.trim() ?? "";
+
+describe("/store/$id/edit, its reads pending", () => {
+  it("shows its frame at once, each wait a Pending of its size, and no spinner", async () => {
+    editor();
+    network.use(
+      getEditorFilesMockHandler(() => never<AppFileList>()),
+      getEditorReadMockHandler(() => never<AppFile>()),
+      getDockerProjectMockHandler(() => never<ReturnType<typeof versioned<ProjectDetail>>>()),
+    );
+
+    renderAt("/store/alpha/edit");
+
+    expect(await screen.findByRole("navigation", { name: "The app's files" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "alpha" })).toBeDefined();
+    expect(screen.getByRole("region", { name: "The app's services" })).toBeDefined();
+    expect(screen.getByText("compose.yml", { selector: "p" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "New file" }).hasAttribute("disabled")).toBe(true);
+    expect(pendingPlaces()).toEqual([
+      { label: "Reading the files…", classes: expect.arrayContaining(["h-7"]) },
+      {
+        label: "Reading compose.yml…",
+        classes: expect.arrayContaining(["h-[65vh]", "rounded-lg", "border", "border-input"]),
+      },
+      { label: "Reading Docker…", classes: expect.arrayContaining(["h-7"]) },
+    ]);
+
+    expect(bareSpinners()).toEqual([]);
+  });
+
+  it("keeps the services panel mounted as the editor opens in its frame", async () => {
+    let answer: (list: AppFileList) => void = () => {};
+
+    editor();
+    network.use(getEditorFilesMockHandler(() => new Promise<AppFileList>(resolve => (answer = resolve))));
+    renderAt("/store/alpha/edit");
+
+    const panel = await screen.findByRole("region", { name: "The app's services" });
+
+    await within(panel).findByRole("button", { name: /web/ });
+    act(() => answer(alpha));
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+
+    expect(screen.getByRole("region", { name: "The app's services" })).toBe(panel);
+  });
+
+  it("titles the page with the app's name the cache holds of the store's apps", async () => {
+    editor();
+    network.use(
+      getStoreAppsMockHandler({ apps: [alpha.app], counts: { installed: 1, available: 0 } }),
+      getEditorFilesMockHandler(() => never<AppFileList>()),
+    );
+
+    renderAt("/store/alpha/edit");
+
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeDefined();
+    await waitFor(() => expect(document.title).toBe("Alpha | Hangar"));
+  });
+
+  it("titles the page with the app's id while no read says its name", async () => {
+    editor();
+    network.use(getEditorFilesMockHandler(() => never<AppFileList>()));
+
+    const { queryClient } = renderAt("/store/alpha/edit").options.context;
+
+    expect(await screen.findByRole("heading", { name: "alpha" })).toBeDefined();
+    // The store's apps read, and alpha not among them.
+    await waitFor(() => expect(queryClient.getQueryState(getStoreAppsQueryKey())?.status).toBe("success"));
+    expect(screen.getByRole("heading", { name: "alpha" })).toBeDefined();
+    expect(document.title).toBe("alpha | Hangar");
+  });
+
+  it("keeps the editor's box, a Pending, while another file is read", async () => {
+    let answer: () => void = () => {};
+
+    editor();
+    network.use(
+      getEditorReadMockHandler(async ({ request }): Promise<AppFile> => {
+        const path = pathOf(request);
+
+        if (path !== "compose.yml") {
+          await new Promise<void>(resolve => (answer = resolve));
+        }
+
+        return { path, source: files[path]! };
+      }),
+    );
+
+    renderAt("/store/alpha/edit");
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+
+    expect(await screen.findByText("Reading config/settings.yml…")).toBeDefined();
+    expect(pendingPlaces()).toEqual([
+      {
+        label: "Reading config/settings.yml…",
+        classes: expect.arrayContaining(["h-[65vh]", "rounded-lg", "border", "border-input"]),
+      },
+    ]);
+
+    expect(bareSpinners()).toEqual([]);
+
+    act(() => answer());
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    expect(pendingPlaces()).toEqual([]);
+  });
+});
 
 describe("/store/$id/edit", () => {
   it("opens the app on its compose file, and another file from the tree", async () => {
@@ -559,7 +684,7 @@ describe("/store/$id/edit", () => {
 
     renderAt("/store/alpha/edit");
 
-    await waitFor(() => expect(lineOf("web:")).toBe("web:1/2"));
+    await waitFor(() => expect(lineOf("web:")).toBe("web:1/2 · — · —"));
     expect(lineOf("db:")).toBe("db:not created");
     expect(lineOf("image: nginx")).toBe("image: nginx");
 
