@@ -165,7 +165,8 @@ printf '%s\n' "$PASSWORD" | hangar user hash > secrets/thomas_password_hash
 ```
 
 `user token` prints a new token, `hgr_` and 32 random bytes from the OS in base64url, then its SHA-256, in
-hexadecimal. It needs no variable and reads nothing:
+hexadecimal. It needs no variable. As every command, it reads the `.env` of the working directory first, and fails
+when that file is there but cannot be read:
 
 ```text
 token: hgr_…
