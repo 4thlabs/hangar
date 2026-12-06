@@ -1,6 +1,8 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { NewApp, StoreApp, StoreApps } from "#libs/api";
+import { AppFilter, type NewApp, type StoreApp, type StoreApps } from "#libs/api";
 import {
   getDockerProjectMockHandler,
   getEditorCreateAppMockHandler,
@@ -13,6 +15,8 @@ import {
 } from "#libs/api/mock";
 import { coded, countCalls, network, problem } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
+import { storeQueries } from "#modules/store/api/store-queries.ts";
+import { createPage } from "#page.ts";
 
 /** An app of the store. */
 function app(id: string, name: string, installed: boolean): StoreApp {
@@ -42,11 +46,69 @@ function openedEditor() {
   ];
 }
 
+/** The page's router at `path`, which no component renders: only its loaders can read. */
+function unrenderedAt(path: string) {
+  return createPage({ history: createMemoryHistory({ initialEntries: [path] }) });
+}
+
+/** The `filter` of each read of the store's apps, which are answered with `listing`. */
+function askedFilters() {
+  const filters: (string | null)[] = [];
+
+  network.use(
+    getStoreAppsMockHandler(({ request }) => {
+      filters.push(new URL(request.url).searchParams.get("filter"));
+
+      return listing;
+    }),
+  );
+
+  return filters;
+}
+
+/** Whether the store's apps by `filters` are read or being read. */
+function appsRead(queryClient: QueryClient, filters: readonly AppFilter[]) {
+  const state = queryClient.getQueryState(storeQueries.apps(filters).queryKey);
+
+  return state?.status === "success" || state?.fetchStatus === "fetching";
+}
+
 afterEach(() => {
   cleanup();
 });
 
 describe("/store", () => {
+  it("starts the read of the URL's filters from its loader, before the page renders", async () => {
+    const filters = askedFilters();
+    const { queryClient, router } = unrenderedAt("/store?filter=available");
+
+    await router.load();
+
+    expect(appsRead(queryClient, [AppFilter.available])).toBe(true);
+    await waitFor(() => expect(filters).toEqual(["available"]));
+  });
+
+  it("starts the read of a link's filters as it is preloaded", async () => {
+    const filters = askedFilters();
+    const { queryClient, router } = unrenderedAt("/");
+
+    await router.preloadRoute({ to: "/store", search: { filter: "installed" } });
+
+    expect(appsRead(queryClient, [AppFilter.installed])).toBe(true);
+    await waitFor(() => expect(filters).toEqual(["installed"]));
+  });
+
+  it("starts the read of a new filter from its loader", async () => {
+    const filters = askedFilters();
+    const { queryClient, router } = unrenderedAt("/store?filter=available");
+
+    await router.load();
+    await router.navigate({ to: "/store", search: { filter: "installed" } });
+
+    expect(appsRead(queryClient, [AppFilter.installed])).toBe(true);
+    await waitFor(() => expect(filters).toEqual(["available", "installed"]));
+  });
+
   it("shows a loader past a delay while the store is read", async () => {
     // Never answered.
     network.use(getStoreAppsMockHandler(() => new Promise<StoreApps>(() => {})));

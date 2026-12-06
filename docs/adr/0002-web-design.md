@@ -1383,6 +1383,12 @@ the jobs) and `/store/new` (the template) have one:
   keeps another value says so in its options: the template's `Infinity`, the session's `freshness`, and the 0 of
   `freshFile` and of the join commands.
 
+**Amended by #333 on the maintainer's decision of 2026-12-07,** superseding "the store's apps have no loader": a
+route's loader starts every read and every lazy code its page will show, dependent reads included, and awaits none of
+them. `/store` has a loader. Its `loaderDeps` are the search's `filter`, and it warms `storeQueries.apps` for the
+filters of the URL, the same options as the page's `useQuery`. A link's hover, a full load and a new filter each start
+the read before the page renders. `q` narrows the apps by name in the page and reads nothing.
+
 ### Rule 16: client global state
 
 No client store library: jotai goes (decided by the maintainer, 2026-11-26). On main it holds two atoms, `themePaletteAtom` and `colorModeAtom`, seeded once from the cookies in `AppProviders`, read by `theme-effects` alone and written by nothing: a dependency for two constants.
