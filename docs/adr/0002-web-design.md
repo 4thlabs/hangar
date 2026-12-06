@@ -1356,9 +1356,10 @@ Not checked: preloading was not run in this study.
 
 **Amended by #203 on 2026-11-27, the last point on the maintainer's decision of 2026-11-27.** A loader warms with
 `void context.queryClient.prefetchQuery(...)` and waits for nothing. Today `/apps` (the apps and the compose
-batches), `/apps/$project` (the app, the overview and the batches, and its backups on the navigation alone), `/cluster` (the swarm's view), `/store` (its apps,
-by the URL's filters), `/store/new` (the template), `/store/$id/edit` (the store's apps, for the app's name) and
-`/settings` (the store's status, the jobs and the self-update) have one:
+batches), `/apps/$project` (the app, the overview and the batches, and its backups on the navigation alone),
+`/cluster` (the swarm's view), `/store` (its apps, by the URL's filters), `/store/new` (the template),
+`/store/$id/edit` (the store's apps, for the app's name) and `/settings` (the store's status, the jobs and the
+self-update) have one:
 
 - **Not `ensureQueryData`.** Its failure would be the route's, the whole page down through `errorComponent` where a
   card or an alert says why, and the navigation would wait for the retries of a server that answers 502.

@@ -93,9 +93,19 @@ export function renderAt(path: string) {
   return renderIn(createMemoryHistory({ initialEntries: [path] }));
 }
 
-/** The page's router at `path`, which no component renders: only its loaders can read. */
+/**
+ * The page's router at `path`, which no component renders: only its loaders can read. The reads they started are
+ * cancelled and forgotten once the test ends, so that none is answered under the next one.
+ */
 export function unrenderedAt(path: string) {
-  return createPage({ history: createMemoryHistory({ initialEntries: [path] }) });
+  const page = createPage({ history: createMemoryHistory({ initialEntries: [path] }) });
+
+  onTestFinished(async () => {
+    await page.queryClient.cancelQueries();
+    page.queryClient.clear();
+  });
+
+  return page;
 }
 
 /**
