@@ -1,7 +1,7 @@
 //! The MCP endpoint at `/mcp`, on the real server served on port 0 and called by reqwest as an agent calls it: its
-//! tools against their snapshot, the session or the token they take, the origin check around them, the page beside them, and a
-//! compose batch that goes on once its window is read. Its `docker` is a fake one first in the runtime's `PATH`, on a
-//! fake daemon served on port 0 too.
+//! tools against their snapshot, the session or the token they take, the origin check around them, the page beside
+//! them, and a compose batch that goes on once its window is read. Its `docker` is a fake one first in the runtime's
+//! `PATH`, on a fake daemon served on port 0 too.
 
 #![cfg(unix)]
 

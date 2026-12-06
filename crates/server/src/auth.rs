@@ -16,7 +16,7 @@ mod users;
 use std::time::{Duration, Instant, SystemTime};
 
 use hangar_api::{CookieCredential, Credentials, ErrorCode};
-use hangar_core::{PasswordHash, User};
+use hangar_core::{PasswordHash, TokenHash, User};
 use quoll::Error;
 use tokio::sync::Semaphore;
 
@@ -156,12 +156,11 @@ impl Auth {
 
     /// The user of `hangar.yml` now whose `tokenHash` is the hash of `token`, with no session.
     pub(crate) async fn signed_in_by_token(&self, token: &str) -> quoll::Result<SignedIn> {
+        let hash = TokenHash::of(token);
         let users = self.users.current().await;
-        let user = users.iter().find(|user| {
-            user.token_hash
-                .as_ref()
-                .is_some_and(|hash| hash.matches(token))
-        });
+        let user = users
+            .iter()
+            .find(|user| user.token_hash.as_ref() == Some(&hash));
         let Some(user) = user else {
             return Err(ErrorCode::UnknownToken.into());
         };
