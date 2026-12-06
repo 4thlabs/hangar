@@ -302,10 +302,13 @@ tokenHash: 3f2a…
 Put the hash under the user in `hangar.yml`, as their `tokenHash` (see [the store](store.md#users)), and keep the
 token for the agent: Hangar keeps it nowhere, and nothing prints it again. Hangar reads the hash at each request, so a
 new `tokenHash` replaces the old token at once, and removing it, or the user, refuses the token at its next request.
+An edit that also leaves a mistake among the users keeps the last whole list, and the old token with it, until the
+file is fixed.
 
 Give the token to Claude Code in a variable rather than in its configuration: set `HANGAR_TOKEN` in the environment
 Claude Code starts in, and add Hangar as a server. The single quotes keep `${HANGAR_TOKEN}` as it is, for Claude Code
-to read when it connects; with the variable not set, Hangar answers 401:
+to read when it connects. With the variable not set, `claude mcp list` and `/mcp` warn of it, as
+`Missing environment variables: HANGAR_TOKEN`:
 
 ```bash
 claude mcp add --transport http hangar https://hangar.example.com/mcp --header 'Authorization: Bearer ${HANGAR_TOKEN}'
