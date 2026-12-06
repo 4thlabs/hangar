@@ -1355,8 +1355,10 @@ decides freshness, and the region's `useSuspenseQuery` (decision 4) finds its da
 Not checked: preloading was not run in this study.
 
 **Amended by #203 on 2026-11-27, the last point on the maintainer's decision of 2026-11-27.** A loader warms with
-`void context.queryClient.prefetchQuery(...)` and waits for nothing. Today only `/settings` (the store's status and
-the jobs) and `/store/new` (the template) have one:
+`void context.queryClient.prefetchQuery(...)` and waits for nothing. Today `/apps` (the apps and the compose
+batches), `/apps/$project` (the app, the overview and the batches), `/cluster` (the swarm's view), `/store` (its apps,
+by the URL's filters), `/store/new` (the template), `/store/$id/edit` (the store's apps, for the app's name) and
+`/settings` (the store's status, the jobs and the self-update) have one:
 
 - **Not `ensureQueryData`.** Its failure would be the route's, the whole page down through `errorComponent` where a
   card or an alert says why, and the navigation would wait for the retries of a server that answers 502.
@@ -1364,8 +1366,8 @@ the jobs) and `/store/new` (the template) have one:
   `useQuery` both take it: a second for the store's status and the jobs, `Infinity` for the template. With a
   `staleTime` of 0 the read is made twice, by the loader, then again as the card mounts, and a third time on the
   click that follows a hover, as `defaultPreloadStaleTime: 0` runs the loader again (counted by `settings.test.tsx`).
-  `useSuspenseQuery` hid it: it takes a read as fresh for a second at least. The dashboard's placements and the
-  store's apps have no loader.
+  `useSuspenseQuery` hid it: it takes a read as fresh for a second at least. The dashboard's placements have no
+  loader.
 - **Amended by #261 on the maintainer's decision of 2026-11-30:** the client's default is 15 seconds,
   `staleTime: 15_000` in `createQueryClient`, and no module restates it. A loader's prefetch is not read again as its
   card mounts, and a page seen again within 15 seconds is not read again. A mutation's `meta.invalidates` and the
@@ -1383,11 +1385,12 @@ the jobs) and `/store/new` (the template) have one:
   keeps another value says so in its options: the template's `Infinity`, the session's `freshness`, and the 0 of
   `freshFile` and of the join commands.
 
-**Amended by #333 on the maintainer's decision of 2026-12-07,** superseding "the store's apps have no loader": a
-route's loader starts every read and every lazy code its page will show, dependent reads included, and awaits none of
-them. `/store` has a loader. Its `loaderDeps` are the search's `filter`, and it warms `storeQueries.apps` for the
-filters of the URL, the same options as the page's `useQuery`. A link's hover, a full load and a new filter each start
-the read before the page renders. `q` narrows the apps by name in the page and reads nothing.
+**Amended by #333 on the maintainer's decision of 2026-12-07:** epic #330 decides that a route's loader starts every
+read and every lazy code its page will show, dependent reads included, and awaits none of them; its tickets bring the
+pages to it one by one. `/store` follows it: its `loaderDeps` are the search's `filter`, and it warms
+`storeQueries.apps` for the filters of the URL, the same options as the page's `useQuery`. A link's hover, a full load
+and a new filter each start the read before the page renders. `q` narrows the apps by name in the page and reads
+nothing.
 
 ### Rule 16: client global state
 
