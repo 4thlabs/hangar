@@ -107,13 +107,13 @@ impl UserHashes {
     ///
     /// # Errors
     ///
-    /// Returns [`PasswordHashError::Invalid`] or [`PasswordHashError::InvalidToken`] when a variable a user takes is
-    /// no hash `hangar user hash` or `hangar user token` printed, [`PasswordHashError::InvalidFile`] or
-    /// [`PasswordHashError::InvalidTokenFile`] when its file holds none, [`PasswordHashError::File`] when its file
-    /// cannot be read or both the variable and its `_FILE` are set, [`PasswordHashError::Shared`] when two users with
-    /// no hash of their own take the same variable, and [`PasswordHashError::RepeatedToken`] when a token hash a user
+    /// Returns [`UserHashError::Invalid`] or [`UserHashError::InvalidToken`] when a variable a user takes is
+    /// no hash `hangar user hash` or `hangar user token` printed, [`UserHashError::InvalidFile`] or
+    /// [`UserHashError::InvalidTokenFile`] when its file holds none, [`UserHashError::File`] when its file
+    /// cannot be read or both the variable and its `_FILE` are set, [`UserHashError::Shared`] when two users with
+    /// no hash of their own take the same variable, and [`UserHashError::RepeatedToken`] when a token hash a user
     /// takes is another user's too: the server then signs nobody in, as it does while a user of the file is wrong.
-    pub fn fill(&self, mut users: Vec<User>) -> Result<Vec<User>, PasswordHashError> {
+    pub fn fill(&self, mut users: Vec<User>) -> Result<Vec<User>, UserHashError> {
         self.fill_with::<PasswordHash>(&mut users)?;
 
         let tokens = self.fill_with::<TokenHash>(&mut users)?;
@@ -124,11 +124,11 @@ impl UserHashes {
     }
 
     /// `users` with the hash `H` of each one that has none taken from their variable, when the environment sets it;
-    /// the indexes of the users who took one, in order.
+    /// the index of each user who took one, in order, with the variable that gave it: their own, or its `_FILE`.
     fn fill_with<H: EnvironmentHash>(
         &self,
         users: &mut [User],
-    ) -> Result<Vec<usize>, PasswordHashError> {
+    ) -> Result<Vec<(usize, String)>, UserHashError> {
         // The variable each user takes, by the index of the first user who takes it.
         let mut taken: BTreeMap<String, usize> = BTreeMap::new();
         let mut filled = Vec::new();
@@ -144,7 +144,7 @@ impl UserHashes {
             };
 
             if let Some(&first) = taken.get(&variable) {
-                return Err(PasswordHashError::Shared {
+                return Err(UserHashError::Shared {
                     variable,
                     first,
                     second: index,
@@ -153,11 +153,17 @@ impl UserHashes {
 
             let value = value
                 .as_ref()
-                .map_err(|error| PasswordHashError::File(error.clone()))?;
+                .map_err(|error| UserHashError::File(error.clone()))?;
 
             *H::field(user) = Some(Self::parse::<H>(&variable, value)?);
+
+            let given_by = match value.file {
+                None => variable.clone(),
+                Some(_) => Environment::file_variable(&variable),
+            };
+
             taken.insert(variable, index);
-            filled.push(index);
+            filled.push((index, given_by));
         }
 
         Ok(filled)
@@ -167,7 +173,7 @@ impl UserHashes {
     fn parse<H: EnvironmentHash>(
         variable: &str,
         value: &VariableValue,
-    ) -> Result<H, PasswordHashError> {
+    ) -> Result<H, UserHashError> {
         H::parse(&value.text).map_err(|source| match &value.file {
             None => H::invalid(variable.to_owned(), source),
             Some(path) => {
@@ -176,17 +182,21 @@ impl UserHashes {
         })
     }
 
-    /// Checks that the token hash each user of `filled` took from the environment is no other user's, whether that
-    /// user's is their `tokenHash` or comes from the environment too.
-    fn check_unique_tokens(users: &[User], filled: &[usize]) -> Result<(), PasswordHashError> {
-        for &index in filled {
+    /// Checks that the token hash each user of `filled` took from the environment, from the variable beside them, is
+    /// no other user's, whether that user's is their `tokenHash` or comes from the environment too.
+    fn check_unique_tokens(
+        users: &[User],
+        filled: &[(usize, String)],
+    ) -> Result<(), UserHashError> {
+        for (index, variable) in filled {
+            let index = *index;
             let hash = users[index].token_hash.as_ref();
             let other = (0..users.len())
                 .find(|&other| other != index && users[other].token_hash.as_ref() == hash);
 
             if let Some(other) = other {
-                return Err(PasswordHashError::RepeatedToken {
-                    variable: users[index].token_variable(),
+                return Err(UserHashError::RepeatedToken {
+                    variable: variable.clone(),
                     index,
                     other,
                 });
@@ -219,10 +229,10 @@ trait EnvironmentHash: Sized {
     fn parse(text: &str) -> Result<Self, Self::Error>;
 
     /// The error of `variable`, which holds no such hash.
-    fn invalid(variable: String, source: Self::Error) -> PasswordHashError;
+    fn invalid(variable: String, source: Self::Error) -> UserHashError;
 
     /// The error of the `_FILE` variable `variable`, whose file at `path` holds no such hash.
-    fn invalid_file(variable: String, path: PathBuf, source: Self::Error) -> PasswordHashError;
+    fn invalid_file(variable: String, path: PathBuf, source: Self::Error) -> UserHashError;
 }
 
 impl EnvironmentHash for PasswordHash {
@@ -240,12 +250,12 @@ impl EnvironmentHash for PasswordHash {
         Self::parse(text)
     }
 
-    fn invalid(variable: String, source: PasswordError) -> PasswordHashError {
-        PasswordHashError::Invalid { variable, source }
+    fn invalid(variable: String, source: PasswordError) -> UserHashError {
+        UserHashError::Invalid { variable, source }
     }
 
-    fn invalid_file(variable: String, path: PathBuf, source: PasswordError) -> PasswordHashError {
-        PasswordHashError::InvalidFile {
+    fn invalid_file(variable: String, path: PathBuf, source: PasswordError) -> UserHashError {
+        UserHashError::InvalidFile {
             variable,
             path,
             source,
@@ -268,12 +278,12 @@ impl EnvironmentHash for TokenHash {
         Self::parse(text)
     }
 
-    fn invalid(variable: String, source: TokenHashError) -> PasswordHashError {
-        PasswordHashError::InvalidToken { variable, source }
+    fn invalid(variable: String, source: TokenHashError) -> UserHashError {
+        UserHashError::InvalidToken { variable, source }
     }
 
-    fn invalid_file(variable: String, path: PathBuf, source: TokenHashError) -> PasswordHashError {
-        PasswordHashError::InvalidTokenFile {
+    fn invalid_file(variable: String, path: PathBuf, source: TokenHashError) -> UserHashError {
+        UserHashError::InvalidTokenFile {
             variable,
             path,
             source,
@@ -285,7 +295,7 @@ impl EnvironmentHash for TokenHash {
 /// names the variable at fault, never its value.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum PasswordHashError {
+pub enum UserHashError {
     /// The variable is no hash `hangar user hash` printed: a `$` that compose read as a variable, among others.
     #[error("{variable} {source}{}", quoting_hint(.source))]
     Invalid {
@@ -348,7 +358,7 @@ pub enum PasswordHashError {
     /// The token hash a variable gives a user is another user's too, from their `tokenHash` or their own variable.
     #[error("users[{index}] takes {variable}, which is users[{other}]'s token hash too")]
     RepeatedToken {
-        /// The variable.
+        /// The variable, or its `_FILE` when the hash came from a file.
         variable: String,
         /// The index of the user who takes it in `users`.
         index: usize,
@@ -380,7 +390,7 @@ fn own_field(variable: &str) -> &'static str {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{PasswordHashError, UserHashes};
+    use super::{UserHashError, UserHashes};
     use crate::{
         Environment, PasswordError, PasswordHash, TokenHash, TokenHashError, User,
         VariableFileError,
@@ -446,7 +456,7 @@ mod tests {
 
         assert_eq!(
             error,
-            PasswordHashError::Invalid {
+            UserHashError::Invalid {
                 variable: "ANA_PASSWORD_HASH".to_owned(),
                 source: PasswordError::NotArgon2id,
             }
@@ -461,7 +471,7 @@ mod tests {
 
     #[test]
     fn tells_to_quote_only_a_hash_that_is_no_argon2id_one() {
-        let error = PasswordHashError::Invalid {
+        let error = UserHashError::Invalid {
             variable: "ANA_PASSWORD_HASH".to_owned(),
             source: PasswordError::OtherCosts,
         };
@@ -484,7 +494,7 @@ mod tests {
 
         assert_eq!(
             set.fill(users(&twins)),
-            Err(PasswordHashError::Shared {
+            Err(UserHashError::Shared {
                 variable: "ANA_MARIA_PASSWORD_HASH".to_owned(),
                 first: 0,
                 second: 2,
@@ -558,7 +568,7 @@ mod tests {
     }
 
     /// The error that filling Ana, who has no `passwordHash`, with `hashes` gives.
-    fn error_for_ana(hashes: &UserHashes) -> PasswordHashError {
+    fn error_for_ana(hashes: &UserHashes) -> UserHashError {
         hashes
             .fill(users(&["{ name: Ana, email: ana@example.com }"]))
             .expect_err("Ana's hash is refused")
@@ -602,7 +612,7 @@ mod tests {
         assert!(
             matches!(
                 &error,
-                PasswordHashError::File(VariableFileError::Unreadable { variable, .. })
+                UserHashError::File(VariableFileError::Unreadable { variable, .. })
                     if variable == "ANA_PASSWORD_HASH_FILE"
             ),
             "{error:?}"
@@ -624,7 +634,7 @@ mod tests {
 
         assert_eq!(
             error,
-            PasswordHashError::InvalidFile {
+            UserHashError::InvalidFile {
                 variable: "ANA_PASSWORD_HASH_FILE".to_owned(),
                 path: path.clone(),
                 source: PasswordError::NotArgon2id,
@@ -754,7 +764,7 @@ mod tests {
 
         assert_eq!(
             error,
-            PasswordHashError::InvalidToken {
+            UserHashError::InvalidToken {
                 variable: "ANA_TOKEN_HASH".to_owned(),
                 source: TokenHashError,
             }
@@ -795,7 +805,7 @@ mod tests {
         assert!(
             matches!(
                 &error,
-                PasswordHashError::File(VariableFileError::Unreadable { variable, .. })
+                UserHashError::File(VariableFileError::Unreadable { variable, .. })
                     if variable == "ANA_TOKEN_HASH_FILE"
             ),
             "{error:?}"
@@ -847,7 +857,7 @@ mod tests {
 
         assert_eq!(
             error,
-            PasswordHashError::RepeatedToken {
+            UserHashError::RepeatedToken {
                 variable: "BO_TOKEN_HASH".to_owned(),
                 index: 1,
                 other: 0,
@@ -856,6 +866,26 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "users[1] takes BO_TOKEN_HASH, which is users[0]'s token hash too"
+        );
+    }
+
+    #[test]
+    fn names_the_file_variable_of_a_token_hash_another_user_has_too() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let hash = TokenHash::of("hgr_same");
+        let path = file(dir.path(), "bo", &format!("{hash}\n"));
+        let hashes =
+            UserHashes::from_variables([("BO_TOKEN_HASH_FILE", path.display().to_string())]);
+        let error = hashes
+            .fill(users(&[
+                &format!("{{ name: Ana, email: ana@example.com, tokenHash: '{hash}' }}"),
+                "{ name: Bo, email: bo@example.com }",
+            ]))
+            .expect_err("the hash is Ana's");
+
+        assert_eq!(
+            error.to_string(),
+            "users[1] takes BO_TOKEN_HASH_FILE, which is users[0]'s token hash too"
         );
     }
 
@@ -873,7 +903,7 @@ mod tests {
 
         assert_eq!(
             error,
-            PasswordHashError::RepeatedToken {
+            UserHashError::RepeatedToken {
                 variable: "ANA_TOKEN_HASH".to_owned(),
                 index: 0,
                 other: 1,

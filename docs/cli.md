@@ -175,8 +175,8 @@ tokenHash: 3f2a…
 
 The hash goes under the user in `hangar.yml`, as their `tokenHash` (see [the store](store.md#users)), or in Hangar's
 own `.env` as `<NAME>_TOKEN_HASH`, `<NAME>` written as for `<NAME>_PASSWORD_HASH`, or in a file that
-`<NAME>_TOKEN_HASH_FILE` names, for a Docker secret: `printf '%s\n' 3f2a… > secrets/thomas_token_hash`. The token goes to
-the agent that signs in as that user, as `Authorization: Bearer <token>` (see
+`<NAME>_TOKEN_HASH_FILE` names, for a Docker secret: `printf '%s\n' 3f2a… > secrets/thomas_token_hash`. The token
+goes to the agent that signs in as that user, as `Authorization: Bearer <token>` (see
 [getting started](getting-started.md#agents-mcp)). The token is printed once and kept nowhere: a lost token is
 replaced by a new one, its hash in place of the old.
 

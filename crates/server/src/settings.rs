@@ -75,9 +75,9 @@ pub struct Settings {
     pub hostname: Option<String>,
     /// The hashes of the users' passwords and tokens, from the `<NAME>_PASSWORD_HASH` and `<NAME>_TOKEN_HASH`
     /// variables or the files their `_FILE` name, as Docker secrets, for the users whose `hangar.yml` entry gives
-    /// none. The variables and the files are read once, at the start: the server is restarted after one changes. Read by
-    /// [`from_environment`](Self::from_environment), not by [`read`](Self::read), which leaves none, as a test may set
-    /// its own.
+    /// none. The variables and the files are read once, at the start: the server is restarted after one changes.
+    /// Read by [`from_environment`](Self::from_environment), not by [`read`](Self::read), which leaves none, as a test
+    /// may set its own.
     pub user_hashes: UserHashes,
 }
 

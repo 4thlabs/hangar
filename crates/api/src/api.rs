@@ -38,8 +38,8 @@ quoll::api! {
     ///
     /// Every operation but `health_check`, `auth_options` and those that sign in or out takes a session: the page's
     /// cookie, or a user's token as `Authorization: Bearer <token>`, which all of them take but `auth_session`.
-    /// `hangar user token` prints a token and its SHA-256, which `hangar.yml` keeps as the user's `tokenHash`. Every
-    /// error is a problem, in English, its code in its `type`.
+    /// `hangar user token` prints a token and its SHA-256, which `hangar.yml` keeps as the user's `tokenHash`, or
+    /// Hangar's environment as `<NAME>_TOKEN_HASH`. Every error is a problem, in English, its code in its `type`.
     pub api Api = "/api" {
         crate::health::Health,
         crate::auth::Auth,
