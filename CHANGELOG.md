@@ -71,6 +71,8 @@ All notable changes to Hangar are written in this file. The format follows
 
 - `/store` starts the read of its apps, by the filters of its URL, from its route's loader: on a link's hover, on a full
   load before the page's code has come, and as a filter changes, rather than once the page renders (#333).
+- An app's page, `/apps/$project`, starts the read of its backups from its route's loader as it is opened, rather than
+  once its card renders. A link's hover still does not read them, as their read lists a folder on the disk (#334).
 - The 15 reads a follow stream tells a page to read again, `GET /api/docker/apps`, `/api/docker/apps/{project}`,
   `/api/docker/overview`, `/api/docker/compose`, `/api/docker/swarm` and the cards of `/api/services/<service>/{widget}`,
   answer `{ value, versions }`: their value as before, and the version of each value they were built from, a hash of its

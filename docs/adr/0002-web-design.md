@@ -1356,7 +1356,7 @@ Not checked: preloading was not run in this study.
 
 **Amended by #203 on 2026-11-27, the last point on the maintainer's decision of 2026-11-27.** A loader warms with
 `void context.queryClient.prefetchQuery(...)` and waits for nothing. Today `/apps` (the apps and the compose
-batches), `/apps/$project` (the app, the overview and the batches), `/cluster` (the swarm's view), `/store` (its apps,
+batches), `/apps/$project` (the app, the overview and the batches, and its backups on the navigation alone), `/cluster` (the swarm's view), `/store` (its apps,
 by the URL's filters), `/store/new` (the template), `/store/$id/edit` (the store's apps, for the app's name) and
 `/settings` (the store's status, the jobs and the self-update) have one:
 
@@ -1391,6 +1391,12 @@ pages to it one by one. `/store` follows it: its `loaderDeps` are the search's `
 `storeQueries.apps` for the filters of the URL, the same options as the page's `useQuery`. A link's hover, a full load
 and a new filter each start the read before the page renders. `q` narrows the apps by name in the page and reads
 nothing.
+
+**Amended by #334 on the maintainer's decision of 2026-12-07:** a read a hover must not make, an edited file or a
+folder on the disk, starts from the loader on the navigation alone, when its `cause` is not `"preload"`.
+`/apps/$project` follows it: on the navigation its loader also warms `backupsQueries.status`, the options of the
+backups' card, whose read lists a folder on the disk (#256). A link's hover still reads the app, the overview and the
+batches alone. The edited files are still read by their pages alone.
 
 ### Rule 16: client global state
 

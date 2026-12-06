@@ -3,6 +3,7 @@ import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { BoxIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, PencilIcon } from "lucide-react";
 import type { ProjectDetail, ProjectSummary } from "#libs/api";
 import { missingValue } from "#libs/format";
+import { backupsQueries } from "#modules/apps/api/backups-queries.ts";
 import { composeQueries } from "#modules/apps/api/compose-queries.ts";
 import { BackupsCard } from "#modules/apps/components/backups-card.tsx";
 import { ComposeDialogs } from "#modules/apps/components/compose-operations.tsx";
@@ -41,12 +42,16 @@ import { m } from "#paraglide/messages.js";
 export const Route = createFileRoute("/_app/apps/$project")({
   // Warmed, not waited for (ADR 0002, rule 15): from a link's hover, and on a full load before the page's code has
   // come. The client's default `staleTime` keeps them fresh for 15 seconds, so that the page that mounts reads
-  // nothing again. The stats are a stream, which the page opens. The backups are not warmed: their read lists a folder
-  // on the disk, which a hover alone must not wake (#256); their card, the last block, reads them as it mounts.
-  loader: ({ context, params }) => {
+  // nothing again. The stats are a stream, which the page opens. The backups are read on the navigation alone, not on a
+  // hover: their read lists a folder on the disk, which a hover alone must not wake (#256).
+  loader: ({ cause, context, params }) => {
     void context.queryClient.prefetchQuery(dockerQueries.project(params.project));
     void context.queryClient.prefetchQuery(dockerQueries.overview());
     void context.queryClient.prefetchQuery(composeQueries.batches());
+
+    if (cause !== "preload") {
+      void context.queryClient.prefetchQuery(backupsQueries.status(params.project));
+    }
   },
   component: AppDetailPage,
 });

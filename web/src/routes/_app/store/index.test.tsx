@@ -1,5 +1,4 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppFilter, type NewApp, type StoreApp, type StoreApps } from "#libs/api";
@@ -14,9 +13,8 @@ import {
   getStoreUninstallMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, network, problem } from "#mock/network.ts";
-import { renderAt } from "#mock/page.tsx";
+import { renderAt, unrenderedAt } from "#mock/page.tsx";
 import { storeQueries } from "#modules/store/api/store-queries.ts";
-import { createPage } from "#page.ts";
 
 /** An app of the store. */
 function app(id: string, name: string, installed: boolean): StoreApp {
@@ -44,11 +42,6 @@ function openedEditor() {
       });
     }),
   ];
-}
-
-/** The page's router at `path`, which no component renders: only its loaders can read. */
-function unrenderedAt(path: string) {
-  return createPage({ history: createMemoryHistory({ initialEntries: [path] }) });
 }
 
 /** The `filter` of each read of the store's apps, which are answered with `listing`. */
