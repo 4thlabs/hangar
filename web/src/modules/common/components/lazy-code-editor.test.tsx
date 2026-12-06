@@ -8,11 +8,17 @@ afterEach(cleanup);
 // jsdom applies no CSS: these check the classes. The editor's code is loaded once per file, so the one test renders
 // both editors before it is.
 describe("LazyCodeEditor", () => {
-  it("keeps the editor's box, a Pending of the size given, while its code loads, then shows the editor", async () => {
+  it("keeps the editor's box, a Pending of the size given, while its code loads or its file is read", async () => {
     const { container } = render(
       <>
         <YamlEditor source="level: debug\n" className="h-[60vh]" onChange={() => {}} refusal={undefined} />
-        <LazyCodeEditor defaultValue="services: {}\n" onChange={() => {}} className="h-[65vh]" />
+        <LazyCodeEditor
+          defaultValue="services: {}\n"
+          label="Reading compose.yml…"
+          onChange={() => {}}
+          className="h-[65vh]"
+        />
+        <LazyCodeEditor defaultValue={undefined} label="Reading .env…" onChange={() => {}} className="h-[50vh]" />
       </>,
     );
 
@@ -21,11 +27,13 @@ describe("LazyCodeEditor", () => {
     expect(places).toEqual([
       expect.arrayContaining(["h-[60vh]", "rounded-lg", "border", "border-input"]),
       expect.arrayContaining(["h-[65vh]", "rounded-lg", "border", "border-input"]),
+      expect.arrayContaining(["h-[50vh]", "rounded-lg", "border", "border-input"]),
     ]);
 
     expect(screen.getAllByRole("status").map(loader => loader.textContent)).toEqual([
       "Loading the editor…",
-      "Loading the editor…",
+      "Reading compose.yml…",
+      "Reading .env…",
     ]);
 
     expect(
@@ -36,6 +44,7 @@ describe("LazyCodeEditor", () => {
 
     await waitFor(() => expect(container.querySelectorAll(".cm-content")).toHaveLength(2));
     expect(container.querySelector(".cm-content")?.textContent).toContain("level: debug");
-    expect(container.querySelector("[data-slot=pending]")).toBeNull();
+    // The file not read yet waits on, in its box.
+    expect(screen.getByRole("status").textContent).toBe("Reading .env…");
   });
 });

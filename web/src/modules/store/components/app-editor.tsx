@@ -1,7 +1,7 @@
 import type { EditorView } from "@codemirror/view";
 import { SaveIcon } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
-import { EditorPending, LazyCodeEditor } from "#modules/common/components/lazy-code-editor.tsx";
+import { useDeferredValue, useEffect, useRef, type ReactNode } from "react";
+import { LazyCodeEditor } from "#modules/common/components/lazy-code-editor.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { AppFileTree } from "#modules/store/components/app-file-tree.tsx";
 import { UnsavedFilesGuard } from "#modules/store/components/unsaved-files-guard.tsx";
@@ -12,7 +12,7 @@ import {
   setServiceMarks,
   type ServiceMarks,
 } from "#modules/store/helpers/compose-marks.ts";
-import { useAppFiles, type AppFiles, type AppFilesOptions } from "#modules/store/hooks/use-app-files.ts";
+import { useAppFiles, type AppFilesOptions } from "#modules/store/hooks/use-app-files.ts";
 import { m } from "#paraglide/messages.js";
 
 /** The size of the editor's box, the same whether it shows a file or waits for one. */
@@ -30,6 +30,8 @@ export type ServiceLinks = {
 };
 
 type AppEditorProps = {
+  /** The app whose files it edits */
+  id: string;
   /** The app's files and the file it opens on, `null` while they are read: its frame shows, each wait a `Pending` */
   read: AppFilesOptions | null;
   /** What the page shows under the file tree, as the app's services */
@@ -44,42 +46,24 @@ type AppEditorProps = {
  * them, and why a file was refused under it. In `compose.yml`, each service's line ends with its mark. Leaving it
  * with a file unsaved asks first.
  *
- * Its frame shows at once, before its reads come: the tree's list and the editor's box are then a `Pending` of their
- * size, and Save is disabled. The editor itself, which its reads seed, mounts once they are there, in the same grid
- * and with the same pieces, so that nothing moves; what the page puts under the tree stays mounted throughout.
+ * Its frame shows at once, before its reads come, and is one tree from then on: the tree's list and the editor's box
+ * are a `Pending` of their size, and Save is disabled, until the first read seeds its files. So the tree, its toggle on
+ * a phone, the box and Save keep their nodes, and their state, as the reads and the editor's code come.
  *
- * Keyed on the app: moving to another app's editor keeps the page mounted, as only its `$id` changes, and the tree,
- * the open file and the drafts were seeded by the app the editor opened on.
+ * It edits the app it first read: the route keys it on the app, as moving to another app's editor keeps the page
+ * mounted.
  */
-export function AppEditor({ read, aside, ...props }: AppEditorProps) {
-  // One grid, its places explicit: the tree first, then what the page puts under it, then the open file, which joins
-  // them as a second column from `md` up.
-  return (
-    <div className="grid gap-3 md:grid-cols-[minmax(12rem,16rem)_1fr] md:grid-rows-[auto_1fr]">
-      {read ? (
-        <SingleAppEditor key={read.id} read={read} {...props} />
-      ) : (
-        <EditorPlaces files={null}>
-          <EditorPending className={editorBox} label={m.store_editor_reading_file({ path: composeFileName })} />
-        </EditorPlaces>
-      )}
-      <div className="row-start-2 min-w-0 md:col-start-1 md:self-start">{aside}</div>
-    </div>
-  );
-}
-
-/** The editor of the one app it mounted with. */
-function SingleAppEditor({
-  read,
-  serviceMarks,
-  serviceLinks,
-}: Omit<AppEditorProps, "aside"> & { read: AppFilesOptions }) {
-  const files = useAppFiles(read);
+export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEditorProps) {
+  const files = useAppFiles(id, read);
   const viewRef = useRef<EditorView | null>(null);
   const isComposeOpen = files.selectedPath === composeFileName;
   // The last request shown: a request is shown once, and a new object is a new request.
   const shownReveal = useRef<{ service: string } | null>(null);
   const { revealed, onMarkSelect } = serviceLinks;
+  // The switch from the box's wait to the editor, deferred: a render that suspends on CodeMirror's code then keeps the
+  // box on screen, the same node, rather than Suspense's fallback; and it commits here once the code is there, so that
+  // the effects below run with the view. `useQuery` is a store subscription, which no transition holds back.
+  const isEditorShown = useDeferredValue(files.selectedDraft !== undefined);
 
   // A new request opens `compose.yml`, then shows the service once its editor is there, a render later from another
   // file. On every render, as what it waits for, the view, is no state.
@@ -108,19 +92,24 @@ function SingleAppEditor({
     }
   }, [serviceMarks, onMarkSelect, isComposeOpen]);
 
+  // One grid, its places explicit: the tree first, then what the page puts under it, then the open file, which joins
+  // them as a second column from `md` up.
   return (
-    <>
-      <EditorPlaces files={files}>
-        {files.selectedDraft === undefined ? (
-          files.isLoading ? (
-            <EditorPending className={editorBox} label={m.store_editor_reading_file({ path: files.selectedPath })} />
-          ) : (
-            <div className={`${editorBox} rounded-lg border border-input`} />
-          )
+    <div className="grid gap-3 md:grid-cols-[minmax(12rem,16rem)_1fr] md:grid-rows-[auto_1fr]">
+      <div className="row-start-1 min-w-0 md:col-start-1">
+        <AppFileTree files={files.isRead ? files : null} />
+      </div>
+      <div className="row-start-3 flex min-w-0 flex-col gap-3 md:col-start-2 md:row-span-2 md:row-start-1">
+        <p className="font-mono text-sm text-muted-foreground">{files.selectedPath}</p>
+        {files.isRead && !files.isLoading && files.selectedDraft === undefined ? (
+          // A file whose read failed, which its error under it says why.
+          <div className={`${editorBox} rounded-lg border border-input`} />
         ) : (
+          // Another file is another wait: a box of its own.
           <LazyCodeEditor
             key={files.selectedPath}
-            defaultValue={files.selectedDraft}
+            defaultValue={isEditorShown ? files.selectedDraft : undefined}
+            label={m.store_editor_reading_file({ path: files.selectedPath })}
             onChange={files.updateDraft}
             className={editorBox}
             // Read once, as the editor mounts: the marks of that moment, then each set by the effect above.
@@ -128,33 +117,7 @@ function SingleAppEditor({
             viewRef={viewRef}
           />
         )}
-      </EditorPlaces>
-      <UnsavedFilesGuard paths={files.unsavedPaths} />
-    </>
-  );
-}
-
-type EditorPlacesProps = {
-  /** The app's files as the editor holds them, `null` while they are read */
-  files: AppFiles | null;
-  /** The open file's place: its editor, or what it waits for */
-  children: ReactNode;
-};
-
-/**
- * The tree, and the open file's column: its path, its place, why it was refused and Save. The same pieces while the
- * reads wait and once they came, placed in `AppEditor`'s grid.
- */
-function EditorPlaces({ files, children }: EditorPlacesProps) {
-  return (
-    <>
-      <div className="row-start-1 min-w-0 md:col-start-1">
-        <AppFileTree files={files} />
-      </div>
-      <div className="row-start-3 flex min-w-0 flex-col gap-3 md:col-start-2 md:row-span-2 md:row-start-1">
-        <p className="font-mono text-sm text-muted-foreground">{files?.selectedPath ?? composeFileName}</p>
-        {children}
-        {files?.error && (
+        {files.error && (
           <pre role="alert" className="text-sm whitespace-pre-wrap text-destructive">
             {files.error}
           </pre>
@@ -162,15 +125,17 @@ function EditorPlaces({ files, children }: EditorPlacesProps) {
         <PendingButton
           type="button"
           className="self-start"
-          pending={files?.isPending ?? false}
+          pending={files.isPending}
           pendingLabel={m.store_editor_validating()}
           icon={<SaveIcon data-icon="inline-start" />}
-          disabled={files?.selectedDraft === undefined}
-          onClick={files?.save}
+          disabled={files.selectedDraft === undefined}
+          onClick={files.save}
         >
           {m.store_editor_save()}
         </PendingButton>
       </div>
-    </>
+      <div className="row-start-2 min-w-0 md:col-start-1 md:self-start">{aside}</div>
+      <UnsavedFilesGuard paths={files.unsavedPaths} />
+    </div>
   );
 }

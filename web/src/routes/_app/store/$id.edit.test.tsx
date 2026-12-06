@@ -283,6 +283,25 @@ describe("/store/$id/edit, its reads pending", () => {
     expect(screen.getByRole("region", { name: "The app's services" })).toBe(panel);
   });
 
+  it("keeps the file tree opened on a phone, and its focus, as the files come", async () => {
+    let answer: (list: AppFileList) => void = () => {};
+
+    editor();
+    network.use(getEditorFilesMockHandler(() => new Promise<AppFileList>(resolve => (answer = resolve))));
+    renderAt("/store/alpha/edit");
+
+    // The toggle that names the open file below `md`.
+    const opened = await screen.findByRole("button", { name: "compose.yml", expanded: false });
+
+    fireEvent.click(opened);
+    opened.focus();
+    act(() => answer(alpha));
+    await screen.findByRole("button", { name: "settings.yml" });
+
+    expect(screen.getByRole("button", { name: "compose.yml", expanded: true })).toBe(opened);
+    expect(document.activeElement).toBe(opened);
+  });
+
   it("titles the page with the app's name the cache holds of the store's apps", async () => {
     editor();
     network.use(
