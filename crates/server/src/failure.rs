@@ -111,8 +111,42 @@ impl Failure {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
     use super::Failure;
+
+    /// The log written while it is the default subscriber, in a buffer the test reads.
+    #[derive(Clone, Default)]
+    pub(crate) struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Captured {
+        /// A subscriber that writes into this buffer, with no colours.
+        pub(crate) fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync + use<> {
+            let writer = self.clone();
+
+            tracing_subscriber::fmt()
+                .with_writer(move || writer.clone())
+                .with_ansi(false)
+                .finish()
+        }
+
+        /// What was written so far.
+        pub(crate) fn text(&self) -> String {
+            String::from_utf8(self.0.lock().expect("written").clone()).expect("UTF-8")
+        }
+    }
+
+    impl Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("one writer at a time").write(bytes)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
 
     #[derive(Debug, thiserror::Error)]
     #[error("could not pull the store")]
@@ -153,35 +187,13 @@ mod tests {
 
     #[test]
     fn logs_an_error_without_the_credentials_its_command_printed() {
-        use std::io::Write;
-        use std::sync::{Arc, Mutex};
-
-        /// A writer into a buffer the test reads.
-        #[derive(Clone, Default)]
-        struct Captured(Arc<Mutex<Vec<u8>>>);
-
-        impl Write for Captured {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().expect("one writer at a time").write(bytes)
-            }
-
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-
         let log = Captured::default();
-        let writer = log.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .finish();
 
-        tracing::subscriber::with_default(subscriber, || {
+        tracing::subscriber::with_default(log.subscriber(), || {
             Failure::logged(hangar_api::ErrorCode::CloneFailed, &Clone(Stderr));
         });
 
-        let written = String::from_utf8(log.0.lock().expect("written").clone()).expect("UTF-8");
+        let written = log.text();
 
         assert!(
             written.contains("https://***@example.com/store.git"),

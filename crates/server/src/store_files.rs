@@ -1,9 +1,10 @@
 //! The store's files as the server reads them: `hangar.yml` parsed, its users, the variables of `.env.global`, and
-//! the store's apps. Each is one value of quoll-cache, read at the start, watched or not, then kept until a change
-//! reloads it: never after a time. A read loads only a value with none kept, and never replaces a kept one. So a
-//! request or a call reads no file, but while no whole value of it was read: a `hangar.yml` broken at the start is
-//! read at each read of its users until it parses, and a `.env.global` not there in a cloned store at each read of its
-//! variables until a deploy writes it.
+//! the store's apps. Each is one value of quoll-cache, read at the start on the Tokio runtime, watched or not, then
+//! kept until a change reloads it: never after a time. A read loads only a value with none kept, and never replaces a
+//! kept one. So a request or a call reads no file, but while no value of it is kept: a `hangar.yml` broken at the
+//! start is read at each read of its users until it parses, and a `.env.global` not there in a cloned store at each
+//! read of its variables until a deploy writes it, unless the server started before the clone, which keeps the empty
+//! value it read then.
 //!
 //! One rule holds for every reader: a file of the store is read whole or not at all. A load that finds a file not
 //! there or empty, as git and editors leave it while they write it, fails with [`BeingWritten`], and one that finds it
@@ -85,8 +86,8 @@ struct Values {
 impl Values {
     /// Reloads the four values now, the one load of an event, and waits for the loads: `hangar.yml`, its users and
     /// `.env.global` together, then the apps, which take the `hangar.yml` this reload has just kept. A load that fails
-    /// leaves its last whole value, and is logged at `WARN`. No other code reloads a value: a read loads only a value
-    /// with none kept.
+    /// leaves its last whole value, and is logged, as [`failed`](Self::failed) says. No other code reloads a value: a
+    /// read loads only a value with none kept.
     async fn reload(&self) {
         let (config, users, env) = tokio::join!(
             self.config.refresh().into_future(),
@@ -96,19 +97,39 @@ impl Values {
         let apps = self.apps.refresh().await;
 
         // Awaited, a load that fails is logged by no one else: quoll-cache logs only a failure no reader waits for.
-        for (value, failed) in [
-            ("hangar.yml", config.err()),
-            ("the users of hangar.yml", users.err()),
-            (".env.global", env.err()),
-            ("the store's apps", apps.err()),
-        ] {
-            if let Some(error) = failed {
-                tracing::warn!(
-                    value,
-                    error = %Failure::chain(&error),
-                    "a file of the store is not read again: its last whole value stands until the next change"
-                );
-            }
+        if let Err(error) = config {
+            Self::failed("hangar.yml", &self.config, &error).await;
+        }
+        if let Err(error) = users {
+            Self::failed("the users of hangar.yml", &self.users, &error).await;
+        }
+        if let Err(error) = env {
+            Self::failed(".env.global", &self.env, &error).await;
+        }
+        if let Err(error) = apps {
+            Self::failed("the store's apps", &self.apps, &error).await;
+        }
+    }
+
+    /// Logs at `WARN` that the reload of `value`, kept by `cache`, failed with `error`: its last whole value stands,
+    /// or, with none kept, its readers fail. A file being written with none kept is not logged: its readers get none,
+    /// as for a file not there. A read tells which, and loads the file again only while none is kept, as any read.
+    async fn failed<V>(value: &str, cache: &Cache<V>, error: &quoll_cache::Error)
+    where
+        V: Clone + Send + Sync + 'static,
+    {
+        match cache.get().await {
+            Ok(_) => tracing::warn!(
+                value,
+                error = %Failure::chain(error),
+                "a file of the store is not read again: its last whole value stands until the next change"
+            ),
+            Err(kept) if kept.downcast_ref::<BeingWritten>().is_some() => {}
+            Err(_) => tracing::warn!(
+                value,
+                error = %Failure::chain(error),
+                "a file of the store does not read, and none was read whole: its readers fail until the next change"
+            ),
         }
     }
 }
@@ -133,16 +154,17 @@ pub(crate) type LoadFailure = Box<dyn StdError + Send + Sync>;
 
 /// Each value's policy: kept until an event's reload replaces it, and never loaded again on a timer, a failed load
 /// included, which quoll-cache would otherwise try again every 2 s to 10 minutes while the value is followed, as by the
-/// crons of the backups. A read with no whole value kept still loads, so that a `hangar.yml` broken at the start is
-/// read again at each read of its users until it parses, and a `.env.global` not there in a cloned store at each read
-/// of its variables until a deploy writes it. quoll-cache takes a wait of 100 years or more as never.
+/// crons of the backups. A read with no value kept still loads, so that a `hangar.yml` broken at the start is read
+/// again at each read of its users until it parses, and a `.env.global` not there in a cloned store, while no value of
+/// it is kept, at each read of its variables until a deploy writes it. quoll-cache takes a wait of 100 years or more
+/// as never.
 const KEPT: Policy = Policy::fresh(Duration::MAX).retry(Duration::MAX);
 
 /// How long the watcher's events are gathered into one reload: git writes hundreds of files in a pull.
 const BURST: Duration = Duration::from_millis(100);
 
 impl StoreFiles {
-    /// The files of the store of `settings`, read with `runtime` at once, and watched.
+    /// The files of the store of `settings`, read with `runtime` and watched, as [`new`](Self::new) says.
     pub(crate) fn of(settings: &Settings, runtime: Runtime) -> Self {
         Self::new(Store::new(
             settings.store_url.clone(),
@@ -152,7 +174,7 @@ impl StoreFiles {
     }
 
     /// The files of `store`, read at once and watched in its data directory, the reloads on the Tokio runtime this runs
-    /// on.
+    /// on; outside one, each value is read at its first read.
     pub(crate) fn new(store: Store<Runtime>) -> Self {
         let data_dir = store.data_dir().clone();
         let values = Self::values(&Arc::new(store));
@@ -1465,6 +1487,46 @@ pub(crate) mod tests {
         assert_eq!(
             (categories(&files).await, user_names(&files).await),
             (vec!["X".to_owned()], vec!["Ana".to_owned()])
+        );
+    }
+
+    #[tokio::test]
+    async fn warns_of_a_failed_load_only_when_a_whole_value_stands() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let env = dir.path().join(".env.global");
+
+        // A cloned store with no `.env.global` yet: its readers get no variable, which no `WARN` says stands.
+        std::fs::create_dir_all(dir.path().join("app-store/.git")).expect("created");
+        write_config(&dir.path().join("app-store"), "X");
+
+        let files = unwatched(&dir);
+        let log = crate::failure::tests::Captured::default();
+        let _log = tracing::subscriber::set_default(log.subscriber());
+
+        files.changed().await;
+
+        assert!(files.env().await.expect("read").is_empty());
+        assert!(!log.text().contains("WARN"), "{}", log.text());
+
+        // Read whole, then removed: its last whole value stands, which the `WARN` says.
+        std::fs::write(&env, "TOKEN=1\n").expect("written");
+        files.changed().await;
+        std::fs::remove_file(&env).expect("removed");
+        files.changed().await;
+
+        assert_eq!(
+            files
+                .env()
+                .await
+                .expect("read")
+                .get("TOKEN")
+                .map(String::as_str),
+            Some("1")
+        );
+        assert!(
+            log.text().contains("WARN") && log.text().contains(r#"value=".env.global""#),
+            "{}",
+            log.text()
         );
     }
 
