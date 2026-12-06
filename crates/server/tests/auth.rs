@@ -157,6 +157,27 @@ async fn with_token(url: &str, path: &str, token: &str) -> reqwest::Response {
 /// The length of the signature that prefixes the value of a cookie the `cookie` crate signs: a base64 HMAC-SHA256.
 const SIGNATURE_LENGTH: usize = 44;
 
+/// The first answer of `call` that is not a 200, asked every 20 ms: a change made by hand is read at the watcher's
+/// event, within moments. Panics past 5 s.
+async fn refused<F, Fut>(mut call: F) -> reqwest::Response
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = reqwest::Response>,
+{
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+
+    loop {
+        let answer = call().await;
+
+        if answer.status() != StatusCode::OK {
+            return answer;
+        }
+
+        assert!(std::time::Instant::now() < deadline, "refused within 5 s");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
 /// The session's cookie `real` with what it holds changed by `change`, then signed with `secret`, as the server
 /// signs one: the test needs to know only the times of the session, not how its other fields are made.
 fn forged(real: &str, secret: &str, change: impl FnOnce(&mut Value)) -> String {
@@ -372,7 +393,7 @@ async fn a_session_stands_on_the_last_whole_list_while_hangar_yml_is_removed_emp
         .config_file()
         .to_owned();
 
-    // As a pull leaves it, not there then empty, with no event seen yet: the request reads the disk.
+    // As a pull leaves it, not there then empty: whenever the watcher reads it, the last whole list stands.
     std::fs::remove_file(&file).expect("removed");
     assert_eq!(
         session(&url, &cookie).await.status(),
@@ -403,7 +424,7 @@ async fn a_session_stands_on_the_last_whole_list_while_hangar_yml_is_removed_emp
         "categories: []\nusers:\n  - { name: Bo, email: bo@example.com }\n",
     );
     assert_eq!(
-        session(&url, &cookie).await.status(),
+        refused(|| session(&url, &cookie)).await.status(),
         StatusCode::UNAUTHORIZED,
         "fixed, without Ana"
     );
@@ -768,7 +789,7 @@ async fn a_token_that_is_no_user_s_is_a_401() {
 }
 
 #[tokio::test]
-async fn the_token_of_a_user_removed_from_hangar_yml_is_refused_at_the_next_call() {
+async fn the_token_of_a_user_removed_from_hangar_yml_by_hand_is_refused_once_the_watcher_sees_it() {
     let dir = data_dir();
     let url = serve(dir.path()).await;
 
@@ -777,13 +798,13 @@ async fn the_token_of_a_user_removed_from_hangar_yml_is_refused_at_the_next_call
         StatusCode::OK
     );
 
-    // By hand, with no watcher to see it: the users are read from the disk at each call.
+    // By hand: the server reads the users again at the watcher's event, within moments.
     write_config(
         dir.path(),
         "categories: []\nusers:\n  - { name: Bo, email: bo@example.com }\n",
     );
 
-    let refused = with_token(&url, "/api/config", TOKEN).await;
+    let refused = refused(|| with_token(&url, "/api/config", TOKEN)).await;
 
     assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(

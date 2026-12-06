@@ -90,8 +90,8 @@ and every route but those of `/api/auth` and `/api/health` answers 401 without a
 `openssl rand -base64 32` prints one: it holds the user's email, when they signed in, its expiry, and a value of their
 credentials, and nothing is kept on the server. A session lasts seven days, and is renewed once a day old while the page
 is open, but never past thirty days from the sign-in. Signing out clears the cookie; a user removed from `hangar.yml`,
-or whose password's hash or `oidcSubject` changed, is signed out at their next request; changing `HANGAR_SECRET` signs
-everyone out.
+or whose password's hash or `oidcSubject` changed, is signed out once Hangar reads the file again; changing
+`HANGAR_SECRET` signs everyone out.
 
 The cookies are `HttpOnly` and `SameSite=Lax`. When `HANGAR_URL` is `https`, they are `Secure` too, with the prefix
 `__Host-` (`__Host-hangar-session`), which a page of a subdomain, as the apps Hangar serves, cannot set. Over plain
@@ -474,7 +474,7 @@ It runs as the job `backup` of its app, in the queue `backups`, on its cron, and
 app's page, `POST /api/backups/<app>`: a 404, `backups.not_declared`, when `hangar.yml` declares no backup of it, and a
 409, `backups.queued`, while a run of it waits or runs. The crons are read from `hangar.yml` as the jobs start, and
 again at each whole `hangar.yml` that differs, as quoll-cache's `Changes` gives it: a save, a sync, a change the watcher
-sees, as an edit by hand, and the reload every 9 minutes, with no watcher; a file being written leaves them as they are.
+sees, as an edit by hand, or a restart; a file being written leaves them as they are.
 The backup of an app it no longer gives a `schedule` has no cron. A backup that runs six hours is canceled,
 `backups.timed_out`: it removes what it wrote, and starts again what it stopped, which it is always given time for. A
 **Cancel** in **Settings → Jobs** stops it so too, and is no failure.
@@ -526,9 +526,12 @@ cache, and its load the store's apps and `.env.global`, to resolve the service.
 
 What the server reads of the store it keeps, in `StoreFiles` (`crates/server/src/store_files.rs`): one value each of
 quoll-cache, `hangar.yml` parsed, its users, the variables of `.env.global`, and the store's apps with the `hangar.yml`
-they were read from, on quoll-cache's informer policy, `Policy::fresh(10 min).stale(Duration::MAX).warm()`: loaded at
-the first read, reloaded at each change and every 9 minutes, as the net for an event lost or a watcher that does not
-start, which logs one `WARN`. `App::with_runtime` builds one, which every state that reads them shares.
+they were read from, with no `expire_after`, quoll-cache's default: loaded at the first read, then kept until a change
+reloads it, never at a request or a call, nor after a time, decided with the maintainer on 2026-12-06 (#324). A change
+is one of four events: the server's own write, `changed()`; the watcher's event, an error or an overflow included; a
+store sync, even with nothing to pull; a restart. There is no net for a change the watcher misses, as a write through
+another mount of the data directory than the server's, or a watcher that does not start, which logs one `WARN`: it is
+read at the next of these events. `App::with_runtime` builds one, which every state that reads them shares.
 
 One rule holds for every reader, decided with the maintainer on 2026-12-03 (#277): a file of the store is read whole or
 not at all. git leaves `hangar.yml` not there, then empty, then cut short at a page, in a pull, and an editor saving in
@@ -539,9 +542,10 @@ output is masked by the last whole `.env.global`. Before any whole value a reade
 cloned yet declares anything: before the clone, a file not there reads as the defaults, no user and no variable. The
 apps are a value, never an error that carries one, decided with the maintainer on 2026-12-05 (#297): their load lists
 `store/` and `app-installed/` with the `hangar.yml` it reads through the `config` value, its one reader, decided on
-2026-12-05 too: read again from the disk at each load, or, when the file is not whole, the last whole one, or the
-defaults while none was read whole and the file is not there or empty. So the apps never go back to a `hangar.yml` older
-than the one they last read, and the crons of the backups see a hand edit as soon as the apps do.
+2026-12-05 too: read again at each load of the apps, which a change alone starts, or, when the file is not whole, the
+last whole one, or the defaults while none was read whole and the file is not there or empty. So the apps never go
+back to a `hangar.yml` older than the one they last read, and the crons of the backups see a hand edit as soon as the
+apps do.
 So an install while `hangar.yml` is written is listed at once, with the last whole categories, and quoll-cache tells
 each change of the apps as for any value. The load fails only when `store/` or `app-installed/` cannot be read, or when
 `hangar.yml` does not parse and was never read whole, `config.unreadable`; quoll-cache then keeps the last apps. An
@@ -551,29 +555,30 @@ KB cut short at a page where it still parses, as a pull can leave `hangar.yml` f
 the next event's load: the residual the study accepted, its option C, a file written within the last 100 ms taken as
 being written, left for later, should such partials show in the field. No reader sees `BeingWritten`. The users follow the rule too, the maintainer's choice: on a parse error the last whole list stands,
 so that a user removed in the same edit as a mistake keeps their access until the file is fixed. A `hangar.yml` broken
-by hand, or deleted while Hangar runs, leaves the last whole one in use, and each load that fails logs a `WARN`, its
-retries spaced 2 s, 4 s and on to 10 minutes; the Configuration tab still shows the file as it is written. A file
-with no whole value yet, as a `hangar.yml` missing from a cloned store, is loaded again so too with no reader, as
-quoll-cache tries a warm key with no value kept since v0.15.0: each failure logs a `WARN`, and the retries are spaced
-up to 10 minutes.
+by hand, or deleted while Hangar runs, leaves the last whole one in use, and each load that fails logs a `WARN`; the
+Configuration tab still shows the file as it is written. A value that something follows, `hangar.yml` for the crons
+of the backups and the apps for the stats feed, is loaded again while its last load failed, as quoll-cache tries a
+followed key that fails, its retries spaced 2 s, 4 s and on to 10 minutes, until a load succeeds. A file with no whole
+value yet, as a `hangar.yml` broken at the start, is loaded again at each read, the maintainer's choice of 2026-12-06:
+each request reads the file until its users parse.
 
-A reader that shows takes the value kept, `config()`, `env()` or `apps()`. A decision that acts, or that guards a secret
-or an access, loads the value from the disk first, `config_now()`, `users_now()`, `env_now()` or `apps_now()`, a
-`refresh` awaited, and takes the last whole value when that load fails, logged at `WARN` each time, naming the file: a
-change no event told, on a mount that sends none, never misleads it, as Docker's uninstall reads the daemon. An install
-and an uninstall read whether the app is installed from its link, which a last whole read older than it does not know,
-and check what they did by it alone. An uninstall reads the app's `compose.yml` as compose will read it, as it is
-written now, the maintainer's choice of 2026-12-03: one that does not load goes by its link alone, as compose could not
-take it down. The crons of the backups follow quoll-cache's `Changes` of `hangar.yml`: its state first, a file never read
-loaded for them, then each whole file that differs, a failure passed over; the stats feed follows the apps' in the same
-way.
+Every reader takes the value kept, `config()`, `users()`, `env()` or `apps()`, a decision that acts, or that guards a
+secret or an access, as one that shows, decided with the maintainer on 2026-12-06 (#324), reversing #277's rule of a
+load at each decision: a session's check reads no file, nor does a token refused. A change no event
+told, on a mount that sends none, is then unseen until the next save, sync or restart, a removed token included. An
+install and an uninstall read whether the app is installed from its link on the disk, once per action, which a value
+older than it does not know, and check what they did by it alone. An uninstall reads the app's `compose.yml` as
+compose will read it, as it is written now, the maintainer's choice of 2026-12-03: one that does not load goes by its
+link alone, as compose could not take it down. The crons of the backups follow quoll-cache's `Changes` of
+`hangar.yml`: its state first, a file never read loaded for them, then each whole file that differs, a failure passed
+over; the stats feed follows the apps' in the same way.
 
 | Reader                                         | Reads                                        |
 | ---------------------------------------------- | -------------------------------------------- |
-| a session, at each sign-in and request         | `users_now()`                                |
-| the masking of a compose batch, a swarm deploy | `env_now()`                                  |
-| a backup's run, a compose batch's order        | `config_now()`                               |
-| the update of the apps, an install, uninstall  | `apps_now()`, installed read from the link   |
+| a session, at each sign-in and request         | `users()`                                    |
+| the masking of a compose batch, a swarm deploy | `env()`                                      |
+| a backup's run, a compose batch's order        | `config()`                                   |
+| the update of the apps, an install, uninstall  | `apps()`, installed read from the link       |
 | the uninstall's way, compose or the link alone | that app's `compose.yml` as compose reads it |
 | the crons of the backups                       | the `Changes` of `config`                    |
 | the stats feed's installed containers          | the `Changes` of `apps`                      |
@@ -585,7 +590,7 @@ way.
 
 A reader of both `hangar.yml` and the apps, as the projects' page, the check of the updates, the placements of the
 widgets and a card's route, which finds its widget there, takes them from the one value of the apps, which reads
-`hangar.yml` from the disk and keeps it: two values loaded at different times never give it one newer than the other.
+`hangar.yml` at its own load and keeps it: two values loaded at different times never give it one newer than the other.
 So a card fails while the apps cannot be read and were never read whole, one that reads no app, as GitHub's or
 Finnhub's, too: one copy of `hangar.yml` for every card, as decided with the maintainer. The core reads the disk for the
 writes it makes.
@@ -608,7 +613,8 @@ app-store`, is watched within the burst of the event that put it there, so that 
 written in it before its watch. A folder not there is watched once it appears; a watch that fails otherwise, as past
 inotify's `max_user_watches`, logs a `WARN`. Once its first watches are in place, the watcher reloads the values, for a
 `.env.global` written before them. A data directory not there at the start is not made, as it is the operator's to
-mount: the watcher gives up, logs one `WARN`, and the values are reloaded every 9 minutes alone. The thread stops once
+mount: the watcher gives up, logs one `WARN`, and a change the server does not make is read at the next save, sync or
+restart alone. The thread stops once
 the last `StoreFiles` is dropped.
 
 Behind a card there is nothing else kept but its service's client: no call. Two cards that name one service, one

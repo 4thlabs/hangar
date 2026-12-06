@@ -300,10 +300,13 @@ tokenHash: 3f2a…
 ```
 
 Put the hash under the user in `hangar.yml`, as their `tokenHash` (see [the store](store.md#users)), and keep the
-token for the agent: Hangar keeps it nowhere, and nothing prints it again. Hangar reads the hash at each request, so a
-new `tokenHash` replaces the old token at once, and removing it, or the user, refuses the token at its next request.
-An edit that also leaves a mistake among the users keeps the last whole list, and the old token with it, until the
-file is fixed.
+token for the agent: Hangar keeps it nowhere, and nothing prints it again. Hangar keeps the users in memory, and reads
+`hangar.yml` again when it changes: at once when you save it in Hangar, and within a moment when it is written by hand,
+by git or by the CLI, which Hangar watches. A new `tokenHash` then replaces the old token, and removing it, or the user,
+refuses the token from then on. A change Hangar does not see, as a file written through another mount of the data
+directory than Hangar's, is read at the next save, store sync or restart: sync the store to revoke a token at once. An
+edit that also leaves a mistake among the users keeps the last whole list, and the old token with it, until the file
+is fixed.
 
 Give the token to Claude Code in a variable rather than in its configuration: set `HANGAR_TOKEN` in the environment
 Claude Code starts in, and add Hangar as a server. The single quotes keep `${HANGAR_TOKEN}` as it is, for Claude Code

@@ -44,13 +44,13 @@ services:
         Ok(self.apps().await?.into_iter().find(|app| app.id == id))
     }
 
-    /// The app `id` as the store has it now, read from the disk, or the last whole read, whether it is installed read
-    /// from its link: an install or an uninstall acts on it, and a link added or removed by hand may not be seen yet,
-    /// on a mount that sends no event, nor by a last whole read older than it.
-    async fn find_now(&self, id: &str) -> Result<Option<StoreApp>> {
+    /// The app `id` as the kept apps have it, whether it is installed read from its link on the disk now: an install
+    /// or an uninstall acts on the link, and one added or removed by hand may not be seen yet, on a mount that sends
+    /// no event.
+    async fn find_linked(&self, id: &str) -> Result<Option<StoreApp>> {
         let apps = self
             .files
-            .apps_now()
+            .apps()
             .await
             .map_err(|error| StoreFiles::failure(ErrorCode::AppsUnreadable, &error))?;
 
@@ -120,7 +120,7 @@ services:
     async fn install(&self, id: &str) -> Result<StoreApp> {
         let _claim = self.locks.claim_change(id)?;
         let _change = self.change().await?;
-        let Some(app) = self.find_now(id).await? else {
+        let Some(app) = self.find_linked(id).await? else {
             return Err(Self::unknown(id));
         };
 
@@ -156,8 +156,8 @@ services:
     async fn uninstall(&self, id: &str) -> Result<StoreApp> {
         let _claim = self.locks.claim_change(id)?;
         let _change = self.change().await?;
-        // Read from the disk, or the last whole read, as an install's: what it acts on is the link as it is now.
-        let app = match self.files.apps_now().await {
+        // The kept apps, as an install's, and the link as it is now: what it acts on.
+        let app = match self.files.apps().await {
             Ok(apps) => self.linked(self.found(&apps, id)).await?,
             Err(error) => match StoreFiles::store_error(&error) {
                 Some(StoreError::Config { .. }) => {
@@ -419,7 +419,7 @@ impl StoreServer for App {
 
 #[cfg(test)]
 mod tests {
-    use hangar_api::{AppFilter, StoreApp};
+    use hangar_api::{AppFilter, ErrorCode, StoreApp};
     use hangar_core::Runtime;
 
     use super::StoreState;
@@ -473,10 +473,43 @@ mod tests {
         let installed = state.install("alpha").await.expect("installed");
 
         assert!(installed.installed);
-        assert!(
-            link.is_symlink(),
-            "linked again, the decision read from the disk"
+        assert!(link.is_symlink(), "linked again, by the link as it is now");
+    }
+
+    #[tokio::test]
+    async fn knows_no_app_added_to_the_store_by_hand_unseen_until_the_next_sync() {
+        let fixture = Fixture::new();
+        let state = fixture
+            .state_of(
+                fixture.remote.to_str().expect("UTF-8"),
+                Runtime::new(),
+                false,
+            )
+            .await;
+
+        state.start_sync().await.expect("no batch runs");
+        state.sync_ended().await.expect("a sync");
+
+        // Added by hand on a mount that sends no event: an install acts on the apps the server keeps.
+        let beta = fixture.data().join("app-store/store/beta");
+
+        std::fs::create_dir_all(&beta).expect("created");
+        std::fs::write(beta.join("compose.yml"), "services: {}\n").expect("written");
+
+        let unknown = state.install("beta").await.expect_err("unknown");
+
+        assert_eq!(
+            ErrorCode::read(&unknown.into_answered()),
+            Some(ErrorCode::UnknownApp {
+                app: "beta".to_owned()
+            })
         );
+
+        // A sync reads the store again, even with nothing to pull.
+        state.start_sync().await.expect("no batch runs");
+        state.sync_ended().await.expect("a sync");
+
+        assert!(state.install("beta").await.expect("installed").installed);
     }
 
     #[test]

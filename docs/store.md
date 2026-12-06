@@ -321,8 +321,8 @@ The hash goes in one of two places:
   history, where it can be attacked offline: keep the store private.
 
 With neither, no password signs the user in, and the identity provider alone may. The environment, and the file each
-`_FILE` names, are read when Hangar starts: restart Hangar after changing one. `hangar.yml` is read at each sign-in and
-each request.
+`_FILE` names, are read when Hangar starts: restart Hangar after changing one. The users of `hangar.yml` are checked at
+each sign-in and each request, against the users Hangar keeps.
 
 A hash of the environment is checked as the file's is. While one that a user takes is wrong, the server signs
 nobody in, and its log names the variable, and the file for a `_FILE` that cannot be read or holds no hash. So too
@@ -339,15 +339,18 @@ An agent signs in with a user's token rather than a session: it sends `Authoriza
 takes the request as the user's whose `tokenHash` is the token's SHA-256, on every route a session reaches but
 `/api/auth/session`. `hangar user token` prints a new token and its hash. The token itself is kept nowhere in Hangar. A
 `tokenHash` that is not 64 hexadecimal digits, or that another user has too, is a mistake among the users, as an email
-listed twice is. Removing the `tokenHash`, or the user, refuses the token at its next request, with no restart, as long
-as the users still parse: an edit that also leaves a mistake among them keeps the last whole list, and the old token
-with it, until the file is fixed. A token changed leaves the user's sessions open.
+listed twice is. Removing the `tokenHash`, or the user, refuses the token once Hangar reads the file again, with no
+restart, as long as the users still parse: an edit that also leaves a mistake among them keeps the last whole list,
+and the old token with it, until the file is fixed. A token changed leaves the user's sessions open.
 
-The users are checked at each sign-in and each request, against the file as it is on the disk: a user added in
-**Settings → Configuration**, by hand or by a store installed with the CLI, can sign in at once, and one removed, or
-whose password's hash or `oidcSubject` changed, is signed out at their next request, wherever the hash comes from. The
-rest of the file is kept, and Hangar watches it, so an edit by hand is seen within moments; on a data directory whose
-file system sends no inotify events, as some network mounts, such an edit is seen within 9 minutes.
+Hangar keeps the users in memory, and reads `hangar.yml` again when it changes: at once when you save it in
+**Settings → Configuration**, and within a moment when it is written by hand, by git or by a store installed with the
+CLI, which Hangar watches. A user added can then sign in, and one removed, or whose password's hash or `oidcSubject`
+changed, is signed out at their next request, wherever the hash comes from; a token removed is refused. A change
+Hangar does not see is read at the next save, store sync or restart: sync the store to revoke a token or a user at
+once. Hangar may not see a change that is written through another mount of the data directory than its own, as
+`/mnt/cache/...` or `/mnt/diskN/...` on Unraid while Hangar mounts `/mnt/user/...`, or on a network mount that sends
+no inotify events, or when the host has no inotify instance left, which Hangar's log says once at its start.
 
 Hangar reads the file whole or not at all. While it is not there or empty, as git leaves it in a pull and an editor as
 it saves, or while it does not parse, Hangar keeps the last whole file it read, and every page, cron and backup uses

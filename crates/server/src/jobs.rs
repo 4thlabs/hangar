@@ -66,8 +66,8 @@ impl HangarJobs {
     }
 
     /// Gives `jobs` the crons of the backups of each whole `hangar.yml` that `changes` gives: at once, then at each
-    /// change, as the apps are read again, and at the latest every 9 minutes, as the value is reloaded while it is
-    /// followed, so that a schedule edited by hand starts on a mount that sends no event too. A read that fails after a
+    /// change, as the apps are read again: at the watcher's event, or at the next save, sync or restart for a schedule
+    /// edited by hand on a mount that sends no event. A read that fails after a
     /// whole one, as while the file is written, is told nothing: the crons stay as they were. Ends once the value is
     /// gone.
     async fn follow_backups<R: JobRunner>(
@@ -143,6 +143,7 @@ mod tests {
     use std::collections::HashSet;
     use std::path::Path;
     use std::sync::Arc;
+    use std::time::Duration;
 
     use hangar_api::{ErrorCode, Job, JobResult};
     use hangar_core::{CancellationToken, Config, CronSchedule, Runtime, Store};
@@ -151,7 +152,6 @@ mod tests {
     use crate::Settings;
     use crate::backups::Backups;
     use crate::notifications::Notifier;
-    use crate::store_files::FRESH_FOR;
     use crate::store_files::StoreFiles;
     use crate::store_files::tests::seen;
 
@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn schedules_a_backup_edited_by_hand_unseen_at_the_latest_after_a_while() {
+    async fn schedules_a_backup_edited_by_hand_unseen_at_the_next_change_alone() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let data = dir.path().join("data");
         let file = data.join("app-store/config/hangar.yml");
@@ -256,7 +256,7 @@ mod tests {
         )
         .expect("written");
 
-        let (_, files) = unwatched_backups(&data).await;
+        let (backups, files) = unwatched_backups(&data).await;
         let jobs = scheduler();
         let scheduled = |app: &str| {
             jobs.scheduled().contains(&Job::Backup {
@@ -281,13 +281,25 @@ mod tests {
         )
         .expect("written");
 
-        // Seen by no event: at the reload of a value followed, 9 minutes on.
-        tokio::time::advance(FRESH_FOR).await;
+        // Seen by no event: not after a while, nor by a run, which backs up what the kept file declares.
+        tokio::time::advance(Duration::from_secs(24 * 60 * 60)).await;
+        tokio::task::yield_now().await;
+
+        assert!(scheduled("beta") && !scheduled("alpha"), "unseen a day on");
+        assert!(
+            backups.declared("beta").await.is_ok(),
+            "beta still declared"
+        );
+        assert!(backups.declared("alpha").await.is_err(), "alpha not yet");
+
+        // As a sync, or the next save, says it.
+        files.changed().await;
 
         seen("the cron of a backup edited by hand", || async {
             scheduled("alpha") && !scheduled("beta")
         })
         .await;
+        assert!(backups.declared("alpha").await.is_ok(), "alpha declared");
     }
 
     #[tokio::test]
@@ -318,25 +330,27 @@ mod tests {
 
         let task = jobs.cron_task(&backup("beta"));
 
-        // A pull removes the file, then writes it back empty, then whole: each read in between, of a decision that
-        // acts as of the follower, gets the last whole file.
+        // A pull removes the file, then writes it back empty, then whole, each step reloaded as the watcher's event
+        // would: each read in between, of a decision that acts as of the follower, gets the last whole file.
         std::fs::remove_file(&file).expect("removed");
+        files.changed().await;
         assert!(
             backups.declared("beta").await.is_ok(),
             "not there: backed up"
         );
-        assert_eq!(files.config_now().await.expect("read").backups.len(), 1);
+        assert_eq!(files.config().await.expect("read").backups.len(), 1);
 
         std::fs::write(&file, "").expect("written");
+        files.changed().await;
         assert!(backups.declared("beta").await.is_ok(), "empty: backed up");
-        assert_eq!(files.config_now().await.expect("read").backups.len(), 1);
+        assert_eq!(files.config().await.expect("read").backups.len(), 1);
 
         std::fs::write(
             &file,
             format!("{beta}  - {{ app: alpha, schedule: '0 3 * * *' }}\n"),
         )
         .expect("written");
-        files.config_now().await.expect("read");
+        files.changed().await;
 
         // Once the follower read the whole file again: beta's cron was never scheduled again, so never dropped.
         seen("the cron of the backup of alpha", || async {
