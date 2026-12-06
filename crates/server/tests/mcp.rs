@@ -1,6 +1,6 @@
 //! The MCP endpoint at `/mcp`, on the real server served on port 0 and called by reqwest as an agent calls it: its
-//! tools against their snapshot, the session or the token they take, the origin check around them, the page beside
-//! them, and a compose batch that goes on once its window is read. Its `docker` is a fake one first in the runtime's
+//! instructions, its tools against their snapshot, the session or the token they take, the origin check around them,
+//! the page beside them, and a compose batch that goes on once its window is read. Its `docker` is a fake one first in the runtime's
 //! `PATH`, on a fake daemon served on port 0 too.
 
 #![cfg(unix)]
@@ -315,6 +315,42 @@ async fn the_tools_are_the_snapshot() {
         tools == expected,
         "the tools are not the snapshot: run `SNAPSHOT=overwrite cargo test -p hangar-server --test mcp` and review \
          its diff"
+    );
+}
+
+#[tokio::test]
+async fn initialize_tells_an_agent_where_a_batch_ends_and_how_to_sign_in() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(None).await;
+
+    let answer = server
+        .mcp(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": { "name": "test", "version": "1.0.0" },
+                },
+            }),
+            &[],
+        )
+        .await;
+    let message = answer.message();
+    let instructions = message["result"]["instructions"]
+        .as_str()
+        .unwrap_or_else(|| panic!("instructions in {message}"));
+
+    assert!(
+        instructions.starts_with("Hangar runs the apps"),
+        "{instructions}"
+    );
+    assert!(instructions.contains("`compose_batches`"), "{instructions}");
+    assert!(
+        instructions.contains("`Authorization: Bearer <token>`"),
+        "{instructions}"
     );
 }
 

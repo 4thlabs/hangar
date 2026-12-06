@@ -29,6 +29,9 @@ All notable changes to Hangar are written in this file. The format follows
   Any other value is a 400, never sent to Docker. The tools `docker_logs` and `swarm_service_logs` take it as an
   argument, so that an agent reads the newest lines of a log rather than the oldest of the 200. The page sends none
   (#315).
+- `/mcp`'s `initialize` tells an agent what Hangar is in its `instructions`, the contract's description, also the
+  OpenAPI document's: the apps, the store and `hangar.yml`, the batches of `compose_run`, whose outcome is read from
+  `compose_batches`, and the token sent as `Authorization: Bearer` (#316).
 - **Update Hangar** waits for the update in a toast with a spinner, and reloads the page by itself once the new Hangar
   answers, which then says Hangar was updated. It says when Hangar is up to date and nothing restarted, when the update
   failed and Hangar runs as before, and, when the update has not ended after a minute, that it has not, with a Reload.
