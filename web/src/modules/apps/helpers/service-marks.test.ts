@@ -58,13 +58,13 @@ const metrics = (cpuPercent: number | null, memoryUsage: number): ContainerMetri
 });
 
 describe("serviceMarks", () => {
-  it("marks each service by the dot of its status and how many of its containers run, before any frame", () => {
+  it("marks each service by the dot of its status and how many of its containers run, its figures dashes before any frame", () => {
     const marks = serviceMarks({ detail, isNotInstalled: false, stats: {} });
 
     expect(marks).toEqual(
       new Map([
-        ["web", { text: "1/2", dotClassName: statusDotClasses.partial }],
-        ["db", { text: "0/1", dotClassName: statusDotClasses.stopped }],
+        ["web", { count: "1/2", cpu: "—", memory: "—", dotClassName: statusDotClasses.partial }],
+        ["db", { count: "0/1", cpu: "—", memory: "—", dotClassName: statusDotClasses.stopped }],
       ]),
     );
   });
@@ -73,14 +73,20 @@ describe("serviceMarks", () => {
     const stats = { ["a".repeat(64)]: metrics(12, 1024 * 1024), ["b".repeat(64)]: metrics(null, 512 * 1024) };
     const marks = serviceMarks({ detail, isNotInstalled: false, stats });
 
-    expect(marks?.get("web")).toEqual({ text: "1/2 · 12.0% · 1.5 MiB", dotClassName: statusDotClasses.partial });
-    expect(marks?.get("db")).toEqual({ text: "0/1", dotClassName: statusDotClasses.stopped });
+    expect(marks?.get("web")).toEqual({
+      count: "1/2",
+      cpu: "12.0%",
+      memory: "1.5 MiB",
+      dotClassName: statusDotClasses.partial,
+    });
+
+    expect(marks?.get("db")).toEqual({ count: "0/1", cpu: "—", memory: "—", dotClassName: statusDotClasses.stopped });
   });
 
   it("writes a CPU no frame measured yet as a dash, not as zero", () => {
     const marks = serviceMarks({ detail, isNotInstalled: false, stats: { ["a".repeat(64)]: metrics(null, 1024) } });
 
-    expect(marks?.get("web")?.text).toBe("1/2 · — · 1 KiB");
+    expect(marks?.get("web")).toMatchObject({ cpu: "—", memory: "1 KiB" });
   });
 
   it("marks no service of an app that is not installed, and tells nothing while Docker does not", () => {

@@ -1,34 +1,37 @@
 import { cn } from "cn";
 import { ChevronDownIcon, ChevronRightIcon, FileIcon, FolderIcon, PlusIcon } from "lucide-react";
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { Pending } from "#modules/common/components/pending.tsx";
 import { Button } from "#modules/common/ui/button.tsx";
 import { FieldError } from "#modules/common/ui/field.tsx";
 import { Input } from "#modules/common/ui/input.tsx";
+import { composeFileName } from "#modules/store/helpers/compose-file.ts";
 import { buildFileTree, type FileTreeFolder, type FileTreeNode } from "#modules/store/helpers/file-tree.ts";
+import type { AppFiles } from "#modules/store/hooks/use-app-files.ts";
 import { m } from "#paraglide/messages.js";
 
 /** How the tree lays out its rows: the indent per nesting level, in rem: a level must read as such at a glance in a narrow column. */
 const indentRem = 0.875;
 
+/** What the tree shows of an app's files, and does with them: `useAppFiles`'s. */
+type TreeFiles = Pick<AppFiles, "paths" | "selectedPath" | "unsavedPaths" | "select" | "create" | "isPending">;
+
 type AppFileTreeProps = {
-  paths: string[];
-  selectedPath: string;
-  /** The files whose draft is not saved yet, marked with a dot */
-  unsavedPaths: Set<string>;
-  onSelect: (relativePath: string) => void;
   /**
-   * Creates an empty file at a relative path, subfolders allowed: resolves to why the server refused it, shown under
-   * the path, or to `undefined` once the file is there.
+   * The app's files, `null` while they are read: the list's place is then a `Pending` of about one row, the open file
+   * `compose.yml`, and no file is created.
    */
-  onCreate: (relativePath: string) => Promise<string | undefined>;
-  isCreating: boolean;
+  files: TreeFiles | null;
 };
 
 /**
  * The files of an app, folders collapsible. A column beside the editor from `md` up; below, the same
- * tree folds behind a button naming the open file, and opening a file folds it again.
+ * tree folds behind a button naming the open file, and opening a file folds it again. The same frame while the files
+ * are read, so that nothing moves when they come.
  */
-export function AppFileTree({ paths, selectedPath, unsavedPaths, onSelect, onCreate, isCreating }: AppFileTreeProps) {
+export function AppFileTree({ files }: AppFileTreeProps) {
+  const selectedPath = files?.selectedPath ?? composeFileName;
+  const unsavedPaths = files?.unsavedPaths ?? new Set<string>();
   const [isOpenOnMobile, setIsOpenOnMobile] = useState(false);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set());
 
@@ -45,7 +48,7 @@ export function AppFileTree({ paths, selectedPath, unsavedPaths, onSelect, onCre
 
   const selectFile = (relativePath: string) => {
     setIsOpenOnMobile(false);
-    onSelect(relativePath);
+    files?.select(relativePath);
   };
 
   const renderNodes = (nodes: FileTreeNode[], depth: number) =>
@@ -84,8 +87,12 @@ export function AppFileTree({ paths, selectedPath, unsavedPaths, onSelect, onCre
       </Button>
       <div className={cn("flex-col gap-1", isOpenOnMobile ? "flex" : "hidden", "md:flex")}>
         <p className="px-2 pt-1 text-xs font-medium text-muted-foreground">{m.store_editor_files_title()}</p>
-        <ul className="flex flex-col">{renderNodes(buildFileTree(paths), 0)}</ul>
-        <NewFileForm onCreate={onCreate} isCreating={isCreating} />
+        {files ? (
+          <ul className="flex flex-col">{renderNodes(buildFileTree(files.paths), 0)}</ul>
+        ) : (
+          <Pending className="h-7" label={m.store_editor_reading_files()} />
+        )}
+        <NewFileForm onCreate={files?.create ?? null} isCreating={files?.isPending ?? false} />
       </div>
     </nav>
   );
@@ -162,7 +169,14 @@ function UnsavedDot() {
   );
 }
 
-type NewFileFormProps = Pick<AppFileTreeProps, "onCreate" | "isCreating">;
+type NewFileFormProps = {
+  /**
+   * Creates an empty file at a relative path, subfolders allowed: resolves to why the server refused it, shown under
+   * the path, or to `undefined` once the file is there. `null` while the app's files are read: no file is created.
+   */
+  onCreate: AppFiles["create"] | null;
+  isCreating: boolean;
+};
 
 /**
  * "New file": a button, then a path input; Escape or an empty name puts the button back. A refused path stays in the
@@ -195,7 +209,7 @@ function NewFileForm({ onCreate, isCreating }: NewFileFormProps) {
       return;
     }
 
-    const refused = await onCreate(trimmed);
+    const refused = await onCreate?.(trimmed);
 
     if (refused === undefined) {
       close();
@@ -211,7 +225,7 @@ function NewFileForm({ onCreate, isCreating }: NewFileFormProps) {
         variant="ghost"
         size="sm"
         className="justify-start"
-        disabled={isCreating}
+        disabled={isCreating || !onCreate}
         onClick={() => setIsEditing(true)}
       >
         <PlusIcon data-icon="inline-start" />

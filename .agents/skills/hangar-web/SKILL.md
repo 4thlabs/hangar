@@ -429,6 +429,9 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   and the dashboard's `RenderRegion` around each, take `fade={false}`, and its fallback, `WidgetPending`, keeps the
   card's frame and title, its loader inside. A page that calls `useQuery` itself does the same with `Pending` and
   `FadeIn`.
+  A lazy component's fallback is a `Pending` of its place's size, like a read's, never a bare `Spinner`: the code
+  editor's, `LazyCodeEditor` (`common/components/lazy-code-editor.tsx`), is the editor's box, `EditorPending`, at the
+  size its caller gives, the same box as a file the editor waits for (#307).
 - **What a page knows renders at once** (#291, the maintainer's decision of 2026-12-04). Its title from the URL, its
   actions and its stat cards show before any read answers, each figure a dash (`missingValue`) until it comes, and a
   line that waits for words keeps its height (`min-h-5`). A `Pending` stays only where the size depends on the data,

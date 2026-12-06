@@ -174,6 +174,12 @@ All notable changes to Hangar are written in this file. The format follows
   read a short page as the last, and left out the rest. A listing now ends on an empty page, and fails the card past
   1,000 pages rather than read on for ever, or at once on a page that starts as the one before it, as from a proxy
   that ignores the page asked (#277).
+- The editor page and the config editor no longer flash on a slow link. The editor page shows its whole frame at once:
+  the app's name as its title, once the store's apps were read, the files, the services, `compose.yml`, the editor's
+  box and a disabled Save. The file list and the file's text then fill in where they belong. While the editor's code
+  loads, or another file is read, its box stays, with a loader past 600 ms, rather than a spinner that collapsed the
+  page. The services panel waits in one row, and each service's mark shows `1/1 · — · —` until its figures come
+  (#307).
 
 ## [2.1.0] - 2026-11-29
 
