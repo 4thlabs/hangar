@@ -200,7 +200,8 @@ pub enum LogEvent {
 /// What a followed log starts with, a container's or a service's.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct LogRead {
-    /// How many lines of the past it starts with, from 1 to 200, as `docker logs --tail`: 200 when none.
+    /// How many lines of the past it starts with, from 1 to 200, as `docker logs --tail`: 200 when none. A service's
+    /// log starts with as many of each of its tasks.
     pub tail: Option<Limit<200>>,
 }
 
