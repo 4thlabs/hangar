@@ -98,64 +98,42 @@ impl Values {
 
         // Awaited, a load that fails is logged by no one else: quoll-cache logs only a failure no reader waits for.
         if let Err(error) = config {
-            Self::failed("hangar.yml", &self.config, &error).await;
+            Self::failed("hangar.yml", &error);
         }
         if let Err(error) = users {
-            Self::failed("the users of hangar.yml", &self.users, &error).await;
+            Self::failed("the users of hangar.yml", &error);
         }
         if let Err(error) = env {
-            Self::failed(".env.global", &self.env, &error).await;
+            Self::failed(".env.global", &error);
         }
         if let Err(error) = apps {
-            Self::failed("the store's apps", &self.apps, &error).await;
+            Self::failed("the store's apps", &error);
         }
     }
 
-    /// Logs at `WARN` that the reload of `value`, kept by `cache`, failed with `error`: its last whole value stands,
-    /// or, with none kept, each read tries the file again. Not logged: a file being written with none kept, whose
-    /// readers get none, as for a file not there; and the apps failing on `hangar.yml`, which its own failure says.
-    /// Loads nothing: the reload is the one load of its event.
-    async fn failed<V>(value: &str, cache: &Cache<V>, error: &quoll_cache::Error)
-    where
-        V: Clone + Send + Sync + 'static,
-    {
+    /// Logs at `WARN` that the reload of `value` failed with `error`, from that error alone, in one text true whether
+    /// or not a whole value is kept: its readers keep its last whole value, or, while none was read whole, each read
+    /// tries the file again. Not logged: the apps failing on `hangar.yml`, which its own failure says. Given no value,
+    /// it can start, join or serve no load: the reload is the one load of its event.
+    fn failed(value: &str, error: &quoll_cache::Error) {
         if error.downcast_ref::<ConfigFailed>().is_some() {
             return;
         }
 
-        // A value kept is given at once, and the load asked with none kept fails at once: no file is read.
-        let kept = cache
-            .get_with(async { Err::<V, _>(NoneKept) })
-            .await
-            .is_ok();
-
-        if kept {
-            tracing::warn!(
-                value,
-                error = %Failure::chain(error),
-                "a file of the store is not read again: its last whole value stands until the next change"
-            );
-        } else if error.downcast_ref::<BeingWritten>().is_none() {
-            tracing::warn!(
-                value,
-                error = %Failure::chain(error),
-                "a file of the store does not read, and none was read whole: each read tries the file again until it \
-                 reads"
-            );
-        }
+        tracing::warn!(
+            value,
+            error = %Failure::chain(error),
+            "a file of the store did not read whole: its readers keep its last whole value, or, while none was read \
+             whole, each read tries the file again"
+        );
     }
 }
-
-/// What [`Values::failed`] asks a value with none kept to load with: no file, a failure at once.
-#[derive(Debug, thiserror::Error)]
-#[error("no value is kept")]
-struct NoneKept;
 
 /// What the load of a file of the store fails with while the file is not there or empty, once the store is cloned:
 /// as git and editors leave it while they write it, which is no file that declares nothing. Its last whole value
 /// stands. No reader sees it: [`StoreFiles`] gives the last whole value, or none.
 #[derive(Debug, thiserror::Error)]
-#[error("{} is not there or empty, as while it is written: its last whole value is kept", path.display())]
+#[error("{} is not there or empty, as while it is written", path.display())]
 struct BeingWritten {
     path: PathBuf,
 }
@@ -1512,6 +1490,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let store = dir.path().join("app-store");
 
+        // Broken at the clone: the sync stopped before it wrote `.env.global`.
         std::fs::create_dir_all(store.join("config")).expect("created");
         std::fs::create_dir_all(store.join(".git")).expect("created");
         std::fs::write(
@@ -1532,60 +1511,58 @@ pub(crate) mod tests {
             .filter(|line| line.contains("WARN"))
             .map(str::to_owned)
             .collect::<Vec<_>>();
+        let values = warns
+            .iter()
+            .filter_map(|line| line.split("value=").nth(1))
+            .filter_map(|rest| rest.split('"').nth(1))
+            .collect::<Vec<_>>();
 
         assert_eq!(
-            warns.len(),
-            2,
-            "hangar.yml and its users, the apps' failure theirs: {warns:#?}"
+            values,
+            ["hangar.yml", "the users of hangar.yml", ".env.global"],
+            "the apps' failure is hangar.yml's: {warns:#?}"
         );
         assert!(
             warns
                 .iter()
-                .all(|line| line.contains("each read tries the file again until it reads")),
+                .all(|line| line.contains("each read tries the file again")),
             "{warns:#?}"
         );
     }
 
     #[tokio::test]
-    async fn loads_nothing_to_log_a_failed_reload() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        // A value that never loads, each of its loads counted.
-        let loads = Arc::new(AtomicUsize::new(0));
-        let config: quoll_cache::Cache<Arc<Config>> = quoll_cache::Cache::builder()
-            .source(&loads)
-            .expire_after(super::KEPT)
-            .build(|loads: Arc<AtomicUsize>, _| async move {
-                loads.fetch_add(1, Ordering::SeqCst);
-
-                Err::<Arc<Config>, super::LoadFailure>("does not parse".into())
-            });
-        let error = config.refresh().await.expect_err("does not load");
-
-        super::Values::failed("hangar.yml", &config, &error).await;
-
-        assert_eq!(loads.load(Ordering::SeqCst), 1, "the reload's load alone");
-    }
-
-    #[tokio::test]
-    async fn warns_of_a_failed_load_only_when_a_whole_value_stands() {
+    async fn warns_of_each_failed_load_whether_or_not_a_whole_value_stands() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let env = dir.path().join(".env.global");
 
-        // A cloned store with no `.env.global` yet: its readers get no variable, which no `WARN` says stands.
+        // A store cloned outside the server, with no `.env.global` yet: its readers get no variable.
         std::fs::create_dir_all(dir.path().join("app-store/.git")).expect("created");
         write_config(&dir.path().join("app-store"), "X");
 
         let files = unwatched(&dir);
         let log = crate::failure::tests::Captured::default();
         let _log = tracing::subscriber::set_default(log.subscriber());
+        let warns = |log: &crate::failure::tests::Captured| {
+            log.text()
+                .lines()
+                .filter(|line| line.contains("WARN"))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
 
         files.changed().await;
 
         assert!(files.env().await.expect("read").is_empty());
-        assert!(!log.text().contains("WARN"), "{}", log.text());
+        let first = warns(&log);
+        assert_eq!(first.len(), 1, "{first:#?}");
+        assert!(
+            first[0].contains(r#"value=".env.global""#)
+                && first[0].contains("each read tries the file again")
+                && !first[0].contains("is kept"),
+            "{first:#?}"
+        );
 
-        // Read whole, then removed: its last whole value stands, which the `WARN` says.
+        // Read whole, then removed: its last whole value stands, which the same words say.
         std::fs::write(&env, "TOKEN=1\n").expect("written");
         files.changed().await;
         std::fs::remove_file(&env).expect("removed");
@@ -1600,10 +1577,64 @@ pub(crate) mod tests {
                 .map(String::as_str),
             Some("1")
         );
+        let all = warns(&log);
+        assert_eq!(all.len(), 2, "{all:#?}");
         assert!(
-            log.text().contains("WARN") && log.text().contains(r#"value=".env.global""#),
-            "{}",
-            log.text()
+            all[1].contains("its readers keep its last whole value"),
+            "{all:#?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_reader_during_reloads_that_fail_gets_what_it_gets_alone() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+
+        std::fs::create_dir_all(dir.path().join("app-store/.git")).expect("created");
+        write_config(&dir.path().join("app-store"), "X");
+
+        let files = unwatched(&dir);
+
+        files.changed().await;
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut readers = Vec::new();
+
+        // GET /api/env and a batch's secrets, while each reload's load of `.env.global` fails with none kept.
+        for _ in 0..4 {
+            let (files, stop) = (files.clone(), Arc::clone(&stop));
+
+            readers.push(tokio::spawn(async move {
+                let mut failed = Vec::new();
+
+                while !stop.load(Ordering::Relaxed) {
+                    if let Err(error) = files.env().await {
+                        failed.push(error.to_string());
+                    }
+                    tokio::task::yield_now().await;
+                }
+
+                failed
+            }));
+        }
+
+        for _ in 0..200 {
+            files.changed().await;
+        }
+        stop.store(true, Ordering::Relaxed);
+
+        let mut failed = Vec::new();
+
+        for reader in readers {
+            failed.extend(reader.await.expect("joined"));
+        }
+
+        assert!(
+            failed.is_empty(),
+            "{} reads failed: {:?}",
+            failed.len(),
+            failed.first()
         );
     }
 

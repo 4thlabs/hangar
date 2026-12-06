@@ -167,7 +167,9 @@ All notable changes to Hangar are written in this file. The format follows
   stands until the file is fixed, a user removed in the same edit included. Docker's stats follow an app linked or
   unlinked by hand. A key saved in **Settings → Environment** is used from the card's next load, as a kept card is
   served for its `ttl`, and a user removed in **Settings → Configuration** is signed out at their next request; the
-  Configuration tab still shows the file as it is written (#277, #324).
+  Configuration tab still shows the file as it is written. Each change that finds a file not read whole logs one
+  warning, whether or not its last whole value stands, so a store cloned outside Hangar logs one for `.env.global` at
+  each change until its first sync (#277, #324, #327).
 
 - The Docker pages, the swarm and the dashboard's cards are read again as they change: each tab follows one stream,
   `POST /api/follow`, which says when the server's value of what the page shows changed, and the page reads it then,

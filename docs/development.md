@@ -534,13 +534,13 @@ never replaces a kept one, its own or another. A change is one of four events: t
 watcher's burst of events, an error or an overflow included; a store sync, even with nothing to pull; a restart. Each
 runs one reload, `Values::reload()`, the only code that replaces a value, decided with the maintainer on 2026-12-06
 (#324's rethink): `hangar.yml`, its users and `.env.global` together, then the apps, each load awaited. Each load that
-fails logs a `WARN`, that its last whole value stands, or, with none kept, that each read tries the file again; a file
-being written with none kept is not logged, nor the apps failing on `hangar.yml`, and the log loads nothing, as
-quoll-cache's `get_with` gives a value kept at once and runs the load it is given, which fails at once, with none kept.
-A value derived from another goes after it there, and reads it with `get()`. There is no net for a change the watcher
-misses, as a write through another mount of the data directory than the server's, or a watcher that does not start,
-which logs one `WARN`: it is read at the next of these events. `App::with_runtime` builds one, which every state that
-reads them shares.
+fails logs one `WARN`, from its error alone, in one text true whether or not a whole value is kept: its readers keep its
+last whole value, or, while none was read whole, each read tries the file again. The apps failing on `hangar.yml` are
+not logged, as its own failure says it. The log is given no value, so it can start, join or serve no load, decided with
+the maintainer on 2026-12-06 (#327). A value derived from another goes after it there, and reads it with `get()`. There
+is no net for a change the watcher misses, as a write through another mount of the data directory than the server's, or
+a watcher that does not start, which logs one `WARN`: it is read at the next of these events. `App::with_runtime` builds
+one, which every state that reads them shares.
 
 One rule holds for every reader, decided with the maintainer on 2026-12-03 (#277): a file of the store is read whole or
 not at all. git leaves `hangar.yml` not there, then empty, then cut short at a page, in a pull, and an editor saving in
