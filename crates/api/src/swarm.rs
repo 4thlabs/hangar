@@ -316,7 +316,7 @@ pub enum StackDeployEvent {
 
 quoll::group! {
     /// The swarm of the server's node. A change answers once it is done, and the page reads the swarm again.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Swarm {
         /// The swarm as the server's node sees it, read from the server's cache, which the daemon's events and time
         /// keep fresh: no event tells of a task. A 503 when the daemon does not answer, or a 409 when it refuses the

@@ -1,5 +1,6 @@
 //! Signing in: by password, or through the OpenID Connect provider, for the users `hangar.yml` lists; the session a
-//! signed cookie, which every route but these and the health route takes.
+//! signed cookie, which every route but these and the health route takes, or a user's token as `Authorization:
+//! Bearer` in its place.
 
 use std::fmt;
 
@@ -215,7 +216,8 @@ pub struct OidcCallback {
 }
 
 quoll::group! {
-    /// Signing in and out. Every other route but the health route takes a `Session`, or answers 401.
+    /// Signing in and out. Every other route but the health route takes a `Session` or a `Bearer` token, or answers
+    /// 401.
     pub group Auth {
         /// What the sign-in page offers.
         GET "/auth/options" => options() -> SignInOptions;

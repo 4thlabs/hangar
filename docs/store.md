@@ -276,6 +276,7 @@ users:
   - name: Thomas
     email: thomas@example.com
     passwordHash: "$argon2id$v=19$m=19456,t=2,p=1$…"
+    tokenHash: "3f2a…" # the SHA-256 of a token, which an agent signs in with
   - name: Ana
     email: ana@example.com # signs in through the identity provider, by a verified email
   - name: Bo
@@ -289,6 +290,7 @@ users:
 | `email`        | string | —       | The email the user signs in with, whatever its case. Each email appears once.        |
 | `passwordHash` | string | none    | The argon2id hash `hangar user hash` prints. It wins over `<NAME>_PASSWORD_HASH`.    |
 | `oidcSubject`  | string | none    | The subject (`sub`) the identity provider gives the user. Each subject appears once. |
+| `tokenHash`    | string | none    | The SHA-256 of the user's token, 64 hexadecimal digits. Each hash appears once.      |
 
 `hangar user hash` asks the password twice and prints its hash. A password is 8 to 128 characters long, and its hash
 argon2id with the costs `hangar user hash` gives every hash (`m=19456,t=2,p=1`): a hash of other costs is refused, so
@@ -332,6 +334,12 @@ signs in only a user this list references: the one whose `oidcSubject` is the su
 or else one with no `oidcSubject` whose `email` it gives as verified. Anyone else is sent back to
 the sign-in page, which says so. A user with an `oidcSubject` signs in by it alone, so that a
 provider where anyone can claim an email cannot sign in as them.
+
+An agent signs in with a user's token rather than a session: it sends `Authorization: Bearer <token>`, and the server
+takes the request as the user's whose `tokenHash` is the token's SHA-256, on every route a session reaches but
+`/api/auth/session`. The token itself is kept nowhere in Hangar. A `tokenHash` that is not 64 hexadecimal digits, or
+that another user has too, is a mistake among the users, as an email listed twice is. Removing the `tokenHash`, or the
+user, refuses the token at its next request, with no restart; a token changed leaves the user's sessions open.
 
 The users are checked at each sign-in and each request, against the file as it is on the disk: a user added in
 **Settings → Configuration**, by hand or by a store installed with the CLI, can sign in at once, and one removed, or

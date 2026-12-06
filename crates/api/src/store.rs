@@ -112,7 +112,7 @@ pub struct NewAppTemplate {
 
 quoll::group! {
     /// The store and its apps.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Store {
         /// The store's URL, whether it is cloned, and its last sync.
         GET "/store" => status() -> StoreStatus;

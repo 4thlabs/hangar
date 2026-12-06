@@ -1,4 +1,5 @@
-//! The routes of the group `Auth`, and how the schemes `Session` and `OidcFlow` make a caller of their cookies.
+//! The routes of the group `Auth`, how the schemes `Session` and `OidcFlow` make a caller of their cookies, and
+//! `Bearer` of a user's token.
 
 use std::time::SystemTime;
 
@@ -8,7 +9,7 @@ use hangar_api::{
 };
 use hangar_core::User;
 use http::header::{LOCATION, SET_COOKIE};
-use quoll::{Authenticate, Response, Result, Status};
+use quoll::{Authenticate, Bearer, Response, Result, Status};
 
 use super::SignedIn;
 use super::cookies::ServerCookie;
@@ -88,18 +89,19 @@ impl AuthServer for App {
         Ok(Response::new(()).header(SET_COOKIE, self.auth.cookies.cleared(ServerCookie::Session)))
     }
 
+    /// A caller of `Session` alone, which always has a session: a token's caller, which has none, never comes here.
     async fn session(&self, signed_in: &SignedIn) -> Result<Response<SessionUser>> {
         let now = SystemTime::now();
         let response = Response::new(Self::session_user(&signed_in.user));
-
-        if !signed_in.session.is_due_for_renewal(now) {
-            return Ok(response);
-        }
-
-        let renewed = signed_in
+        let due = signed_in
             .session
-            .renewed(now)
-            .cookie(&self.auth.cookies, now);
+            .as_ref()
+            .filter(|session| session.is_due_for_renewal(now));
+        let Some(session) = due else {
+            return Ok(response);
+        };
+
+        let renewed = session.renewed(now).cookie(&self.auth.cookies, now);
 
         Ok(response.header(SET_COOKIE, renewed))
     }
@@ -187,6 +189,15 @@ impl Authenticate<SessionScheme> for App {
 
     async fn authenticate(&self, cookie: CookieCredential) -> Result<SignedIn> {
         self.auth.signed_in(&cookie).await
+    }
+}
+
+/// A user's token, as an agent sends it: the same caller as a session's, with none.
+impl Authenticate<Bearer> for App {
+    type Caller = SignedIn;
+
+    async fn authenticate(&self, token: String) -> Result<SignedIn> {
+        self.auth.signed_in_by_token(&token).await
     }
 }
 

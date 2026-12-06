@@ -12,7 +12,7 @@ pub struct ConfigSource {
 
 quoll::group! {
     /// The store's configuration, `config/hangar.yml`.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Config {
         /// The file as it is written.
         GET "/config" => read() -> ConfigSource;

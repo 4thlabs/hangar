@@ -112,7 +112,7 @@ quoll::group! {
     /// `ttl`. A 404 for a key the dashboard does not place, or that of a widget of
     /// another service; a 400 for a read the query cannot hold, as a limit past its part's; a 502 when the service did
     /// not answer a part asked, and no card is kept. A card's version is that of the card it answers.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Services {
         /// Backrest's repositories, and how their backups went.
         GET "/services/backrest/{widget}" => backrest(widget: &str, query read: BackrestRead) -> Versioned<BackrestData>;

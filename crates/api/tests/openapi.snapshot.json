@@ -3429,6 +3429,19 @@
             "type": "object"
           },
           {
+            "description": "An `Authorization: Bearer` token whose hash is the `tokenHash` of no user `hangar.yml` lists.",
+            "properties": {
+              "code": {
+                "const": "auth.unknown_token",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
+          },
+          {
             "description": "A `Cookie` header that is not text.",
             "properties": {
               "code": {
@@ -8189,6 +8202,10 @@
       }
     },
     "securitySchemes": {
+      "Bearer": {
+        "scheme": "bearer",
+        "type": "http"
+      },
       "OidcFlow": {
         "description": "The sign-in through the provider, from its start to its callback: a cookie the server encrypts, which holds the state, the nonce and the PKCE verifier for ten minutes. Over plain HTTP, it is `hangar-oidc`.",
         "in": "cookie",
@@ -8435,6 +8452,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The backups of `app`: its plan, its archives and the run of its backup that waits or runs. Nothing for a name that is no app's, which could have no backup.",
@@ -8478,6 +8498,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Backs `app` up now, in a run of the job `backup` that waits its turn in the queue of the backups. A 404 when `hangar.yml` declares no backup of it, a 409 while a run of it waits or runs.",
@@ -8524,6 +8547,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Removes the archive `archive` of `app`. A 404 for an archive that is not there.",
@@ -8574,6 +8600,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The archive `archive` of `app`, a zip, saved as `<app>-<archive>.zip`. A 404 for an archive that is not there.",
@@ -8606,6 +8635,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The file as it is written.",
@@ -8645,6 +8677,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Checks the file, then writes it as it is and links the apps and shared files it lists. A file that is not valid is a 400 that names the field at fault, and is not written; a store not cloned yet is a 409.",
@@ -8677,6 +8712,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Every installed app, by name, with no container yet or not: one never started is stopped. Its versions are those of the containers and the images.",
@@ -8722,6 +8760,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "An installed app with its services and containers. A 404 for an app that is not installed. Its versions are those of the containers and the images.",
@@ -8781,6 +8822,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The log of a container of an app, followed: its last 200 lines, then each new one, and an `end` once the container stops. A 404 for an id that is not that of a container of the app, 12 to 64 hexadecimal digits.",
@@ -8813,6 +8857,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The batches that run, and the last 20 that ended in the last five minutes, by id. Its version is the batches'.",
@@ -8865,6 +8912,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Starts a batch, once every app is checked: a 400 for a name compose does not take, no app at all or more than are installed, a 404 for an app that is not installed, a 409 for an app another batch, an install or an uninstall holds, and none runs. Then its output, from its start: the `batch`, a `started` per app, its lines, its `finished`, and an `end` with the report. The batch goes on once the stream is closed, holding its apps until it ends; each app's end is notified.",
@@ -8918,6 +8968,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The output of a batch from its start, as far as it keeps it, then as it comes, to its `end`. A 404 for a batch that is not listed.",
@@ -8950,6 +9003,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The usage of the whole host. Its version is the overview's.",
@@ -8988,6 +9044,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The resource usage of the running containers of the installed apps, a frame every second. Each stream measures its CPU shares from its own samples: the first frame has none. It does not end; a daemon that fails ends it with a problem.",
@@ -9020,6 +9079,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The swarm as the server's node sees it, read from the server's cache, which the daemon's events and time keep fresh: no event tells of a task. A 503 when the daemon does not answer, or a 409 when it refuses the lists, as a manager that lost its quorum. Its version is the swarm's, which covers the stacks it marks manageable, from the store's apps.",
@@ -9061,6 +9123,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Creates a swarm, this node its first manager, listening on every interface on port 2377. A 400 for an address that is not one, a 409 when the daemon refuses, as when it cannot choose an address on its own.",
@@ -9102,6 +9167,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Joins a swarm, as a worker or a manager depending on the token, which is never logged. A 400 for an address or a token that is not one, a 409 when the daemon refuses, as for a manager it cannot reach.",
@@ -9134,6 +9202,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The commands that add a node, read anew each time: they carry the tokens. A 409 on a node that is not a manager.",
@@ -9172,6 +9243,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Replaces the join token of a role, so that the old one stops working; the nodes in the swarm stay.",
@@ -9223,6 +9297,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Changes a node, once the action applies to it as the daemon lists it now: a 404 for a node the swarm does not have, a 409 when the action does not apply, or when the daemon refuses it.",
@@ -9274,6 +9351,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Changes a node's labels, over those it has now. A 400 for a label that is not one, a 404 for a node the swarm does not have.",
@@ -9312,6 +9392,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Removes an installed app's stack; the app stays installed, its compose project untouched. A 404 for an app that is not installed with a `compose.swarm.yml`, a 409 while another command holds its stack.",
@@ -9363,6 +9446,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Deploys an installed app's stack, its `compose.yml` and its `compose.swarm.yml`, or updates it, and waits for its replicas: its output as it comes, and an `end`. A 404 for an app that is not installed with a `compose.swarm.yml`, a 409 while another command holds its stack. The deploy goes on once the stream is closed, and its end is notified.",
@@ -9422,6 +9508,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The log of a service of a stack, by its full name, `<stack>_<service>`, followed: its last 200 lines, then each new one, every task on every node, each line labelled with its task and node, as `2026-11-28T10:00:00.000000000Z miniflux_db.1@nas | ready`, and an `end` once the service is gone. A 404 for a service the stack does not have.",
@@ -9470,6 +9559,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Every task of a stack, or of a service outside one, current and past, by name then the newest first; none for a stack that does not run.",
@@ -9502,6 +9594,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The variables on disk; none before the file exists.",
@@ -9548,6 +9643,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Merges the changes into the file as it is on disk now, so that a variable added by hand meanwhile is kept, after a copy of it aside, `.env.global.<time>.bak`; and answers the variables written. A name compose does not take, or a value with a line break, is a 400, and nothing is written.",
@@ -9602,6 +9700,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The changes of what a page shows, until it closes the stream: first the state of each value, then each change. The containers, the images, the overview and the batches are told to every stream; the swarm when `swarm` is true; each card of `cards` whose key `hangar.yml` places, as a widget of its service, the others left out, and a card named twice followed once. A card and the swarm are loaded and reloaded while a page follows them, whatever their state, a card at 9/10 of its `ttl`, and never while none does.",
@@ -9661,6 +9762,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The runs kept, the newest first: those that wait or run, and the last that ended, 50 in all.",
@@ -9708,6 +9812,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Cancels the run `id`: one that waits leaves its queue, one that runs stops at its next step, the end of the app it updates for the update of the apps. A 404 for a run that is not kept, a 409 for one that ended.",
@@ -9755,6 +9862,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Runs the job of the run `id` again, in a new run that waits its turn in its queue: the run of that job that waits or runs already, when there is one. A 404 for a run that is not kept.",
@@ -9787,6 +9897,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The newest 30, the newest first, and the epoch of their ids.",
@@ -9848,6 +9961,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The epoch of the ids, then the notifications filed from now on, as they are, and first, given `since`, those of a greater id the server still keeps, the oldest first: a page follows the stream from the newest it holds, so that what was filed between its read of the list and the stream's opening is in it. Given an `epoch` that is not the server's, `since` counts in another and every notification kept comes first. It does not end.",
@@ -9873,6 +9989,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Marks every notification as read.",
@@ -9914,6 +10033,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Marks notifications as shown, so that no page shows them again as toasts.",
@@ -9946,6 +10068,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The image an update pulls, or why Hangar cannot update itself where it runs.",
@@ -9976,6 +10101,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Starts an update: a relay container, `hangar-self-update`, from the image Hangar runs, pulls Hangar's image, then recreates its compose service alone, apart from the request, and stays once done, for `docker logs`. If the image changed, the server stops soon after the answer. A 409 when Hangar cannot update itself where it runs, or while an update runs.",
@@ -10031,6 +10159,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Backrest's repositories, and how their backups went.",
@@ -10086,6 +10217,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The systems a Beszel hub monitors.",
@@ -10161,6 +10295,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Stock quotes from Finnhub's public API, for the widget's symbols.",
@@ -10226,6 +10363,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Forgejo's repositories, and the runs of Forgejo Actions that have not finished.",
@@ -10293,6 +10433,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "How Frigate's detection runs, and its latest events.",
@@ -10348,6 +10491,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The latest release of the widget's repositories, from GitHub's public API.",
@@ -10403,6 +10549,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Where gluetun's tunnel exits.",
@@ -10455,6 +10604,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "An image a part named, by the id the server wrote, as `poster.6c1e2f0a9b`, fetched from the service of the widget placed as `widget`. Kept a day by the browser. A 404 for an id the server would not write, for an image of another service than the widget's, and for one its service does not have. Only a raster image is relayed.",
@@ -10522,6 +10674,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "What a Jellyfin server holds, and what was added to it last.",
@@ -10589,6 +10744,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "How many of Miniflux's entries are unread, and the newest.",
@@ -10654,6 +10812,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The cards tcg-collector follows for the widget, and their prices.",
@@ -10686,6 +10847,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The store's URL, whether it is cloned, and its last sync.",
@@ -10736,6 +10900,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The store's apps, by id, those of the filters given, or all of them, and how many each filter keeps.",
@@ -10791,6 +10958,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Creates an app from its `compose.yml`, once `docker compose config` accepts it; a file refused creates nothing. A 409 when its id is taken, or while a sync of the store runs.",
@@ -10844,6 +11014,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "One file of the app. A 404 when it is not there; a 400 for a path that leaves the app's folder, or a file the editor does not open: not a regular file, over 1 MiB, binary, or not UTF-8.",
@@ -10904,6 +11077,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Creates the file empty, and its folders. A 409 when anything is there, a hidden file included.",
@@ -10968,6 +11144,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Writes the file, or creates it, once checked: `docker compose config` for `compose.yml`, `docker stack config` for `compose.swarm.yml` and for `compose.yml` beside one with content, a parse for a YAML or `.env` file. A file refused is a 400 that says why, Docker's complaint included, and is left as it was. A 409 while a sync of the store runs.",
@@ -11013,6 +11192,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The app, and the files the editor may open. A 404 for an app the store does not carry.",
@@ -11058,6 +11240,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Installs an app: links it into `app-installed/`, then seeds the variables its files reference. An app installed already is left as it is. A 404 for an app the store does not carry.",
@@ -11103,6 +11288,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Uninstalls an app: `docker compose down` first, then its link removed; its volumes and its folder in the store are kept. An app not installed is left as it is. A 404 for an app the store does not carry.",
@@ -11135,6 +11323,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The `compose.yml` a new app starts from.",
@@ -11167,6 +11358,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "Clones the store, or pulls it once cloned, then links the apps `hangar.yml` lists and seeds `.env.global`, apart from the request: the sync running, which `GET /store` reads again, and notified once it ends. While one runs, the answer is that one, and no other starts. A 409 while compose batches run, which hold their apps' files.",
@@ -11202,6 +11396,9 @@
         "security": [
           {
             "Session": []
+          },
+          {
+            "Bearer": []
           }
         ],
         "summary": "The widgets, in the order `hangar.yml` places them.",
@@ -11217,7 +11414,7 @@
       "name": "Health"
     },
     {
-      "description": "Signing in and out. Every other route but the health route takes a `Session`, or answers 401.",
+      "description": "Signing in and out. Every other route but the health route takes a `Session` or a `Bearer` token, or answers\n401.",
       "name": "Auth"
     },
     {

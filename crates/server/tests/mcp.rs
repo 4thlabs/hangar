@@ -1,5 +1,5 @@
 //! The MCP endpoint at `/mcp`, on the real server served on port 0 and called by reqwest as an agent calls it: its
-//! tools against their snapshot, the session they take, the origin check around them, the page beside them, and a
+//! tools against their snapshot, the session or the token they take, the origin check around them, the page beside them, and a
 //! compose batch that goes on once its window is read. Its `docker` is a fake one first in the runtime's `PATH`, on a
 //! fake daemon served on port 0 too.
 
@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use axum::Json;
 use axum::routing::get;
 use cookie::Cookie;
-use hangar_core::{Docker, PasswordHash, Runtime};
+use hangar_core::{Docker, PasswordHash, Runtime, TokenHash};
 use hangar_server::{App, Settings};
-use http::header::{ACCEPT, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, SET_COOKIE};
+use http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, SET_COOKIE};
 use http::{HeaderName, StatusCode};
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 const URL: &str = "https://hangar.example.com";
 const STORE_URL: &str = "https://example.com/store.git";
 const SNAPSHOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mcp.snapshot.json");
+/// Ana's token, whose hash `hangar.yml` holds.
+const TOKEN: &str = "hgr_ana-token";
 
 /// The fake `docker`: it says it works, then holds until the file `HANGAR_TEST_RELEASE` exists, its child's wait and
 /// not the test's, and ends well.
@@ -31,7 +33,8 @@ while [ ! -e "$HANGAR_TEST_RELEASE" ]; do sleep 0.01; done
 echo "done" >&2
 "#;
 
-/// A data directory with a store of one app, `alpha`, installed, and Ana in `hangar.yml`; the fake `docker`.
+/// A data directory with a store of one app, `alpha`, installed, and Ana in `hangar.yml`, with a password and a token;
+/// the fake `docker`.
 struct Fixture {
     dir: tempfile::TempDir,
     data: PathBuf,
@@ -46,6 +49,7 @@ impl Fixture {
         let app = store.join("store/alpha");
         let bin = dir.path().join("bin");
         let hash = PasswordHash::new("correct horse").expect("hashed");
+        let token_hash = TokenHash::of(TOKEN);
 
         fs::create_dir_all(store.join(".git")).expect("created");
         fs::create_dir_all(store.join("config")).expect("created");
@@ -61,7 +65,7 @@ impl Fixture {
         fs::write(
             store.join("config/hangar.yml"),
             format!(
-                "categories: []\nusers:\n  - {{ name: Ana, email: ana@example.com, passwordHash: '{hash}' }}\n"
+                "categories: []\nusers:\n  - {{ name: Ana, email: ana@example.com, passwordHash: '{hash}', tokenHash: '{token_hash}' }}\n"
             ),
         )
         .expect("written");
@@ -74,6 +78,15 @@ impl Fixture {
             dir,
             data,
         }
+    }
+
+    /// Writes `hangar.yml` again with no user, by hand: the server reads it from the disk at the next call.
+    fn remove_users(&self) {
+        fs::write(
+            self.data.join("app-store/config/hangar.yml"),
+            "categories: []\n",
+        )
+        .expect("written");
     }
 
     /// Lets the fake `docker` end.
@@ -175,6 +188,14 @@ impl Server {
         self.mcp(&call(name, arguments), &[(COOKIE, &self.cookie)])
             .await
     }
+
+    /// A call of the tool `name` with `arguments` and `Authorization: Bearer <token>`, as an agent sends it.
+    async fn call_with_token(&self, name: &str, arguments: Value, token: &str) -> Answer {
+        let authorization = format!("Bearer {token}");
+
+        self.mcp(&call(name, arguments), &[(AUTHORIZATION, &authorization)])
+            .await
+    }
 }
 
 /// What `/mcp` answered.
@@ -269,6 +290,20 @@ async fn a_tool_answers_a_user_signed_in_with_the_session_cookie() {
 }
 
 #[tokio::test]
+async fn a_tool_answers_a_user_s_token() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(None).await;
+
+    let (is_error, status) = server
+        .call_with_token("store_status", json!({}), TOKEN)
+        .await
+        .result();
+
+    assert!(!is_error, "{status}");
+    assert_eq!(status["url"], STORE_URL);
+}
+
+#[tokio::test]
 async fn a_tool_called_with_no_credential_is_a_tool_error_of_the_routes_401() {
     let fixture = Fixture::new();
     let server = fixture.serve(None).await;
@@ -279,6 +314,49 @@ async fn a_tool_called_with_no_credential_is_a_tool_error_of_the_routes_401() {
     assert_eq!(answer.status, StatusCode::OK);
     assert!(is_error);
     assert_eq!(problem["status"], 401);
+    assert_eq!(
+        problem["detail"],
+        "the request carries no credential, which this route takes"
+    );
+}
+
+#[tokio::test]
+async fn a_tool_called_with_a_token_that_is_no_user_s_is_a_tool_error_of_the_routes_401() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(None).await;
+
+    let (is_error, problem) = server
+        .call_with_token("store_status", json!({}), "hgr_another-token")
+        .await
+        .result();
+
+    assert!(is_error);
+    assert_eq!(problem["status"], 401);
+    assert_eq!(problem["type"], "/problems/auth.unknown_token");
+}
+
+#[tokio::test]
+async fn the_token_of_a_user_removed_from_hangar_yml_is_refused_at_the_next_call() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(None).await;
+
+    let (is_error, _) = server
+        .call_with_token("store_status", json!({}), TOKEN)
+        .await
+        .result();
+
+    assert!(!is_error);
+
+    fixture.remove_users();
+
+    let (is_error, problem) = server
+        .call_with_token("store_status", json!({}), TOKEN)
+        .await
+        .result();
+
+    assert!(is_error);
+    assert_eq!(problem["status"], 401);
+    assert_eq!(problem["type"], "/problems/auth.unknown_token");
 }
 
 #[tokio::test]

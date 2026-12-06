@@ -44,7 +44,7 @@ pub struct BackupArchive {
 
 quoll::group! {
     /// The backups of the apps' data folders.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Backups {
         /// The backups of `app`: its plan, its archives and the run of its backup that waits or runs. Nothing for a
         /// name that is no app's, which could have no backup.

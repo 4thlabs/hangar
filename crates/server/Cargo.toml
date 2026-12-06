@@ -48,12 +48,12 @@ reqwest-middleware = "0.5"
 serde.workspace = true
 serde_json.workspace = true
 # The value of a user's credentials a session holds.
-sha2 = "0.10"
+sha2.workspace = true
 # Every kind of image the relay names, walked when it reads an image's id back: a kind added is read with no list kept
 # by hand.
 strum = { version = "0.28", features = ["derive"] }
 # The `state` of a sign-in through the provider, compared in constant time.
-subtle = "2"
+subtle.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 # quoll's `body_limit` around the routes of signing in alone, applied from a middleware.

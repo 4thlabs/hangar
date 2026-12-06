@@ -13,6 +13,11 @@ All notable changes to Hangar are written in this file. The format follows
   session cookie for now, and a call from another origin than `HANGAR_URL`'s is refused. Left out are signing in,
   `.env.global`, the swarm's join tokens, saving `hangar.yml`, joining or creating a swarm, the widgets, and the page's
   own streams. `/mcp` is always on (#312).
+- A user's token signs in as `Authorization: Bearer <token>`, over HTTP and over `/mcp`, on every route a session
+  reaches but `/api/auth/session`: `hangar.yml` holds its SHA-256, a user's `tokenHash`, 64 hexadecimal digits, read
+  at each request, so that removing it or the user refuses the token at once. A `tokenHash` malformed, or another
+  user's, refuses the users' list as a wrong user does. A token that is no user's is a 401 `auth.unknown_token`. The
+  session cookie works as before (#313).
 - **Update Hangar** waits for the update in a toast with a spinner, and reloads the page by itself once the new Hangar
   answers, which then says Hangar was updated. It says when Hangar is up to date and nothing restarted, when the update
   failed and Hangar runs as before, and, when the update has not ended after a minute, that it has not, with a Reload.

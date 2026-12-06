@@ -248,7 +248,7 @@ pub struct DockerOverview {
 quoll::group! {
     /// The installed apps as the daemon runs them, read from the server's cache, which it keeps warm from its start and
     /// which the daemon's events keep fresh.
-    #[auth(crate::Session)]
+    #[auth(crate::Session | Bearer)]
     pub group Docker {
         /// Every installed app, by name, with no container yet or not: one never started is stopped. Its versions are
         /// those of the containers and the images.
