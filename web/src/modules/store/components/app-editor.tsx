@@ -128,7 +128,8 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
           pending={files.isPending}
           pendingLabel={m.store_editor_validating()}
           icon={<SaveIcon data-icon="inline-start" />}
-          disabled={files.selectedDraft === undefined}
+          // Not before the editor shows the file: the box may still wait for its code.
+          disabled={!isEditorShown || files.selectedDraft === undefined}
           onClick={files.save}
         >
           {m.store_editor_save()}
