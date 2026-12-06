@@ -4,20 +4,29 @@
 quoll::api! {
     /// Hangar runs the apps of one Docker host, or of its swarm, each app a compose project.
     ///
-    /// The apps come from the store, a git repository that Hangar clones and pulls, never pushes: one folder per app,
-    /// with its `compose.yml`, and `hangar.yml`, which groups the apps and gives the order commands run them in.
-    /// Installing an app links it into `app-installed/`, and only an installed app runs. The `store_*` and `editor_*`
-    /// operations read and change the store and its files, `docker_*` and `swarm_*` read what the daemon runs, and
-    /// `config_read` reads `hangar.yml`.
+    /// The apps come from the store, a git repository that Hangar clones and pulls, never pushes. Its `store/` holds
+    /// one folder per app, with the app's `compose.yml`. Its one `config/hangar.yml` groups the apps, gives the order
+    /// commands run them in, and lists the users. Installing an app links it into `app-installed/`, and only an
+    /// installed app runs.
     ///
-    /// `compose_run` runs `up`, `restart` or `down` on installed apps, in a batch: the batch runs on the server apart
-    /// from the call, which reads its output for a while and may return before it ends. The batch goes on, holding its
-    /// apps, until it ends. Its outcome, how it ended on each app, is read from `compose_batches` by the batch's id:
-    /// it lists the batches that run, and the last 20 that ended in the last five minutes.
+    /// An operation's name starts with its area. `store_*` read the store, and install, uninstall or sync it.
+    /// `editor_*` read and write an app's files. `config_*` read and save `hangar.yml`. `docker_*` only read: the
+    /// installed apps, their containers and logs, and the host's usage. `swarm_*` read the swarm, and those that deploy
+    /// or remove a stack, change a node or its labels, or create, join or rotate the swarm change it. `compose_*` run
+    /// batches and read them. `jobs_*` read the runs of the server's jobs, cancel one, or run one again. `backups_*`
+    /// read the apps' backups, start one, or remove an archive. `notifications_*` read the notifications and mark them
+    /// read. `self_update_*` read and start the update of Hangar itself.
     ///
-    /// Every operation but those of signing in and of health takes a session: the page's cookie, or a user's token as
-    /// `Authorization: Bearer <token>`. `hangar user token` prints a token, and `hangar.yml` keeps its hash under the
-    /// user. Every error is a problem, in English, its code in its `type`.
+    /// `compose_run` runs `up`, `restart` or `down` on installed apps, in a batch that runs on the server apart from
+    /// the request. Its answer streams the batch's output. When the stream closes first, as a tool's call does once its
+    /// time is up, the batch goes on, holding its apps, until it ends; `compose_output` reads its output again, by its
+    /// id. How it ended on each app is the `report` of its entry in `compose_batches`, which takes no argument and
+    /// lists 20 batches at most: those that run, then the newest that ended in the last five minutes.
+    ///
+    /// Every operation but `health_check` and those that sign in or out takes a session: the page's cookie, or a user's
+    /// token as `Authorization: Bearer <token>`, which all of them take but `auth_session`. `hangar user token` prints
+    /// a token and its SHA-256, which `hangar.yml` keeps as the user's `tokenHash`. Every error is a problem, in
+    /// English, its code in its `type`.
     pub api Api = "/api" {
         crate::health::Health,
         crate::auth::Auth,
