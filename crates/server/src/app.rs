@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::middleware;
 use hangar_api::{Api, ApiServices};
 use quoll::server;
+use quoll::tools::{self, Tools};
 
 use hangar_core::{Docker, Runtime};
 
@@ -137,9 +138,15 @@ impl App {
     }
 }
 
-/// The routes of the contract, served by `app`.
-pub fn router(app: App) -> axum::Router {
-    Api::router(ApiServices {
+/// The routes of the contract, served by `app`, and its MCP endpoint at `/mcp`: the operations an agent may call, as
+/// tools, each a call of its route with the MCP request's credentials.
+///
+/// # Errors
+///
+/// A [`tools::Error`] when a name of the selection is no group or operation of the contract, so that a renamed route
+/// stops the start rather than drop a tool.
+pub fn router(app: App) -> Result<axum::Router, tools::Error> {
+    let api = Api::router(ApiServices {
         health: app.clone(),
         auth: app.clone(),
         store: app.clone(),
@@ -156,7 +163,38 @@ pub fn router(app: App) -> axum::Router {
         services: app.clone(),
         changes: app.clone(),
         self_update: app,
-    })
+    });
+    // The groups an agent operates the host with. Left out: `Auth`, a password sent to the model; `Changes`, the
+    // page's follow stream; `Env`, every value of `.env.global`; `Services` and `Widgets`, the dashboard's reads of
+    // third-party data; `Health`, of no use to an agent.
+    let tools = Tools::new(Api::openapi(), api.clone())
+        .only([
+            "Store",
+            "Editor",
+            "Config",
+            "Docker",
+            "Compose",
+            "Swarm",
+            "Jobs",
+            "Backups",
+            "Notifications",
+            "SelfUpdate",
+        ])?
+        .without([
+            // The page's mechanics: the bell's stream and its read state.
+            "notifications_events",
+            "notifications_read",
+            "notifications_seen",
+            // Secrets in the answer: the swarm's join tokens.
+            "swarm_join_commands",
+            // Who may reach Hangar or join the cluster: the users of `hangar.yml`, and the swarm's membership.
+            "config_save",
+            "swarm_init",
+            "swarm_join",
+            "swarm_rotate_token",
+        ])?;
+
+    Ok(api.merge(tools.mcp("/mcp")?))
 }
 
 /// The server, as `main` serves it and the tests too: an id and a span per request, answers compressed as the caller

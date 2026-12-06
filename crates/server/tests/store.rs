@@ -139,7 +139,8 @@ impl Fixture {
             ("HANGAR_TEST_FAIL", fail.unwrap_or("none").to_owned()),
         ]);
         let app = App::with_runtime(&settings, runtime, docker()).await;
-        let router = hangar_server::server(&settings).into_router(hangar_server::router(app));
+        let router = hangar_server::server(&settings)
+            .into_router(hangar_server::router(app).expect("the tools are named"));
         let url = quoll::test::spawn(router).await;
         let login = reqwest::Client::new()
             .post(format!("{url}/api/auth/login"))

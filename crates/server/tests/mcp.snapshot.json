@@ -1,0 +1,950 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The backups of `app`: its plan, its archives and the run of its backup that waits or runs. Nothing for a name that is no app's, which could have no backup.",
+    "inputSchema": {
+      "properties": {
+        "app": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "app"
+      ],
+      "type": "object"
+    },
+    "name": "backups_status"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Backs `app` up now, in a run of the job `backup` that waits its turn in the queue of the backups. A 404 when `hangar.yml` declares no backup of it, a 409 while a run of it waits or runs.",
+    "inputSchema": {
+      "properties": {
+        "app": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "app"
+      ],
+      "type": "object"
+    },
+    "name": "backups_back_up"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Removes the archive `archive` of `app`. A 404 for an archive that is not there.",
+    "inputSchema": {
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "archive": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "app",
+        "archive"
+      ],
+      "type": "object"
+    },
+    "name": "backups_remove"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The file as it is written.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "config_read"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Every installed app, by name, with no container yet or not: one never started is stopped. Its versions are those of the containers and the images.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "docker_projects"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "An installed app with its services and containers. A 404 for an app that is not installed. Its versions are those of the containers and the images.",
+    "inputSchema": {
+      "properties": {
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "type": "object"
+    },
+    "name": "docker_project"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The log of a container of an app, followed: its last 200 lines, then each new one, and an `end` once the container stops. A 404 for an id that is not that of a container of the app, 12 to 64 hexadecimal digits.\n\nA stream: answers the items sent within `max_seconds`, `max_items` at most, as `{\"items\": [...], \"ended\": false}`, `ended` being whether the stream reached its end.",
+    "inputSchema": {
+      "properties": {
+        "container": {
+          "type": "string"
+        },
+        "max_items": {
+          "default": 20,
+          "description": "The most items to read, before the call answers.",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 5.0,
+          "description": "The longest to wait for the items, in seconds, before the call answers.",
+          "maximum": 30.0,
+          "minimum": 0,
+          "type": "number"
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "container"
+      ],
+      "type": "object"
+    },
+    "name": "docker_logs"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The batches that run, and the last 20 that ended in the last five minutes, by id. Its version is the batches'.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "compose_batches"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Starts a batch, once every app is checked: a 400 for a name compose does not take, no app at all or more than are installed, a 404 for an app that is not installed, a 409 for an app another batch, an install or an uninstall holds, and none runs. Then its output, from its start: the `batch`, a `started` per app, its lines, its `finished`, and an `end` with the report. The batch goes on once the stream is closed, holding its apps until it ends; each app's end is notified.\n\nA stream: answers the items sent within `max_seconds`, `max_items` at most, as `{\"items\": [...], \"ended\": false}`, `ended` being whether the stream reached its end.",
+    "inputSchema": {
+      "$defs": {
+        "ComposeAction": {
+          "description": "A compose command the Apps pages run: `up -d` with its options, `restart` or `down`.",
+          "oneOf": [
+            {
+              "description": "`up -d`: creates and starts what is missing, with the options it is given.",
+              "properties": {
+                "forceRecreate": {
+                  "description": "`--force-recreate`: recreates the containers even when nothing changed.",
+                  "type": "boolean"
+                },
+                "operation": {
+                  "const": "up",
+                  "type": "string"
+                },
+                "pull": {
+                  "description": "`--pull always`: pulls every image first, which updates the app.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "operation",
+                "pull",
+                "forceRecreate"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "`restart`: restarts the app's containers.",
+              "properties": {
+                "operation": {
+                  "const": "restart",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "`down`: stops and removes the app's containers and networks; the app stays installed.",
+              "properties": {
+                "operation": {
+                  "const": "down",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "ComposeRequest": {
+          "description": "A batch to start: a command, and the apps it runs on.",
+          "properties": {
+            "action": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ComposeAction"
+                }
+              ],
+              "description": "The command."
+            },
+            "apps": {
+              "description": "The apps, by id, in any order: the batch runs them in the order of `hangar.yml`, `down` in reverse, each once.\nNo more than are installed.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "action",
+            "apps"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/ComposeRequest"
+        },
+        "max_items": {
+          "default": 20,
+          "description": "The most items to read, before the call answers.",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 5.0,
+          "description": "The longest to wait for the items, in seconds, before the call answers.",
+          "maximum": 30.0,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "type": "object"
+    },
+    "name": "compose_run"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The output of a batch from its start, as far as it keeps it, then as it comes, to its `end`. A 404 for a batch that is not listed.\n\nA stream: answers the items sent within `max_seconds`, `max_items` at most, as `{\"items\": [...], \"ended\": false}`, `ended` being whether the stream reached its end.",
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_items": {
+          "default": 20,
+          "description": "The most items to read, before the call answers.",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 5.0,
+          "description": "The longest to wait for the items, in seconds, before the call answers.",
+          "maximum": 30.0,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "compose_output"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The usage of the whole host. Its version is the overview's.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "docker_overview"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The resource usage of the running containers of the installed apps, a frame every second. Each stream measures its CPU shares from its own samples: the first frame has none. It does not end; a daemon that fails ends it with a problem.\n\nA stream: answers the items sent within `max_seconds`, `max_items` at most, as `{\"items\": [...], \"ended\": false}`, `ended` being whether the stream reached its end.",
+    "inputSchema": {
+      "properties": {
+        "max_items": {
+          "default": 20,
+          "description": "The most items to read, before the call answers.",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 5.0,
+          "description": "The longest to wait for the items, in seconds, before the call answers.",
+          "maximum": 30.0,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "name": "docker_stats"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The swarm as the server's node sees it, read from the server's cache, which the daemon's events and time keep fresh: no event tells of a task. A 503 when the daemon does not answer, or a 409 when it refuses the lists, as a manager that lost its quorum. Its version is the swarm's, which covers the stacks it marks manageable, from the store's apps.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "swarm_view"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Changes a node, once the action applies to it as the daemon lists it now: a 404 for a node the swarm does not have, a 409 when the action does not apply, or when the daemon refuses it.",
+    "inputSchema": {
+      "$defs": {
+        "NodeAction": {
+          "description": "What the server can change on a node.",
+          "oneOf": [
+            {
+              "const": "promote",
+              "description": "Makes a worker a manager.",
+              "type": "string"
+            },
+            {
+              "const": "demote",
+              "description": "Makes a manager a worker.",
+              "type": "string"
+            },
+            {
+              "const": "drain",
+              "description": "Moves its tasks to the other nodes, and places no new one on it.",
+              "type": "string"
+            },
+            {
+              "const": "activate",
+              "description": "Lets the scheduler place tasks on it again.",
+              "type": "string"
+            },
+            {
+              "const": "remove",
+              "description": "Takes a worker that is down out of the swarm.",
+              "type": "string"
+            }
+          ]
+        },
+        "NodeChange": {
+          "description": "A change of a node.",
+          "properties": {
+            "action": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/NodeAction"
+                }
+              ],
+              "description": "What to change."
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/NodeChange"
+        },
+        "node": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "body"
+      ],
+      "type": "object"
+    },
+    "name": "swarm_change_node"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Changes a node's labels, over those it has now. A 400 for a label that is not one, a 404 for a node the swarm does not have.",
+    "inputSchema": {
+      "$defs": {
+        "NodeLabelChanges": {
+          "description": "The node labels to change; the others are left as the daemon has them, so that a label added from the CLI since\nthe page read the node survives.",
+          "properties": {
+            "remove": {
+              "default": [],
+              "description": "The keys to drop; a key also in `set` is kept, with its new value.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "set": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {},
+              "description": "The labels to add or overwrite, by key: a key a constraint can name, letters, digits, `-`, `_` and `.`, from a\nletter or a digit, up to 128; a value of one line, up to 255 characters, empty allowed.",
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/NodeLabelChanges"
+        },
+        "node": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "body"
+      ],
+      "type": "object"
+    },
+    "name": "swarm_change_labels"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Removes an installed app's stack; the app stays installed, its compose project untouched. A 404 for an app that is not installed with a `compose.swarm.yml`, a 409 while another command holds its stack.",
+    "inputSchema": {
+      "properties": {
+        "stack": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stack"
+      ],
+      "type": "object"
+    },
+    "name": "swarm_remove"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Deploys an installed app's stack, its `compose.yml` and its `compose.swarm.yml`, or updates it, and waits for its replicas: its output as it comes, and an `end`. A 404 for an app that is not installed with a `compose.swarm.yml`, a 409 while another command holds its stack. The deploy goes on once the stream is closed, and its end is notified.\n\nA stream: answers the items sent within `max_seconds`, `max_items` at most, as `{\"items\": [...], \"ended\": false}`, `ended` being whether the stream reached its end.",
+    "inputSchema": {
+      "properties": {
+        "max_items": {
+          "default": 20,
+          "description": "The most items to read, before the call answers.",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 5.0,
+          "description": "The longest to wait for the items, in seconds, before the call answers.",
+          "maximum": 30.0,
+          "minimum": 0,
+          "type": "number"
+        },
+        "stack": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stack"
+      ],
+      "type": "object"
+    },
+    "name": "swarm_deploy"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The log of a service of a stack, by its full name, `<stack>_<service>`, followed: its last 200 lines, then each new one, every task on every node, each line labelled with its task and node, as `2026-11-28T10:00:00.000000000Z miniflux_db.1@nas | ready`, and an `end` once the service is gone. A 404 for a service the stack does not have.\n\nA stream: answers the items sent within `max_seconds`, `max_items` at most, as `{\"items\": [...], \"ended\": false}`, `ended` being whether the stream reached its end.",
+    "inputSchema": {
+      "properties": {
+        "max_items": {
+          "default": 20,
+          "description": "The most items to read, before the call answers.",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 5.0,
+          "description": "The longest to wait for the items, in seconds, before the call answers.",
+          "maximum": 30.0,
+          "minimum": 0,
+          "type": "number"
+        },
+        "service": {
+          "type": "string"
+        },
+        "stack": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stack",
+        "service"
+      ],
+      "type": "object"
+    },
+    "name": "swarm_service_logs"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Every task of a stack, or of a service outside one, current and past, by name then the newest first; none for a stack that does not run.",
+    "inputSchema": {
+      "properties": {
+        "stack": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stack"
+      ],
+      "type": "object"
+    },
+    "name": "swarm_tasks"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The runs kept, the newest first: those that wait or run, and the last that ended, 50 in all.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "jobs_list"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Cancels the run `id`: one that waits leaves its queue, one that runs stops at its next step, the end of the app it updates for the update of the apps. A 404 for a run that is not kept, a 409 for one that ended.",
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "jobs_cancel"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Runs the job of the run `id` again, in a new run that waits its turn in its queue: the run of that job that waits or runs already, when there is one. A 404 for a run that is not kept.",
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "jobs_run"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The newest 30, the newest first, and the epoch of their ids.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "notifications_list"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The image an update pulls, or why Hangar cannot update itself where it runs.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "self_update_status"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Starts an update: a relay container, `hangar-self-update`, from the image Hangar runs, pulls Hangar's image, then recreates its compose service alone, apart from the request, and stays once done, for `docker logs`. If the image changed, the server stops soon after the answer. A 409 when Hangar cannot update itself where it runs, or while an update runs.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "self_update_start"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The store's URL, whether it is cloned, and its last sync.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "store_status"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The store's apps, by id, those of the filters given, or all of them, and how many each filter keeps.",
+    "inputSchema": {
+      "$defs": {
+        "AppFilter": {
+          "description": "Which of the store's apps a listing keeps.",
+          "oneOf": [
+            {
+              "const": "installed",
+              "description": "The apps linked into `app-installed/`.",
+              "type": "string"
+            },
+            {
+              "const": "available",
+              "description": "The apps that are not.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "properties": {
+        "filter": {
+          "items": {
+            "$ref": "#/$defs/AppFilter"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "name": "store_apps"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Creates an app from its `compose.yml`, once `docker compose config` accepts it; a file refused creates nothing. A 409 when its id is taken, or while a sync of the store runs.",
+    "inputSchema": {
+      "$defs": {
+        "NewApp": {
+          "description": "A new app: its id, and its `compose.yml`.",
+          "properties": {
+            "compose": {
+              "description": "Its `compose.yml`.",
+              "type": "string"
+            },
+            "id": {
+              "description": "Its id: its folder under `store/`, lowercase letters, digits, `.`, `_` and `-`, starting with a letter or a\ndigit.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "compose"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/NewApp"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "type": "object"
+    },
+    "name": "editor_create_app"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "One file of the app. A 404 when it is not there; a 400 for a path that leaves the app's folder, or a file the editor does not open: not a regular file, over 1 MiB, binary, or not UTF-8.",
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "editor_read"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Creates the file empty, and its folders. A 409 when anything is there, a hidden file included.",
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "editor_create"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Writes the file, or creates it, once checked: `docker compose config` for `compose.yml`, `docker stack config` for `compose.swarm.yml` and for `compose.yml` beside one with content, a parse for a YAML or `.env` file. A file refused is a 400 that says why, Docker's complaint included, and is left as it was. A 409 while a sync of the store runs.",
+    "inputSchema": {
+      "$defs": {
+        "FileSource": {
+          "description": "The text a file is saved with.",
+          "properties": {
+            "source": {
+              "description": "The file's new text.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/FileSource"
+        },
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "body"
+      ],
+      "type": "object"
+    },
+    "name": "editor_write"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The app, and the files the editor may open. A 404 for an app the store does not carry.",
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "editor_files"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Installs an app: links it into `app-installed/`, then seeds the variables its files reference. An app installed already is left as it is. A 404 for an app the store does not carry.",
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "store_install"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Uninstalls an app: `docker compose down` first, then its link removed; its volumes and its folder in the store are kept. An app not installed is left as it is. A 404 for an app the store does not carry.",
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "store_uninstall"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "The `compose.yml` a new app starts from.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "store_new_app"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Clones the store, or pulls it once cloned, then links the apps `hangar.yml` lists and seeds `.env.global`, apart from the request: the sync running, which `GET /store` reads again, and notified once it ends. While one runs, the answer is that one, and no other starts. A 409 while compose batches run, which hold their apps' files.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "store_sync"
+  }
+]

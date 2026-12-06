@@ -68,13 +68,18 @@ async fn serve(settings: &Settings, docker: Docker) -> ExitCode {
     }
 
     let app = App::new(settings, docker).await;
+    let router = match hangar_server::router(app.clone()) {
+        Ok(router) => router,
+        Err(error) => {
+            tracing::error!("could not serve the MCP tools: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     app.start().await;
     app.start_jobs().await;
 
-    let served = hangar_server::server(settings)
-        .serve(address, hangar_server::router(app.clone()))
-        .await;
+    let served = hangar_server::server(settings).serve(address, router).await;
 
     app.stop().await;
 

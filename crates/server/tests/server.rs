@@ -26,8 +26,9 @@ fn settings(page: Option<&Path>) -> Settings {
 
 /// Serves the server of `settings` on port 0, and gives its URL.
 async fn serve(settings: &Settings) -> String {
-    let router = hangar_server::server(settings)
-        .into_router(hangar_server::router(App::new(settings, docker()).await));
+    let router = hangar_server::server(settings).into_router(
+        hangar_server::router(App::new(settings, docker()).await).expect("the tools are named"),
+    );
 
     quoll::test::spawn(router).await
 }

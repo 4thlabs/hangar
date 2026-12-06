@@ -7,6 +7,12 @@ All notable changes to Hangar are written in this file. The format follows
 
 ### Added
 
+- Hangar serves its features as MCP tools at `/mcp`, over streamable HTTP, so that an agent such as Claude Code operates
+  the host: 36 tools of the store, the editor, `hangar.yml`, Docker, compose, the swarm, the jobs, the backups, the
+  notifications and the self-update, reads and writes. A tool call goes to its route with the caller's credential, the
+  session cookie for now, and a call from another origin than `HANGAR_URL`'s is refused. Left out are signing in,
+  `.env.global`, the swarm's join tokens, saving `hangar.yml`, joining or creating a swarm, the widgets, and the page's
+  own streams. `/mcp` is always on (#312).
 - **Update Hangar** waits for the update in a toast with a spinner, and reloads the page by itself once the new Hangar
   answers, which then says Hangar was updated. It says when Hangar is up to date and nothing restarted, when the update
   failed and Hangar runs as before, and, when the update has not ended after a minute, that it has not, with a Reload.

@@ -24,3 +24,5 @@ web/src/routeTree.gen.ts
 web/src/app/routeTree.gen.ts
 # The contract's document as it prints it, which its test compares
 crates/api/tests/openapi.snapshot.json
+# The MCP endpoint's tools as serde_json prints them, which its test compares
+crates/server/tests/mcp.snapshot.json
