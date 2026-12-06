@@ -97,8 +97,9 @@ async fn serve_with(root: &Path, page_url: &str, hashes: PasswordHashes) -> Stri
         password_hashes: hashes,
         ..settings
     };
-    let router = hangar_server::server(&settings)
-        .into_router(hangar_server::router(App::new(&settings, docker()).await));
+    let router = hangar_server::server(&settings).into_router(
+        hangar_server::router(App::new(&settings, docker()).await).expect("the tools are named"),
+    );
 
     quoll::test::spawn(router).await
 }

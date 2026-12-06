@@ -449,8 +449,8 @@ impl Fixture {
         })
         .expect("the settings are valid");
         let app = App::new(&settings, docker).await;
-        let router =
-            hangar_server::server(&settings).into_router(hangar_server::router(app.clone()));
+        let router = hangar_server::server(&settings)
+            .into_router(hangar_server::router(app.clone()).expect("the tools are named"));
         let url = quoll::test::spawn(router).await;
         let login = reqwest::Client::new()
             .post(format!("{url}/api/auth/login"))

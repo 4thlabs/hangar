@@ -1,6 +1,6 @@
 [package]
 name = "hangar-server"
-description = "Hangar's server, on hangar-core and quoll: its API, under /api, and its page"
+description = "Hangar's server, on hangar-core and quoll: its API, under /api, its MCP tools, at /mcp, and its page"
 version.workspace = true
 edition.workspace = true
 repository.workspace = true
@@ -34,8 +34,8 @@ notify = "9"
 openidconnect = { version = "4", default-features = false }
 # The decoded path of a request, which the trailing-slash redirect compares with the page's directories.
 percent-encoding = "2"
-# The server, and the clients of the services the dashboard's widgets read.
-quoll = { workspace = true, features = ["client", "server"] }
+# The server, its MCP endpoint, and the clients of the services the dashboard's widgets read.
+quoll = { workspace = true, features = ["client", "server", "mcp"] }
 # The values the server keeps in memory, loaded once for every reader, fresh then stale, reloaded by time or by event:
 # Docker's (#276) and the cards' (#277). Unused until then: added here so that neither of them touches this line.
 quoll-cache.workspace = true

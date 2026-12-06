@@ -281,7 +281,9 @@ The root's `ci` job runs `npm run format:check`, Prettier on the whole repositor
 `web/src`, warnings as errors.
 
 A change to the contract rewrites its snapshot: `SNAPSHOT=overwrite cargo test -p hangar-api --test openapi`, and
-the diff is reviewed.
+the diff is reviewed. A change to a route the MCP endpoint serves as a tool, `/mcp`, rewrites its tools' snapshot too:
+`SNAPSHOT=overwrite cargo test -p hangar-server --test mcp`. The tools are chosen in `router()`
+(`crates/server/src/app.rs`): a new route of a listed group becomes a tool, and a new group none until it is listed.
 
 `cargo run -p hangar-cli -- <args>` runs the binary, and `cargo quoll dev` the server, orval and Vite. The Docker
 image builds the server and the binary in its `server` stage, on Alpine, the
