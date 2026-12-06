@@ -15,6 +15,13 @@ import { m } from "#paraglide/messages.js";
 export const Route = createFileRoute("/_app/store/")({
   validateSearch: validateStoreSearch,
   staticData: { searchable: true },
+  // Warmed, not waited for (ADR 0002, rule 15): the read of the URL's filters starts from a link's hover, and on a full
+  // load before the page's code has come; a new filter starts its own. The client's default `staleTime` keeps it fresh
+  // for 15 seconds, so that the page that mounts reads nothing again. `q` narrows by name in the page, and reads nothing.
+  loaderDeps: ({ search }) => ({ filter: search.filter }),
+  loader: ({ context, deps }) => {
+    void context.queryClient.prefetchQuery(storeQueries.apps(parseStoreFilters(deps.filter)));
+  },
   component: StorePage,
 });
 
