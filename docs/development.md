@@ -256,13 +256,14 @@ file. A batch started from another tab shows as it starts. An open stack's tasks
 `/apps`, an app's page, `/cluster` and the dashboard's Docker card, keep its last value with a small **Disconnected**
 mark, gone at the first reload that succeeds; a daemon down shows as a failed read with its Retry only once the cache no
 longer serves its last value, at the next read. The stats of the installed apps' containers, a frame a second, the
-installed
-apps read again at each change of the containers or of the store's files, an app linked by hand included, and the log of
-a container, its last 200 lines then followed, or as many as its `tail` query asks, from 1 to 200, are streamed from the daemon, never kept; a log ends with an `end` event
-once its container stops, and an app Hangar did not install, or an id of no container of the app, is a 404. A daemon
-that does not answer is a 503, `docker.unavailable`. An app the last image check found an update for has the badge
-**Update**, and the filter **Update** keeps those apps or the others (see [Jobs](#jobs)). An app's page shows its
-backups (see [Backups](#backups)), and a container's console comes with the terminal.
+installed apps read again at each change of the containers or of the store's files, an app linked by hand included, and
+the logs are streamed from the daemon, never kept. A log, a container's or a swarm service's, starts with its last 200
+lines, or as many as its `tail` query asks, from 1 to 200, a service's of each of its tasks, then is followed; a
+container's ends with an `end` event once the container stops, and an app Hangar did not install, or an id of no
+container of the app, is a 404. A daemon that does not answer is a 503, `docker.unavailable`. An app the last image
+check found an update for has the badge **Update**, and the filter **Update** keeps those apps or the others (see
+[Jobs](#jobs)). An app's page shows its backups (see [Backups](#backups)), and a container's console comes with the
+terminal.
 
 `POST /api/follow` is the stream of the changes of what a page shows: the route `follow` of the group `Changes`, in
 `crates/server/src/changes.rs`, which a client calls as `api.changes().follow(&Follow { cards, swarm })` and the page as

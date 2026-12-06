@@ -57,8 +57,8 @@ impl TaskLabels {
 
 impl Docker {
     /// The log of the service `service`, its full name `<stack>_<service>`, of the stack `stack`, followed: every task
-    /// on every node, its last `tail` lines, 200 when none, then each new one, stdout and stderr together, as
-    /// `docker service logs --follow --tail`. Each line starts with the time the daemon read it, then the task and
+    /// on every node, the last `tail` lines of each task, 200 when none, then each new one, stdout and stderr together,
+    /// as `docker service logs --follow --tail`. Each line starts with the time the daemon read it, then the task and
     /// node it comes from, as `docker service logs` prints it:
     /// `2026-11-28T10:00:00.000000000Z miniflux_miniflux.1@nas | ready`. Dropping the stream stops following.
     ///

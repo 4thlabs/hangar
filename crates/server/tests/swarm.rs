@@ -1093,7 +1093,12 @@ async fn answers_400_for_the_log_of_a_service_from_a_tail_not_from_1_to_200() {
     let (daemon, docker_host) = FakeDaemon::serve().await;
     let (url, cookie) = fixture.start(&docker_host, "none", "none").await;
 
-    for tail in ["0", "201", "all", "-5"] {
+    for (tail, why) in [
+        ("0", "expected a number from 1 to 200, not 0"),
+        ("201", "expected a number from 1 to 200, not 201"),
+        ("all", "invalid digit found in string"),
+        ("-5", "invalid digit found in string"),
+    ] {
         let response = reqwest::Client::new()
             .get(format!(
                 "{url}/api/docker/swarm/stacks/whoami/services/whoami/logs?tail={tail}"
@@ -1107,6 +1112,16 @@ async fn answers_400_for_the_log_of_a_service_from_a_tail_not_from_1_to_200() {
         assert_eq!(
             response.headers()[CONTENT_TYPE],
             "application/problem+json",
+            "{tail}"
+        );
+        assert_eq!(
+            response.json::<Value>().await.expect("JSON"),
+            json!({
+                "type": "about:blank",
+                "title": "Bad Request",
+                "status": 400,
+                "detail": format!("the query is not valid: {why}"),
+            }),
             "{tail}"
         );
     }

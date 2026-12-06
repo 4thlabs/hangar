@@ -138,7 +138,7 @@
           "type": "string"
         },
         "tail": {
-          "description": "How many lines of the past it starts with, from 1 to 200, as `docker logs --tail`: 200 when none.",
+          "description": "How many lines of the past it starts with, from 1 to 200, as `docker logs --tail`: 200 when none. A service's\nlog starts with as many of each of its tasks.",
           "format": "uint32",
           "maximum": 200,
           "minimum": 1,
@@ -548,7 +548,7 @@
       "idempotentHint": true,
       "readOnlyHint": true
     },
-    "description": "The log of a service of a stack, by its full name, `<stack>_<service>`, followed: its last `tail` lines, 200 when none, then each new one, every task on every node, each line labelled with its task and node, as `2026-11-28T10:00:00.000000000Z miniflux_db.1@nas | ready`, and an `end` once the service is gone. A 400 for a `tail` that is not from 1 to 200, a 404 for a service the stack does not have.\n\nA stream: answers the items sent within `max_seconds`, `max_items` at most, as `{\"items\": [...], \"ended\": false}`, `ended` being whether the stream reached its end.",
+    "description": "The log of a service of a stack, by its full name, `<stack>_<service>`, followed: every task on every node, the last `tail` lines of each task, 200 when none, then each new one, each line labelled with its task and node, as `2026-11-28T10:00:00.000000000Z miniflux_db.1@nas | ready`, and an `end` once the service is gone. A 400 for a `tail` that is not from 1 to 200, a 404 for a service the stack does not have.\n\nA stream: answers the items sent within `max_seconds`, `max_items` at most, as `{\"items\": [...], \"ended\": false}`, `ended` being whether the stream reached its end.",
     "inputSchema": {
       "properties": {
         "max_items": {
@@ -572,7 +572,7 @@
           "type": "string"
         },
         "tail": {
-          "description": "How many lines of the past it starts with, from 1 to 200, as `docker logs --tail`: 200 when none.",
+          "description": "How many lines of the past it starts with, from 1 to 200, as `docker logs --tail`: 200 when none. A service's\nlog starts with as many of each of its tasks.",
           "format": "uint32",
           "maximum": 200,
           "minimum": 1,
