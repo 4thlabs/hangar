@@ -19,6 +19,12 @@ All notable changes to Hangar are written in this file. The format follows
   mistake among the users, whose last whole list then stands until the file is fixed. A `tokenHash` malformed, or
   another user's, refuses the users' list as a wrong user does. A token that is no user's is a 401
   `auth.unknown_token`. The session cookie works as before (#313).
+- A user's token hash can come from Hangar's environment, as the password hash does: `<NAME>_TOKEN_HASH`, or a Docker
+  secret that `<NAME>_TOKEN_HASH_FILE` names, for a user with no `tokenHash` in `hangar.yml`, which wins over it. Both
+  are read once, when Hangar starts. The password hash's rules hold: the variable and its `_FILE` both set, a value
+  that is no SHA-256 in hexadecimal, a file that cannot be read, or two users whose names give the same variable, sign
+  nobody in, and the log names the variable. So does a token hash of the environment that another user has too, in
+  `hangar.yml` or the environment (#325).
 - `hangar user token` prints a new token, `hgr_` and 32 random bytes, once, and its SHA-256, the `tokenHash` to put
   under a user in `hangar.yml`. Getting started gains a section "Agents (MCP)": how to give the token to Claude Code,
   with `claude mcp add` or `.mcp.json`, what a reverse proxy, an authenticating one included, lets through to `/mcp`,

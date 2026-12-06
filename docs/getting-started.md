@@ -84,6 +84,8 @@ On start, the entrypoint starts the server on port `3010`. A health check polls 
 | `<VARIABLE>_FILE`           |          | The file of a secret, as a Docker secret, in place of the secret's variable: see [below](#secrets-in-files).      |
 | `<NAME>_PASSWORD_HASH`      |          | The [password's hash](#a-users-password-hash) of a user of `hangar.yml`.                                          |
 | `<NAME>_PASSWORD_HASH_FILE` |          | The file that holds it instead, as a Docker secret: see [below](#from-a-docker-secret).                           |
+| `<NAME>_TOKEN_HASH`         |          | The [token's hash](#agents-mcp) of a user of `hangar.yml`, which an agent signs in with.                          |
+| `<NAME>_TOKEN_HASH_FILE`    |          | The file that holds it instead, as a Docker secret.                                                               |
 | `HANGAR_OIDC_ISSUER`        |          | An OpenID Connect provider users may sign in with, as [the store](store.md#users) describes.                      |
 | `HANGAR_OIDC_CLIENT_ID`     |          | The client the provider knows Hangar as. Required with `HANGAR_OIDC_ISSUER`.                                      |
 | `HANGAR_OIDC_CLIENT_SECRET` |          | The client's secret, for a confidential client.                                                                   |
@@ -98,8 +100,9 @@ On start, the entrypoint starts the server on port `3010`. A health check polls 
 | `HOST` / `PORT`             |          | Where the server listens, `0.0.0.0` and `3010` by default. A `HOST` must cover `127.0.0.1`, for the health check. |
 
 Every variable is validated at startup: a missing or malformed one stops the server, and its log names every variable
-at fault, rather than surfacing later as a broken page. `<NAME>_PASSWORD_HASH` and its `_FILE` are the exception: a
-hash is checked when a user takes it, a wrong one signs nobody in, and one that no user takes is never refused.
+at fault, rather than surfacing later as a broken page. `<NAME>_PASSWORD_HASH`, `<NAME>_TOKEN_HASH` and their `_FILE`
+are the exception: a hash is checked when a user takes it, a wrong one signs nobody in, and one that no user takes is
+never refused.
 
 `HANGAR_URL` must be the address the browser shows: a sign-in or a change sent from another origin is refused. Over
 `https`, the session cookie is `Secure`. Over plain `http`, it is not, so keep such an install on a trusted network.
@@ -307,6 +310,49 @@ refuses the token from then on. A change Hangar does not see, as a file written 
 directory than Hangar's, is read at the next save, store sync or restart: sync the store to revoke a token at once. An
 edit that also leaves a mistake among the users keeps the last whole list, and the old token with it, until the file
 is fixed.
+
+Or keep the hash out of the store, in Hangar's own `.env`, as `<NAME>_TOKEN_HASH`, `<NAME>` written as in
+[A user's password hash](#a-users-password-hash), and pass it to Hangar's container under `environment:`. It holds no
+`$`, so it needs no quotes:
+
+```sh
+ANA_TOKEN_HASH=3f2a…
+```
+
+```yaml
+services:
+  hangar:
+    environment:
+      # …the variables above
+      - ANA_TOKEN_HASH=${ANA_TOKEN_HASH}
+```
+
+Or in a Docker secret, as [the password's hash](#from-a-docker-secret), that `<NAME>_TOKEN_HASH_FILE` names:
+
+```bash
+mkdir -p secrets
+printf '%s\n' 3f2a… > secrets/ana_token_hash
+chmod 600 secrets/ana_token_hash
+```
+
+```yaml
+services:
+  hangar:
+    environment:
+      - ANA_TOKEN_HASH_FILE=/run/secrets/ana_token_hash
+    secrets:
+      - ana_token_hash
+
+secrets:
+  ana_token_hash:
+    file: ./secrets/ana_token_hash
+```
+
+The password's rules hold. Hangar reads the variable, or the file, when it starts: recreate the container after
+changing it, with `docker compose up -d`, or restart it for a file, with `docker compose restart hangar`. A `tokenHash`
+in `hangar.yml` wins over it. Set the variable or its `_FILE`, not both. One that is wrong, or that is another user's
+too, signs nobody in, and the log names the variable. Removing the user from `hangar.yml`, or renaming them, refuses
+the token with no restart.
 
 Give the token to Claude Code in a variable rather than in its configuration: set `HANGAR_TOKEN` in the environment
 Claude Code starts in, and add Hangar as a server. The single quotes keep `${HANGAR_TOKEN}` as it is, for Claude Code

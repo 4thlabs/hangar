@@ -1,6 +1,6 @@
 //! The users of `hangar.yml`, as the server keeps them, checked at each sign-in and each request, with the hashes of
-//! Hangar's environment for those the file gives none. The last whole list stands while the file is being written or
-//! does not parse.
+//! Hangar's environment, passwords' and tokens', for those the file gives none. The last whole list stands while the
+//! file is being written or does not parse.
 
 use std::sync::Arc;
 
@@ -9,7 +9,8 @@ use hangar_core::{User, UserHashes};
 use crate::store_files::StoreFiles;
 
 /// The users the store's `hangar.yml` lists, each one with no `passwordHash` given the hash of their
-/// `<NAME>_PASSWORD_HASH`, when Hangar's environment sets it.
+/// `<NAME>_PASSWORD_HASH`, and each one with no `tokenHash` the hash of their `<NAME>_TOKEN_HASH`, when Hangar's
+/// environment sets it, as [`UserHashes::fill`] gives them.
 ///
 /// The users are those the server keeps, [`StoreFiles::users`], read again only when `hangar.yml` changes: at once
 /// when Hangar saves it, at the watcher's event when it is written by hand, by git or by the CLI, and else at the next
@@ -22,8 +23,8 @@ use crate::store_files::StoreFiles;
 /// list: the last whole list stands, the maintainer's choice of 2026-12-03, so that a pull, which removes the file
 /// before it writes it back, signs nobody out. A user removed in the same edit as a mistake then keeps their access
 /// until the file is fixed. With no whole list read since the start, nobody signs in, and the log says why. So too
-/// while a hash of the environment that a user takes is wrong, or two users take the same one: the log names the
-/// variable.
+/// while a hash of the environment that a user takes is wrong, two users take the same variable, or a token hash a
+/// user takes is another user's: the log names the variable.
 #[derive(Debug)]
 pub(crate) struct Users {
     files: StoreFiles,
