@@ -150,18 +150,18 @@ All notable changes to Hangar are written in this file. The format follows
   of compose's and a deploy's output, a backup, a compose batch, the update of the apps, an install and an uninstall
   included: no request and no call reads the files once a whole one of each is kept, a token refused neither; while
   none is, as for a `hangar.yml` broken at the start or a store cloned with no `.env.global`, each read tries the file
-  again. A change the watcher misses, as a write
-  through another mount of the data directory than Hangar's, or one made while the watcher did not start, which the log
-  says, is read at the next save, store sync or restart: sync the store to revoke a token or a user at once. A file is
-  read whole or not at all: while it is not there, empty or does not parse, as git leaves `hangar.yml` in a pull and an
-  editor as it saves, the last whole one stands for every reader. A store cloned with no `hangar.yml` still lists its
-  apps, and an app whose `compose.yml` does not read is left out, as before, the others shown. A pull no longer signs
-  everyone out, drops the crons of the backups, makes a backup due then fail as undeclared, nor lets a batch print a
-  secret of `.env.global` unmasked. A mistake among the users no longer signs everyone out once a whole list was read:
-  the last whole list stands until the file is fixed, a user removed in the same edit included. Docker's stats follow an
-  app linked or unlinked by hand. A key saved in **Settings → Environment** is used from the card's next load, as a kept
-  card is served for its `ttl`, and a user removed in **Settings → Configuration** is signed out at their next request;
-  the Configuration tab still shows the file as it is written (#277, #324).
+  again. A change the watcher misses, as a write through another mount of the data directory than Hangar's, or one made
+  while the watcher did not start, which the log says, is read at the next save, store sync or restart: sync the store
+  to revoke a token or a user at once. A file is read whole or not at all: while it is not there, empty or does not
+  parse, as git leaves `hangar.yml` in a pull and an editor as it saves, the last whole one stands for every reader. A
+  store cloned with no `hangar.yml` still lists its apps, and an app whose `compose.yml` does not read is left out, as
+  before, the others shown. A pull no longer signs everyone out, drops the crons of the backups, makes a backup due then
+  fail as undeclared, nor lets a batch print a secret of `.env.global` unmasked. A mistake among the users no longer
+  signs everyone out once a whole list was read: the last whole list stands until the file is fixed, a user removed in
+  the same edit included. Docker's stats follow an app linked or unlinked by hand. A key saved in **Settings →
+  Environment** is used from the card's next load, as a kept card is served for its `ttl`, and a user removed in
+  **Settings → Configuration** is signed out at their next request; the Configuration tab still shows the file as it is
+  written (#277, #324).
 
 - The Docker pages, the swarm and the dashboard's cards are read again as they change: each tab follows one stream,
   `POST /api/follow`, which says when the server's value of what the page shows changed, and the page reads it then,

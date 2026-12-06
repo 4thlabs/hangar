@@ -85,14 +85,31 @@ struct Values {
 impl Values {
     /// Reloads the four values now, the one load of an event, and waits for the loads: `hangar.yml`, its users and
     /// `.env.global` together, then the apps, which take the `hangar.yml` this reload has just kept. A load that fails
-    /// leaves its last whole value. No other code reloads a value: a read loads only a value with none kept.
+    /// leaves its last whole value, and is logged at `WARN`. No other code reloads a value: a read loads only a value
+    /// with none kept.
     async fn reload(&self) {
-        let _ = tokio::join!(
+        let (config, users, env) = tokio::join!(
             self.config.refresh().into_future(),
             self.users.refresh().into_future(),
             self.env.refresh().into_future(),
         );
-        let _ = self.apps.refresh().await;
+        let apps = self.apps.refresh().await;
+
+        // Awaited, a load that fails is logged by no one else: quoll-cache logs only a failure no reader waits for.
+        for (value, failed) in [
+            ("hangar.yml", config.err()),
+            ("the users of hangar.yml", users.err()),
+            (".env.global", env.err()),
+            ("the store's apps", apps.err()),
+        ] {
+            if let Some(error) = failed {
+                tracing::warn!(
+                    value,
+                    error = %Failure::chain(&error),
+                    "a file of the store is not read again: its last whole value stands until the next change"
+                );
+            }
+        }
     }
 }
 
@@ -237,9 +254,9 @@ impl StoreFiles {
     /// The store's apps, with the `hangar.yml` they are read from: the one `config` keeps, which an event's reload
     /// replaces before it reloads the apps, so that the apps rest on the `hangar.yml` of the same event; its last whole
     /// one while the file is not whole, or the defaults while none was read whole and the file is not there or empty.
-    /// The apps are a value either way, current with `store/` and `app-installed/`. An app the store shares is no app. `store/` is listed whenever
-    /// it is there, and an app whose `compose.yml` does not read is skipped and logged, the others current: the rule of
-    /// the whole file is `hangar.yml`'s, not an app's.
+    /// The apps are a value either way, current with `store/` and `app-installed/`. An app the store shares is no
+    /// app. `store/` is listed whenever it is there, and an app whose `compose.yml` does not read is skipped and
+    /// logged, the others current: the rule of the whole file is `hangar.yml`'s, not an app's.
     ///
     /// # Errors
     ///
@@ -521,7 +538,8 @@ impl Folders {
 impl Watch {
     /// Watches the store's files of `data_dir`, reading `values` at the start, watched or not, then reloading them
     /// after each burst of events, on the Tokio runtime this runs on. A watcher that does not start is logged once, at
-    /// `WARN`: a change the server does not make is then read at the next save, sync or restart alone.
+    /// `WARN`: a change the server does not make is then read at the next save, sync or restart alone. Outside a Tokio
+    /// runtime, nothing can load at the start: each value is read at its first read.
     fn start(data_dir: &DataDir, values: Values) -> Self {
         let (sender, events) = mpsc::channel();
         let runtime = tokio::runtime::Handle::try_current();
@@ -532,21 +550,33 @@ impl Watch {
         };
         let notified = sender.clone();
         let (ready, watching) = watch::channel(false);
-        let started = match runtime {
-            Ok(runtime) => std::thread::Builder::new()
-                .name("store-files".to_owned())
-                .spawn(move || {
-                    // The reloads are quoll-cache's tasks, spawned on the server's runtime.
-                    let _runtime = runtime.enter();
+        let started = match &runtime {
+            Ok(runtime) => {
+                let (runtime, values, ready) = (runtime.clone(), values.clone(), ready.clone());
 
-                    Self::run(&folders, &values, &runtime, notified, &events, &ready);
-                })
-                .map(drop),
-            Err(error) => Err(std::io::Error::other(error)),
+                std::thread::Builder::new()
+                    .name("store-files".to_owned())
+                    .spawn(move || {
+                        // The reloads are quoll-cache's tasks, spawned on the server's runtime.
+                        let _runtime = runtime.enter();
+
+                        Self::run(&folders, &values, &runtime, notified, &events, &ready);
+                    })
+                    .map(drop)
+            }
+            Err(error) => Err(std::io::Error::other(error.to_string())),
         };
 
         if let Err(error) = started {
             Self::not_watched(&error);
+
+            // The restart's reload, with no watcher.
+            if let Ok(runtime) = runtime {
+                runtime.spawn(async move {
+                    values.reload().await;
+                    ready.send_replace(true);
+                });
+            }
         }
 
         #[cfg(not(test))]
@@ -708,7 +738,8 @@ impl Watch {
             Err(error) => tracing::warn!(
                 folder = %path.display(),
                 error = %Failure::chain(&error),
-                "a folder of the store is not watched: a change the server does not make is read at the next save, sync or restart"
+                "a folder of the store is not watched: a change the server does not make is read at the next \
+                 save, sync or restart"
             ),
         }
     }
@@ -726,7 +757,8 @@ impl Watch {
     fn not_watched(error: &(dyn StdError + 'static)) {
         tracing::warn!(
             error = %Failure::chain(error),
-            "the store's files are not watched: a change the server does not make is read at the next save, sync or restart"
+            "the store's files are not watched: a change the server does not make is read at the next save, \
+             sync or restart"
         );
     }
 }
@@ -1405,17 +1437,14 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn reloads_no_hangar_yml_at_a_read_of_apps_that_fail_and_keeps_its_users_with_it() {
-        use std::os::unix::fs::PermissionsExt;
-
         let dir = tempfile::tempdir().expect("a temporary directory");
         let store = dir.path().join("app-store");
-        let installed = dir.path().join("app-installed");
 
         std::fs::create_dir_all(store.join(".git")).expect("created");
         write_config_and_user(&store, "X", "Ana");
-        // An `app-installed/` that cannot be listed, as on a mount that refuses it: the apps have no value.
-        std::fs::create_dir_all(&installed).expect("created");
-        std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o000)).expect("set");
+        // An `app-installed/` that cannot be listed, a link to itself, for any user: the apps have no value.
+        std::os::unix::fs::symlink("app-installed", dir.path().join("app-installed"))
+            .expect("linked");
 
         let files = unwatched(&dir);
 
@@ -1433,10 +1462,10 @@ pub(crate) mod tests {
             assert!(files.apps().await.is_err());
         }
 
-        let read = (categories(&files).await, user_names(&files).await);
-
-        std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o755)).expect("set");
-        assert_eq!(read, (vec!["X".to_owned()], vec!["Ana".to_owned()]));
+        assert_eq!(
+            (categories(&files).await, user_names(&files).await),
+            (vec!["X".to_owned()], vec!["Ana".to_owned()])
+        );
     }
 
     #[tokio::test]

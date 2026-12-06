@@ -622,7 +622,7 @@ app-store`, is watched before the reload of the burst of the event that put it t
 was written in it before its watch. A folder not there is watched once it appears; a watch that fails otherwise, as past
 inotify's `max_user_watches`, logs a `WARN`. Once its first watches are in place, or at once when the watcher does not
 start, the thread runs the restart's reload, which reads every value, a `.env.global` written before the watches
-included. A data directory not there at the start is not made, as it is the operator's to mount: the watcher gives up,
+included; a task on the runtime runs it when the thread itself does not start. A data directory not there at the start is not made, as it is the operator's to mount: the watcher gives up,
 logs one `WARN`, the restart's reload still runs, and a change the server does not make is read at the next save, sync
 or restart alone. The thread stops once
 the last `StoreFiles` is dropped.
