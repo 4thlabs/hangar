@@ -67,9 +67,8 @@ impl HangarJobs {
 
     /// Gives `jobs` the crons of the backups of each whole `hangar.yml` that `changes` gives: at once, then at each
     /// change, as the apps are read again: at the watcher's event, or at the next save, sync or restart for a schedule
-    /// edited by hand on a mount that sends no event. A read that fails after a
-    /// whole one, as while the file is written, is told nothing: the crons stay as they were. Ends once the value is
-    /// gone.
+    /// edited by hand on a mount that sends no event. A read that fails after a whole one, as while the file is
+    /// written, is told nothing: the crons stay as they were. Ends once the value is gone.
     async fn follow_backups<R: JobRunner>(
         jobs: Arc<Scheduler<R>>,
         mut changes: Changes<Arc<Config>>,

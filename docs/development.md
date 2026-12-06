@@ -526,9 +526,9 @@ cache, and its load the store's apps and `.env.global`, to resolve the service.
 
 What the server reads of the store it keeps, in `StoreFiles` (`crates/server/src/store_files.rs`): one value each of
 quoll-cache, `hangar.yml` parsed, its users, the variables of `.env.global`, and the store's apps with the `hangar.yml`
-they were read from, with no `expire_after`, quoll-cache's default: loaded at the first read, then kept until a change
-reloads it, never at a request or a call, nor after a time, decided with the maintainer on 2026-12-06 (#324). A change
-is one of four events: the server's own write, `changed()`; the watcher's event, an error or an overflow included; a
+they were read from, with no expiry and no retry: loaded at the first read, then kept until a change reloads it, never
+at a request or a call, nor after a time, decided with the maintainer on 2026-12-06 (#324). A change is one of four
+events: the server's own write, `changed()`; the watcher's event, an error or an overflow included; a
 store sync, even with nothing to pull; a restart. There is no net for a change the watcher misses, as a write through
 another mount of the data directory than the server's, or a watcher that does not start, which logs one `WARN`: it is
 read at the next of these events. `App::with_runtime` builds one, which every state that reads them shares.
@@ -542,10 +542,10 @@ output is masked by the last whole `.env.global`. Before any whole value a reade
 cloned yet declares anything: before the clone, a file not there reads as the defaults, no user and no variable. The
 apps are a value, never an error that carries one, decided with the maintainer on 2026-12-05 (#297): their load lists
 `store/` and `app-installed/` with the `hangar.yml` it reads through the `config` value, its one reader, decided on
-2026-12-05 too: read again at each load of the apps, which a change alone starts, or, when the file is not whole, the
-last whole one, or the defaults while none was read whole and the file is not there or empty. So the apps never go
-back to a `hangar.yml` older than the one they last read, and the crons of the backups see a hand edit as soon as the
-apps do.
+2026-12-05 too: read again at each load of the apps, at their first read and at each change, or, when the file is not
+whole, the last whole one, or the defaults while none was read whole and the file is not there or empty. So the apps
+never go back to a `hangar.yml` older than the one they last read, and the crons of the backups see a hand edit as soon
+as the apps do.
 So an install while `hangar.yml` is written is listed at once, with the last whole categories, and quoll-cache tells
 each change of the apps as for any value. The load fails only when `store/` or `app-installed/` cannot be read, or when
 `hangar.yml` does not parse and was never read whole, `config.unreadable`; quoll-cache then keeps the last apps. An
@@ -556,11 +556,12 @@ the next event's load: the residual the study accepted, its option C, a file wri
 being written, left for later, should such partials show in the field. No reader sees `BeingWritten`. The users follow the rule too, the maintainer's choice: on a parse error the last whole list stands,
 so that a user removed in the same edit as a mistake keeps their access until the file is fixed. A `hangar.yml` broken
 by hand, or deleted while Hangar runs, leaves the last whole one in use, and each load that fails logs a `WARN`; the
-Configuration tab still shows the file as it is written. A value that something follows, `hangar.yml` for the crons
-of the backups and the apps for the stats feed, is loaded again while its last load failed, as quoll-cache tries a
-followed key that fails, its retries spaced 2 s, 4 s and on to 10 minutes, until a load succeeds. A file with no whole
-value yet, as a `hangar.yml` broken at the start, is loaded again at each read, the maintainer's choice of 2026-12-06:
-each request reads the file until its users parse.
+Configuration tab still shows the file as it is written. A load that failed is not tried again on a timer, even for a
+value that something follows, as `hangar.yml` for the crons of the backups: the four values take
+`Policy::fresh(Duration::MAX).retry(Duration::MAX)`, a wait that quoll-cache takes as never, so that its retries, 2 s
+to 10 minutes while the value is followed, never read the file between two events, nor reload one value apart from the
+others. A file with no whole value yet, as a `hangar.yml` broken at the start, is loaded again at each read, the
+maintainer's choice of 2026-12-06: each request reads the file until its users parse.
 
 Every reader takes the value kept, `config()`, `users()`, `env()` or `apps()`, a decision that acts, or that guards a
 secret or an access, as one that shows, decided with the maintainer on 2026-12-06 (#324), reversing #277's rule of a

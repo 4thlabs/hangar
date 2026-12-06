@@ -31,7 +31,7 @@ use hangar_api::ErrorCode;
 use hangar_core::{Config, DataDir, Dotenv, Runtime, Store, StoreApp, StoreError, User};
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
-use quoll_cache::{Cache, Changes};
+use quoll_cache::{Cache, Changes, Policy};
 use tokio::sync::watch;
 
 use crate::Settings;
@@ -117,6 +117,13 @@ struct ConfigFailed(#[source] quoll_cache::Error);
 /// What a load of a file fails with: the store's error, [`BeingWritten`], or the one of a value it waited for.
 pub(crate) type LoadFailure = Box<dyn StdError + Send + Sync>;
 
+/// Each value's policy: kept until a change reloads it, and never loaded again on a timer, a failed load included,
+/// which quoll-cache would otherwise try again every 2 s to 10 minutes while the value is followed, as by the crons of
+/// the backups: a load with no reader starts at an event alone. A read with no whole value kept still loads, so that a
+/// `hangar.yml` broken at the start is read again at each request until it parses. quoll-cache takes a wait of 100
+/// years or more as never.
+const KEPT: Policy = Policy::fresh(Duration::MAX).retry(Duration::MAX);
+
 /// How long the watcher's events are gathered into one reload: git writes hundreds of files in a pull.
 const BURST: Duration = Duration::from_millis(100);
 
@@ -158,20 +165,22 @@ impl StoreFiles {
 
     /// The four values of `store`'s files, none read yet.
     fn values(store: &Arc<Store<Runtime>>) -> Values {
-        let config: Cache<Arc<Config>> =
-            Cache::builder()
-                .source(store)
-                .build(|store: Arc<Store<Runtime>>, _| async move {
-                    Ok::<_, LoadFailure>(Arc::new(Self::read_config(&store).await?))
-                });
+        let config: Cache<Arc<Config>> = Cache::builder().source(store).expire_after(KEPT).build(
+            |store: Arc<Store<Runtime>>, _| async move {
+                Ok::<_, LoadFailure>(Arc::new(Self::read_config(&store).await?))
+            },
+        );
         let users: Cache<Arc<[User]>> = Cache::builder()
             .source(store)
+            .expire_after(KEPT)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_users(&store).await });
         let env: Cache<Arc<BTreeMap<String, String>>> = Cache::builder()
             .source(store)
+            .expire_after(KEPT)
             .build(|store: Arc<Store<Runtime>>, _| async move { Self::read_env(&store).await });
         let apps: Cache<Arc<Apps>> = Cache::builder()
             .source(&(Arc::clone(store), config.clone()))
+            .expire_after(KEPT)
             .build(
                 |(store, config): (Arc<Store<Runtime>>, Cache<Arc<Config>>), _| async move {
                     Self::read_apps(&store, &config).await
@@ -228,8 +237,8 @@ impl StoreFiles {
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
     }
 
-    /// The store's apps, with the `hangar.yml` they are read from, through `config`, its one reader: read again at
-    /// each load of the apps, which a change alone starts, so that the apps are current with it and `config` with
+    /// The store's apps, with the `hangar.yml` they are read from, through `config`, its one reader: read again at each
+    /// load of the apps, at their first read and at each change, so that the apps are current with it and `config` with
     /// them, or, while the file is not whole, not there, empty or not parsing, the one `config` serves: its last whole
     /// one, or the defaults while none was read whole and the file is not there or empty. The apps are a value either
     /// way, current with `store/` and `app-installed/`. An app the store shares is no app. `store/` is listed whenever
@@ -596,7 +605,7 @@ impl Watch {
         };
 
         // A data directory not there is not made, which is the operator's to mount: the watcher gives up, logged once,
-        // and each value is read again once it is no longer fresh.
+        // and a change the server does not make is read at the next save, sync or restart.
         if let Err(error) = watcher.watch(&folders.root, RecursiveMode::NonRecursive) {
             return Self::not_watched(&error);
         }
@@ -885,6 +894,57 @@ pub(crate) mod tests {
         files.changed().await;
 
         assert_eq!(categories(&files).await, ["Late"]);
+    }
+
+    /// Asserts that `check` holds for 300 ms of real time, asked every 20 ms, naming `what`: on a clock paused, Tokio
+    /// moves it on meanwhile, so that a timer of any length would have fired.
+    async fn kept<F, Fut>(what: &str, mut check: F)
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = bool>,
+    {
+        let until = std::time::Instant::now() + Duration::from_millis(300);
+
+        while std::time::Instant::now() < until {
+            assert!(check().await, "{what} changed with no event");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reads_no_fix_of_a_broken_hangar_yml_with_no_event_while_it_is_followed() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = dir.path().join("app-store");
+        let file = store.join("config/hangar.yml");
+
+        std::fs::create_dir_all(store.join(".git")).expect("created");
+        write_config(&store, "Before");
+
+        let files = unwatched(&dir);
+        // Followed, as by the crons of the backups and the stats feed.
+        let mut config = files.config_changes();
+        let mut apps = files.apps_changes();
+
+        assert!(config.next().await.expect("a state").is_ok());
+        assert!(apps.next().await.expect("a state").is_ok());
+
+        // Broken by hand, its event seen: its loads fail, the last whole values stand.
+        std::fs::write(&file, "categories:\n  - { name: Cut").expect("written");
+        files.changed().await;
+
+        // Then fixed, with no event seen: no timer reads it, whatever the time.
+        write_config(&store, "After");
+        tokio::time::advance(Duration::from_secs(24 * 60 * 60)).await;
+
+        kept("hangar.yml", || async {
+            categories(&files).await == ["Before"]
+        })
+        .await;
+
+        // As a sync, or the next save, says it.
+        files.changed().await;
+
+        assert_eq!(categories(&files).await, ["After"]);
     }
 
     /// The store's files of the data directory at `dir`, not watched, as on a mount that sends no event.
