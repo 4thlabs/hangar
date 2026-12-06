@@ -148,7 +148,9 @@ All notable changes to Hangar are written in this file. The format follows
   or an editor over SSH, is seen within moments, and a backup's `schedule` edited by hand starts its cron, as a save
   does; its own writes are read at once. Every reader takes what the server keeps, sign-in and the sessions, the masking
   of compose's and a deploy's output, a backup, a compose batch, the update of the apps, an install and an uninstall
-  included: no request and no call reads the files, a token refused neither. A change the watcher misses, as a write
+  included: no request and no call reads the files once a whole one of each is kept, a token refused neither; while
+  none is, as for a `hangar.yml` broken at the start or a store cloned with no `.env.global`, each read tries the file
+  again. A change the watcher misses, as a write
   through another mount of the data directory than Hangar's, or one made while the watcher did not start, which the log
   says, is read at the next save, store sync or restart: sync the store to revoke a token or a user at once. A file is
   read whole or not at all: while it is not there, empty or does not parse, as git leaves `hangar.yml` in a pull and an

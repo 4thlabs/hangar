@@ -526,10 +526,13 @@ cache, and its load the store's apps and `.env.global`, to resolve the service.
 
 What the server reads of the store it keeps, in `StoreFiles` (`crates/server/src/store_files.rs`): one value each of
 quoll-cache, `hangar.yml` parsed, its users, the variables of `.env.global`, and the store's apps with the `hangar.yml`
-they were read from, with no expiry and no retry: loaded at the first read, then kept until a change reloads it, never
-at a request or a call, nor after a time, decided with the maintainer on 2026-12-06 (#324). A change is one of four
-events: the server's own write, `changed()`; the watcher's event, an error or an overflow included; a
-store sync, even with nothing to pull; a restart. There is no net for a change the watcher misses, as a write through
+they were read from, with no expiry and no retry: read at the start, watched or not, then kept until a change reloads
+it, never after a time, decided with the maintainer on 2026-12-06 (#324). A read loads only a value with none kept, and
+never replaces a kept one, its own or another. A change is one of four events: the server's own write, `changed()`; the
+watcher's burst of events, an error or an overflow included; a store sync, even with nothing to pull; a restart. Each
+runs one reload, `Values::reload()`, the only code that replaces a value, decided with the maintainer on 2026-12-06
+(#324's rethink): `hangar.yml`, its users and `.env.global` together, then the apps, each load awaited. A value derived
+from another goes after it there, and reads it with `get()`. There is no net for a change the watcher misses, as a write through
 another mount of the data directory than the server's, or a watcher that does not start, which logs one `WARN`: it is
 read at the next of these events. `App::with_runtime` builds one, which every state that reads them shares.
 
@@ -541,11 +544,12 @@ last whole value, which every reader gets: the crons keep what they have, a back
 output is masked by the last whole `.env.global`. Before any whole value a reader gets none, and no file of a store not
 cloned yet declares anything: before the clone, a file not there reads as the defaults, no user and no variable. The
 apps are a value, never an error that carries one, decided with the maintainer on 2026-12-05 (#297): their load lists
-`store/` and `app-installed/` with the `hangar.yml` it reads through the `config` value, its one reader, decided on
-2026-12-05 too: read again at each load of the apps, at their first read and at each change, or, when the file is not
-whole, the last whole one, or the defaults while none was read whole and the file is not there or empty. So the apps
-never go back to a `hangar.yml` older than the one they last read, and the crons of the backups see a hand edit as soon
-as the apps do.
+`store/` and `app-installed/` with the `hangar.yml` the `config` value keeps, `config.get()`, which the reload of the
+same event has just replaced, as it reloads `config` before the apps, decided with the maintainer on 2026-12-06 (#324):
+the load of the apps never reads `hangar.yml` again. While the file is not whole, that is the last whole one, or the
+defaults while none was read whole and the file is not there or empty. So the apps rest on the `hangar.yml` of their
+event, never one older than the one they last read, and a page that reads the apps never moves the crons of the
+backups, nor leaves `config` apart from its users.
 So an install while `hangar.yml` is written is listed at once, with the last whole categories, and quoll-cache tells
 each change of the apps as for any value. The load fails only when `store/` or `app-installed/` cannot be read, or when
 `hangar.yml` does not parse and was never read whole, `config.unreadable`; quoll-cache then keeps the last apps. An
@@ -560,12 +564,14 @@ Configuration tab still shows the file as it is written. A load that failed is n
 value that something follows, as `hangar.yml` for the crons of the backups: the four values take
 `Policy::fresh(Duration::MAX).retry(Duration::MAX)`, a wait that quoll-cache takes as never, so that its retries, 2 s
 to 10 minutes while the value is followed, never read the file between two events, nor reload one value apart from the
-others. A file with no whole value yet, as a `hangar.yml` broken at the start, is loaded again at each read, the
-maintainer's choice of 2026-12-06: each request reads the file until its users parse.
+others. A file with no whole value yet is loaded again at each read, the maintainer's choice of 2026-12-06: for a
+`hangar.yml` broken at the start, each request reads the file until its users parse, and for a store cloned with no
+`.env.global`, each read of its variables, a batch's masking or the Environment tab, tries the file until a deploy
+writes it.
 
 Every reader takes the value kept, `config()`, `users()`, `env()` or `apps()`, a decision that acts, or that guards a
 secret or an access, as one that shows, decided with the maintainer on 2026-12-06 (#324), reversing #277's rule of a
-load at each decision: a session's check reads no file, nor does a token refused. A change no event
+load at each decision: once a whole users list is kept, a session's check reads no file, nor does a token refused. A change no event
 told, on a mount that sends none, is then unseen until the next save, sync or restart, a removed token included. An
 install and an uninstall read whether the app is installed from its link on the disk, once per action, which a value
 older than it does not know, and check what they did by it alone. An uninstall reads the app's `compose.yml` as
@@ -590,14 +596,14 @@ over; the stats feed follows the apps' in the same way.
 | compose's check of the apps asked              | the links of `app-installed/`, not a value   |
 
 A reader of both `hangar.yml` and the apps, as the projects' page, the check of the updates, the placements of the
-widgets and a card's route, which finds its widget there, takes them from the one value of the apps, which reads
-`hangar.yml` at its own load and keeps it: two values loaded at different times never give it one newer than the other.
+widgets and a card's route, which finds its widget there, takes them from the one value of the apps, which keeps the
+`hangar.yml` it was read with: two values loaded at different times never give it one newer than the other.
 So a card fails while the apps cannot be read and were never read whole, one that reads no app, as GitHub's or
 Finnhub's, too: one copy of `hangar.yml` for every card, as decided with the maintainer. The core reads the disk for the
 writes it makes.
 
 A change reloads the values, never drops them: a reader is never left waiting for a load, nor with none. The server says
-so of each write it makes, `StoreFiles::changed().await`, which awaits the four reloads, so that the next read sees the
+so of each write it makes, `StoreFiles::changed().await`, which awaits the reload, so that the next read sees the
 write: `StoreState::installed_changed`, which an install, an uninstall, a save of `hangar.yml` and a sync call, the sync
 before its end is published, `StoreState::files_changed`, which a save of `.env.global` and the editor's writes call,
 whatever they answered, and a deploy of a stack, which seeds `.env.global`. And a watcher sees the writers outside it,
@@ -606,16 +612,19 @@ own, watches the data directory, `app-installed/` and `app-store/` itself, not r
 `app-store/` recursive but `.git`, whose objects and refs would take thousands of inotify's watches, never `app-data/`
 nor `app-backups/`. It takes the core kinds of events alone, `EventKindMask::CORE`: notify's default counts each read as
 an event. An event whose every path is inside `app-store/.git`, git's own files, thousands on a pull, is passed over;
-the `.git` folder itself, created or removed, is not. Any other event, an error or a rescan reloads the values once a
-burst of 100 ms is over, quoll-cache's `refresh_after`, on the server's runtime, which the thread enters: the events of
-a pull give one load of each value. A folder of the store that appears, `app-store/`, one of its folders, or
+the `.git` folder itself, created or removed, is not. The thread gathers the other events, an error or a rescan
+included, from the first until 100 ms after it, then runs the same reload as `changed()` and waits for it, on the
+server's runtime, which the thread enters: the events of a pull give one load of each value, and those that come during
+the reload join the next burst. Four windows of quoll-cache's `refresh_after`, one per value, could not load the apps
+after `hangar.yml`. A folder of the store that appears, `app-store/`, one of its folders, or
 `app-installed/`, created, as by a new clone after a `rm -rf`, or renamed into place, as by `mv app-store.bak
-app-store`, is watched within the burst of the event that put it there, so that the reload at its end reads what was
-written in it before its watch. A folder not there is watched once it appears; a watch that fails otherwise, as past
-inotify's `max_user_watches`, logs a `WARN`. Once its first watches are in place, the watcher reloads the values, for a
-`.env.global` written before them. A data directory not there at the start is not made, as it is the operator's to
-mount: the watcher gives up, logs one `WARN`, and a change the server does not make is read at the next save, sync or
-restart alone. The thread stops once
+app-store`, is watched before the reload of the burst of the event that put it there, so that the reload reads what
+was written in it before its watch. A folder not there is watched once it appears; a watch that fails otherwise, as past
+inotify's `max_user_watches`, logs a `WARN`. Once its first watches are in place, or at once when the watcher does not
+start, the thread runs the restart's reload, which reads every value, a `.env.global` written before the watches
+included. A data directory not there at the start is not made, as it is the operator's to mount: the watcher gives up,
+logs one `WARN`, the restart's reload still runs, and a change the server does not make is read at the next save, sync
+or restart alone. The thread stops once
 the last `StoreFiles` is dropped.
 
 Behind a card there is nothing else kept but its service's client: no call. Two cards that name one service, one
