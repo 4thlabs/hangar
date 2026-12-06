@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::Query;
@@ -82,7 +83,7 @@ impl Fixture {
         }
     }
 
-    /// Writes `hangar.yml` again with no user, by hand: the server reads it from the disk at the next call.
+    /// Writes `hangar.yml` again with no user, by hand: the server reads it again at the watcher's event.
     fn remove_users(&self) {
         fs::write(
             self.data.join("app-store/config/hangar.yml"),
@@ -412,7 +413,7 @@ async fn a_tool_called_with_a_token_that_is_no_user_s_is_a_tool_error_of_the_rou
 }
 
 #[tokio::test]
-async fn the_token_of_a_user_removed_from_hangar_yml_is_refused_at_the_next_call() {
+async fn the_token_of_a_user_removed_from_hangar_yml_by_hand_is_refused_once_the_watcher_sees_it() {
     let fixture = Fixture::new();
     let server = fixture.serve(None).await;
 
@@ -425,12 +426,24 @@ async fn the_token_of_a_user_removed_from_hangar_yml_is_refused_at_the_next_call
 
     fixture.remove_users();
 
-    let (is_error, problem) = server
-        .call_with_token("store_status", json!({}), TOKEN)
-        .await
-        .result();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let problem = loop {
+        let (is_error, problem) = server
+            .call_with_token("store_status", json!({}), TOKEN)
+            .await
+            .result();
 
-    assert!(is_error);
+        if is_error {
+            break problem;
+        }
+
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the token is refused within 5 s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+
     assert_eq!(problem["status"], 401);
     assert_eq!(problem["type"], "/problems/auth.unknown_token");
 }

@@ -14,11 +14,11 @@ All notable changes to Hangar are written in this file. The format follows
   `.env.global`, the swarm's join tokens, saving `hangar.yml`, joining or creating a swarm, the widgets, and the page's
   own streams. `/mcp` is always on (#312).
 - A user's token signs in as `Authorization: Bearer <token>`, over HTTP and over `/mcp`, on every route a session
-  reaches but `/api/auth/session`: `hangar.yml` holds its SHA-256, a user's `tokenHash`, 64 hexadecimal digits, read
-  at each request, so that removing it or the user refuses the token at once, unless the same edit leaves a mistake
-  among the users, whose last whole list then stands until the file is fixed. A `tokenHash` malformed, or another
-  user's, refuses the users' list as a wrong user does. A token that is no user's is a 401 `auth.unknown_token`. The
-  session cookie works as before (#313).
+  reaches but `/api/auth/session`: `hangar.yml` holds its SHA-256, a user's `tokenHash`, 64 hexadecimal digits, so
+  that removing it or the user refuses the token once Hangar reads the file again, unless the same edit leaves a
+  mistake among the users, whose last whole list then stands until the file is fixed. A `tokenHash` malformed, or
+  another user's, refuses the users' list as a wrong user does. A token that is no user's is a 401
+  `auth.unknown_token`. The session cookie works as before (#313).
 - `hangar user token` prints a new token, `hgr_` and 32 random bytes, once, and its SHA-256, the `tokenHash` to put
   under a user in `hangar.yml`. Getting started gains a section "Agents (MCP)": how to give the token to Claude Code,
   with `claude mcp add` or `.mcp.json`, what a reverse proxy, an authenticating one included, lets through to `/mcp`,
@@ -146,11 +146,12 @@ All notable changes to Hangar are written in this file. The format follows
   for the dashboard's cards and placements, the store's pages, the Environment tab, the image check, Docker's pages
   and the swarm. It watches the data directory, so that a change made outside it, by the CLI's `hangar store install`,
   git, or an editor over SSH, is seen within moments, and a backup's `schedule` edited by hand starts its cron, as a
-  save does; its own writes are read at once. Each value is read again every 9 minutes, should the watcher miss a
-  change or not start, which the log says. What acts on the files, or guards a secret or an access, reads them on the
-  disk each time: sign-in and the sessions, so that a user removed by hand is refused at their next request; the
-  masking of compose's and a deploy's output, so that a value written in `.env.global` by hand is masked; a backup, a
-  compose batch, the update of the apps, an install and an uninstall. A file is read whole or not at all: while it is
+  save does; its own writes are read at once. Every reader takes what the server keeps, sign-in and the sessions, the
+  masking of compose's and a deploy's output, a backup, a compose batch, the update of the apps, an install and an
+  uninstall included: no request and no call reads the files, a token refused neither. A change the watcher misses,
+  as a write through another mount of the data directory than Hangar's, or one made while the watcher did not start,
+  which the log says, is read at the next save, store sync or restart: sync the store to revoke a token or a user at
+  once. A file is read whole or not at all: while it is
   not there, empty or does not parse, as git leaves `hangar.yml` in a pull and an editor as it saves, the last whole
   one stands for every reader. A store cloned with no `hangar.yml` still lists its apps, and an app whose
   `compose.yml` does not read is left out, as before, the others shown. A pull no longer signs everyone out, drops the
@@ -159,7 +160,7 @@ All notable changes to Hangar are written in this file. The format follows
   stands until the file is fixed, a user removed in the same edit included. Docker's stats follow an app linked or
   unlinked by hand. A key saved in **Settings → Environment** is used from the card's next load, as a kept card is
   served for its `ttl`, and a user removed in **Settings → Configuration** is signed out at their next request; the
-  Configuration tab still shows the file as it is written (#277).
+  Configuration tab still shows the file as it is written (#277, #324).
 
 - The Docker pages, the swarm and the dashboard's cards are read again as they change: each tab follows one stream,
   `POST /api/follow`, which says when the server's value of what the page shows changed, and the page reads it then,

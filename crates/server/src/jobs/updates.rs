@@ -122,11 +122,10 @@ impl Updates {
         &self,
         cancel: &CancellationToken,
     ) -> Result<Option<JobResult>, ErrorCode> {
-        // Read from the disk, or the last whole read: it updates the apps it lists, in the order of `hangar.yml` as
-        // it is.
+        // The kept apps: it updates those it lists, in the order of their `hangar.yml`.
         let store = self
             .files
-            .apps_now()
+            .apps()
             .await
             .map_err(|error| StoreFiles::code(ErrorCode::AppsUnreadable, &error))?;
         let Some(checked) = self.check(&store, cancel).await? else {
@@ -651,7 +650,8 @@ done
     }
 
     #[tokio::test]
-    async fn updates_the_apps_in_the_order_of_hangar_yml_on_the_disk_not_as_it_was_kept() {
+    async fn updates_the_apps_in_the_order_of_the_kept_hangar_yml_an_edit_unseen_at_the_next_change()
+     {
         let fixture = Fixture::new_of(None, false).await;
 
         // Kept: `gamma` first.
@@ -664,14 +664,28 @@ done
         )
         .expect("written");
 
-        fixture
-            .updates
-            .update_apps(&CancellationToken::new())
-            .await
-            .expect("updated")
-            .expect("it tried the apps");
+        let update = || async {
+            fixture
+                .updates
+                .update_apps(&CancellationToken::new())
+                .await
+                .expect("updated")
+                .expect("it tried the apps");
+        };
 
-        assert_eq!(fixture.updated(), ["epsilon", "alpha", "gamma"]);
+        update().await;
+
+        assert_eq!(fixture.updated(), ["gamma", "alpha", "epsilon"], "unseen");
+
+        // As a sync, or the next save, says it.
+        fixture.updates.files.changed().await;
+        update().await;
+
+        assert_eq!(
+            fixture.updated()[3..],
+            ["epsilon", "alpha", "gamma"],
+            "read again"
+        );
     }
 
     #[tokio::test]

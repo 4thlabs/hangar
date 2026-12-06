@@ -155,8 +155,7 @@ impl Backups {
         Err(code)
     }
 
-    /// The backup of `app` that `hangar.yml` declares, read from the disk rather than kept, or the last whole file: a
-    /// run backs up and stops what the file says now.
+    /// The backup of `app` that the kept `hangar.yml` declares, the one its cron follows.
     ///
     /// # Errors
     ///
@@ -164,7 +163,7 @@ impl Backups {
     /// `backups.not_declared` when it declares none.
     pub(crate) async fn declared(&self, app: &str) -> Result<Backup, ErrorCode> {
         self.files
-            .config_now()
+            .config()
             .await
             .map_err(|error| StoreFiles::code(ErrorCode::ConfigUnreadable, &error))?
             .backup(app)
@@ -598,7 +597,7 @@ esac
     }
 
     #[tokio::test]
-    async fn backs_up_as_hangar_yml_declares_it_on_the_disk_not_as_it_was_kept() {
+    async fn backs_up_as_the_kept_hangar_yml_declares_it_an_edit_unseen_at_the_next_change() {
         let fixture = Fixture::new();
         let (backups, _) = fixture.backups_of(0, 0, Backups::TIMEOUT, false).await;
 
@@ -612,8 +611,13 @@ esac
                 .is_some()
         );
 
-        // Taken out by hand, on a mount that sends no event.
+        // Taken out by hand, on a mount that sends no event: still declared, as the cron the jobs follow.
         fs::write(fixture.settings.data_dir.config_file(), "categories: []\n").expect("written");
+
+        assert!(backups.declared("alpha").await.is_ok(), "unseen");
+
+        // As a sync, or the next save, says it.
+        backups.files.changed().await;
 
         assert_eq!(
             backups.back_up("alpha", &CancellationToken::new()).await,

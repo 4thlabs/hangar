@@ -700,7 +700,7 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn finds_a_card_s_widget_in_the_hangar_yml_its_placements_are_listed_from() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let file = dir.path().join("app-store/config/hangar.yml");
@@ -712,7 +712,8 @@ mod tests {
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("created");
         write("{ type: miniflux-entries, column: 1 }");
 
-        // Not watched, as on a mount that sends no event: each value is kept its 10 minutes from its own load.
+        // Not watched, as on a mount that sends no event: each value is kept until a change, the apps' first load
+        // reading `hangar.yml` again.
         let files = StoreFiles::unwatched(Store::new(
             String::new(),
             DataDir::new(dir.path()).expect("a data directory"),
@@ -735,12 +736,8 @@ mod tests {
 
         files.config().await.expect("read");
         write("{ type: github-releases, column: 1, repositories: [a/b] }");
-        tokio::time::advance(Duration::from_secs(5 * 60)).await;
 
         let listed = files.apps().await.expect("read");
-
-        // Past the 10 minutes of the value of `hangar.yml`, within those of the apps'.
-        tokio::time::advance(Duration::from_secs(6 * 60)).await;
 
         for placement in super::Placement::all(listed.config.widgets.clone()) {
             assert!(

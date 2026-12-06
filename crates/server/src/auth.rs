@@ -154,7 +154,7 @@ impl Auth {
         })
     }
 
-    /// The user of `hangar.yml` now whose `tokenHash` is the hash of `token`, with no session.
+    /// The user of the kept `hangar.yml` whose `tokenHash` is the hash of `token`, with no session.
     pub(crate) async fn signed_in_by_token(&self, token: &str) -> quoll::Result<SignedIn> {
         let hash = TokenHash::of(token);
         let users = self.users.current().await;

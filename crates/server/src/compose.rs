@@ -93,10 +93,10 @@ impl ComposeState {
         self.require_installed(apps).await?;
 
         let claim = self.locks.claim_batch(apps.iter().map(String::as_str))?;
-        // Read from the disk, as the apps it checks: the batch runs in the order of `hangar.yml` as it is.
+        // The kept `hangar.yml`: the batch runs in its order.
         let config = self
             .files
-            .config_now()
+            .config()
             .await
             .map_err(|error| StoreFiles::failure(ErrorCode::ConfigUnreadable, &error))?;
         let secrets = self.secrets().await;
@@ -166,9 +166,9 @@ impl ComposeState {
     /// The values a batch's output may echo, which the page must not see: those of `.env.global`, as it is when the
     /// batch starts, and of the server's environment.
     async fn secrets(&self) -> Secrets {
-        // Read from the disk, or the last whole file: a secret added by hand is masked whether or not the watcher saw
-        // it, and a file being written masks what it did.
-        let variables = self.files.env_now().await.unwrap_or_else(|error| {
+        // The kept file, its last whole one while it is written: a secret added by hand is masked once it is read
+        // again, at the watcher's event, or at the next save, sync or restart.
+        let variables = self.files.env().await.unwrap_or_else(|error| {
             tracing::warn!(
                 error = %Failure::chain(&error),
                 "could not read .env.global: the output of a batch is masked of the server's environment alone"
@@ -461,7 +461,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn runs_a_batch_in_the_order_of_hangar_yml_on_the_disk_not_as_it_was_kept() {
+    async fn runs_a_batch_in_the_order_of_the_kept_hangar_yml_an_edit_unseen_at_the_next_change() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let state = state_of(&dir, false).await;
         let action = ComposeAction::Restart;
@@ -476,24 +476,45 @@ mod tests {
         )
         .expect("written");
 
-        let kept = state
-            .start(action, &["alpha".to_owned(), "gamma".to_owned()])
-            .await
-            .expect("started");
+        // The apps of a batch, the last first, as its notifications are filed.
+        let run = || async {
+            let kept = state
+                .start(action, &["alpha".to_owned(), "gamma".to_owned()])
+                .await
+                .expect("started");
 
-        kept.ended().await;
+            kept.ended().await;
 
-        let filed: Vec<_> = state
-            .notifier
-            .recent()
-            .notifications
-            .into_iter()
-            .map(|filed| filed.message)
-            .collect();
+            state
+                .notifier
+                .recent()
+                .notifications
+                .into_iter()
+                .take(2)
+                .map(|filed| filed.message)
+                .collect::<Vec<_>>()
+        };
 
-        // The newest first: `gamma`, last.
+        // Unseen: `gamma` first, `alpha` last.
         assert_eq!(
-            filed,
+            run().await,
+            [
+                NotificationMessage::ComposeFailed {
+                    project: "alpha".to_owned(),
+                    action,
+                },
+                NotificationMessage::ComposeSucceeded {
+                    project: "gamma".to_owned(),
+                    action,
+                },
+            ]
+        );
+
+        // As a sync, or the next save, says it: `gamma`, last.
+        state.files.changed().await;
+
+        assert_eq!(
+            run().await,
             [
                 NotificationMessage::ComposeSucceeded {
                     project: "gamma".to_owned(),
@@ -508,7 +529,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn masks_a_secret_added_to_env_global_by_hand_unseen() {
+    async fn masks_a_secret_added_to_env_global_by_hand_unseen_at_the_next_change_alone() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let state = state_of(&dir, false).await;
         let env = dir.path().join("data/.env.global");
@@ -517,13 +538,20 @@ mod tests {
         // Kept, with the first secret alone.
         state.files.env().await.expect("read");
 
-        // Added by hand, on a mount that sends no event.
+        // Added by hand, on a mount that sends no event: a batch masks what the server keeps.
         std::fs::write(&env, "TOKEN=first-secret\nPASSWORD=added-by-hand\n").expect("written");
 
-        let secrets = state.secrets().await;
+        assert_eq!(
+            state.secrets().await.mask("first-secret added-by-hand"),
+            "*** added-by-hand",
+            "unseen"
+        );
+
+        // As a sync, or the next save, says it.
+        state.files.changed().await;
 
         assert_eq!(
-            secrets.mask("first-secret added-by-hand"),
+            state.secrets().await.mask("first-secret added-by-hand"),
             "*** ***",
             "both masked"
         );
@@ -543,8 +571,10 @@ mod tests {
             "token=***"
         );
 
-        // Truncated, as an editor saves it in place, then not there, with no event seen: a batch starts.
+        // Truncated, as an editor saves it in place, then not there, each read again as at the watcher's event: a
+        // batch starts.
         std::fs::write(&env, "").expect("written");
+        state.files.changed().await;
         assert_eq!(
             state.secrets().await.mask("token=s3cr3t-t0ken"),
             "token=***",
@@ -552,6 +582,7 @@ mod tests {
         );
 
         std::fs::remove_file(&env).expect("removed");
+        state.files.changed().await;
         assert_eq!(
             state.secrets().await.mask("token=s3cr3t-t0ken"),
             "token=***",
