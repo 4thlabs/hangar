@@ -864,6 +864,94 @@ async fn a_token_does_not_open_the_session_route() {
     );
 }
 
+/// Bo's token, whose hash Hangar's environment gives, as `BO_TOKEN_HASH` or in the file of `BO_TOKEN_HASH_FILE`.
+const BO_TOKEN: &str = "hgr_bo-token";
+
+#[tokio::test]
+async fn a_token_whose_hash_the_environment_gives_reaches_a_route_that_takes_a_session() {
+    let dir = data_dir();
+    let secrets = tempfile::tempdir().expect("a temporary directory");
+    let hash = TokenHash::of(BO_TOKEN).to_string();
+    let file = secrets.path().join("bo_token_hash");
+
+    std::fs::write(&file, format!("{hash}\n")).expect("written");
+
+    let file = file.display().to_string();
+
+    for variable in [("BO_TOKEN_HASH", &hash), ("BO_TOKEN_HASH_FILE", &file)] {
+        let url = serve_with_hashes(dir.path(), &[(variable.0, variable.1.as_str())]).await;
+
+        assert_eq!(
+            with_token(&url, "/api/config", BO_TOKEN).await.status(),
+            StatusCode::OK,
+            "{}",
+            variable.0
+        );
+        assert_eq!(
+            with_token(&url, "/api/config", TOKEN).await.status(),
+            StatusCode::OK,
+            "Ana's own, from hangar.yml, too"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_token_hash_of_hangar_yml_wins_over_the_environment_s() {
+    let dir = data_dir();
+    let url = serve_with_hashes(
+        dir.path(),
+        &[("ANA_TOKEN_HASH", &TokenHash::of(BO_TOKEN).to_string())],
+    )
+    .await;
+
+    assert_eq!(
+        with_token(&url, "/api/config", TOKEN).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        with_token(&url, "/api/config", BO_TOKEN).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn nobody_signs_in_while_a_token_hash_of_the_environment_that_a_user_takes_is_wrong() {
+    let dir = data_dir();
+    let secrets = tempfile::tempdir().expect("a temporary directory");
+    let hash = TokenHash::of(BO_TOKEN).to_string();
+    let file = secrets.path().join("bo_token_hash");
+
+    std::fs::write(&file, &hash).expect("written");
+
+    let file = file.display().to_string();
+    let missing = secrets.path().join("missing").display().to_string();
+    let ana_s = TokenHash::of(TOKEN).to_string();
+    let cases: [&[(&str, &str)]; 4] = [
+        &[("BO_TOKEN_HASH", &hash), ("BO_TOKEN_HASH_FILE", &file)],
+        &[("BO_TOKEN_HASH", "3f2a")],
+        &[("BO_TOKEN_HASH_FILE", &missing)],
+        // Ana's, which hangar.yml gives her.
+        &[("BO_TOKEN_HASH", &ana_s)],
+    ];
+
+    for hashes in cases {
+        let url = serve_with_hashes(dir.path(), hashes).await;
+
+        assert_eq!(
+            with_token(&url, "/api/config", TOKEN).await.status(),
+            StatusCode::UNAUTHORIZED,
+            "{hashes:?}"
+        );
+        assert_eq!(
+            login(&url, "ana@example.com", "correct horse")
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED,
+            "{hashes:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn signing_out_clears_the_cookie() {
     let dir = data_dir();

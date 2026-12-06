@@ -284,13 +284,13 @@ users:
     oidcSubject: "248289761001" # signs in through the identity provider, by this subject alone
 ```
 
-| Field          | Type   | Default | Description                                                                          |
-| -------------- | ------ | ------- | ------------------------------------------------------------------------------------ |
-| `name`         | string | —       | The name the page shows, which names the user's `<NAME>_PASSWORD_HASH` too.          |
-| `email`        | string | —       | The email the user signs in with, whatever its case. Each email appears once.        |
-| `passwordHash` | string | none    | The argon2id hash `hangar user hash` prints. It wins over `<NAME>_PASSWORD_HASH`.    |
-| `oidcSubject`  | string | none    | The subject (`sub`) the identity provider gives the user. Each subject appears once. |
-| `tokenHash`    | string | none    | The SHA-256 of the user's token, 64 hexadecimal digits. Each hash appears once.      |
+| Field          | Type   | Default | Description                                                                                                       |
+| -------------- | ------ | ------- | ----------------------------------------------------------------------------------------------------------------- |
+| `name`         | string | —       | The name the page shows, which names the user's `<NAME>_PASSWORD_HASH` and `<NAME>_TOKEN_HASH` too.               |
+| `email`        | string | —       | The email the user signs in with, whatever its case. Each email appears once.                                     |
+| `passwordHash` | string | none    | The argon2id hash `hangar user hash` prints. It wins over `<NAME>_PASSWORD_HASH`.                                 |
+| `oidcSubject`  | string | none    | The subject (`sub`) the identity provider gives the user. Each subject appears once.                              |
+| `tokenHash`    | string | none    | The SHA-256 of the user's token, 64 hexadecimal digits. Each hash appears once. It wins over `<NAME>_TOKEN_HASH`. |
 
 `hangar user hash` asks the password twice and prints its hash. A password is 8 to 128 characters long, and its hash
 argon2id with the costs `hangar user hash` gives every hash (`m=19456,t=2,p=1`): a hash of other costs is refused, so
@@ -327,7 +327,7 @@ each sign-in and each request, against the users Hangar keeps.
 A hash of the environment is checked as the file's is. While one that a user takes is wrong, the server signs
 nobody in, and its log names the variable, and the file for a `_FILE` that cannot be read or holds no hash. So too
 when two users with no `passwordHash` have names that give the same variable, and the environment sets it: give one of
-them a `passwordHash`, or another name.
+them a `passwordHash`, or another name. A token's hash in the environment follows the same rules, below.
 
 The identity provider, when the server has one (see [development](development.md#signing-in)),
 signs in only a user this list references: the one whose `oidcSubject` is the subject it gives,
@@ -342,6 +342,18 @@ takes the request as the user's whose `tokenHash` is the token's SHA-256, on eve
 listed twice is. Removing the `tokenHash`, or the user, refuses the token once Hangar reads the file again, with no
 restart, as long as the users still parse: an edit that also leaves a mistake among them keeps the last whole list,
 and the old token with it, until the file is fixed. A token changed leaves the user's sessions open.
+
+The token's hash can also stay out of the store, in Hangar's own environment, as the password's hash can:
+`<NAME>_TOKEN_HASH`, `<NAME>` written as for `<NAME>_PASSWORD_HASH`, or a Docker secret that `<NAME>_TOKEN_HASH_FILE`
+names, as `THOMAS_TOKEN_HASH_FILE=/run/secrets/thomas_token_hash`. It needs no quotes, as it holds no `$`. A
+`tokenHash` in the file wins over it. The rules are the password's: the variable or its `_FILE`, not both, read when
+Hangar starts, so that a new or removed one takes a restart; one that is wrong signs nobody in, and so does one that
+is another user's too, from the file or the environment, the log naming the variable. Removing or renaming the user
+in `hangar.yml` refuses the token with no restart, and a user of that name added later takes the variable again.
+
+```sh
+THOMAS_TOKEN_HASH=3f2a…
+```
 
 Hangar keeps the users in memory, and reads `hangar.yml` again when it changes: at once when you save it in
 **Settings → Configuration**, and about 100 ms after it is written by hand, by git or by a store installed with the

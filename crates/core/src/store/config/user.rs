@@ -1,8 +1,8 @@
 //! The `users:` of `hangar.yml`: who may sign in to Hangar's server, by password or through its OpenID Connect
 //! provider. There are no roles: a user may do everything, as with the Waku version's one account.
 //!
-//! A user's hash may also come from Hangar's own environment, which [`UserHashes`] reads, so that it stays out
-//! of the store's history.
+//! A user's password hash and token hash may also come from Hangar's own environment, which [`UserHashes`] reads,
+//! so that they stay out of the store's history.
 
 mod user_hashes;
 
@@ -31,8 +31,9 @@ pub struct User {
     /// The subject, `sub`, the provider gives the user, from `oidcSubject`. Set, the provider signs the user in by it
     /// alone, whatever the email it gives.
     pub oidc_subject: Option<String>,
-    /// The hash of the token the user signs in with as `Authorization: Bearer`, from `tokenHash`; `None`, no token
-    /// signs the user in.
+    /// The hash of the token the user signs in with as `Authorization: Bearer`, from `tokenHash`, or else from
+    /// [`token_variable`](Self::token_variable) once [`UserHashes::fill`] has read it; `None`, no token signs the
+    /// user in.
     pub token_hash: Option<TokenHash>,
 }
 
@@ -69,7 +70,7 @@ impl User {
         Ok(users)
     }
 
-    /// The variable of Hangar's environment that gives the user's hash when `hangar.yml` gives none:
+    /// The variable of Hangar's environment that gives the user's password hash when `hangar.yml` gives none:
     /// `<NAME>_PASSWORD_HASH`, the name in upper case, each character that is not an ASCII letter or digit written
     /// `_`.
     ///
@@ -82,6 +83,27 @@ impl User {
     /// # Ok::<(), hangar_core::ConfigError>(())
     /// ```
     pub fn password_variable(&self) -> String {
+        self.variable(UserHashes::PASSWORD_SUFFIX)
+    }
+
+    /// The variable of Hangar's environment that gives the user's token hash when `hangar.yml` gives none:
+    /// `<NAME>_TOKEN_HASH`, `<NAME>` written as in [`password_variable`](Self::password_variable).
+    ///
+    /// ```
+    /// use hangar_core::User;
+    ///
+    /// let users = User::list("users:\n  - { name: Ana Maria, email: ana@example.com }\n")?;
+    ///
+    /// assert_eq!(users[0].token_variable(), "ANA_MARIA_TOKEN_HASH");
+    /// # Ok::<(), hangar_core::ConfigError>(())
+    /// ```
+    pub fn token_variable(&self) -> String {
+        self.variable(UserHashes::TOKEN_SUFFIX)
+    }
+
+    /// The variable of Hangar's environment named by the user's name, in upper case, each character that is not an
+    /// ASCII letter or digit written `_`, then `suffix`.
+    fn variable(&self, suffix: &str) -> String {
         let name: String = self
             .name
             .chars()
@@ -94,7 +116,7 @@ impl User {
             })
             .collect();
 
-        format!("{name}{}", UserHashes::PASSWORD_SUFFIX)
+        format!("{name}{suffix}")
     }
 
     /// Whether `email` is this user's, whatever its case.
@@ -397,6 +419,19 @@ mod tests {
             let users = User::list(&source).expect("the users are valid");
 
             assert_eq!(users[0].password_variable(), variable, "{name}");
+        }
+    }
+
+    #[test]
+    fn names_the_variable_of_a_token_hash_as_the_one_of_a_password_hash() {
+        for (name, variable) in [
+            ("Thomas", "THOMAS_TOKEN_HASH"),
+            ("Zoé d'Arc-2", "ZO__D_ARC_2_TOKEN_HASH"),
+        ] {
+            let source = format!("users:\n  - {{ name: \"{name}\", email: ana@example.com }}\n");
+            let users = User::list(&source).expect("the users are valid");
+
+            assert_eq!(users[0].token_variable(), variable, "{name}");
         }
     }
 
