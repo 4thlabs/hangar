@@ -7,9 +7,7 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
-use hangar_core::{
-    DataDir, Environment, PasswordHashes, StoreError, VariableFileError, VariableValue,
-};
+use hangar_core::{DataDir, Environment, StoreError, UserHashes, VariableFileError, VariableValue};
 
 pub use auth::{AuthSettings, OidcSettings};
 
@@ -80,7 +78,7 @@ pub struct Settings {
     /// files are read once, at the start: the server is restarted after one changes. Read by
     /// [`from_environment`](Self::from_environment), not by [`read`](Self::read), which leaves none, as a test may set
     /// its own.
-    pub password_hashes: PasswordHashes,
+    pub user_hashes: UserHashes,
 }
 
 impl Settings {
@@ -127,7 +125,7 @@ impl Settings {
     pub fn from_environment(environment: &Environment) -> Result<Self, SettingsError> {
         Ok(Self {
             hostname: Environment::hostname(),
-            password_hashes: PasswordHashes::from_environment(environment),
+            user_hashes: UserHashes::from_environment(environment),
             ..Self::read(|name| environment.variable(name))?
         })
     }
@@ -196,7 +194,7 @@ impl Settings {
                 page,
                 auth,
                 hostname: None,
-                password_hashes: PasswordHashes::default(),
+                user_hashes: UserHashes::default(),
             }),
             (
                 host,

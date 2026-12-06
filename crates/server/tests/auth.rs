@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cookie::{Cookie, CookieJar, Key};
-use hangar_core::{DataDir, PasswordHash, PasswordHashes, TokenHash};
+use hangar_core::{DataDir, PasswordHash, TokenHash, UserHashes};
 use hangar_server::{App, Settings};
 use http::StatusCode;
 use http::header::{
@@ -70,7 +70,7 @@ async fn serve(root: &Path) -> String {
 
 /// Serves the server of the data directory at `root`, its page at `page_url`, on port 0, and gives its URL.
 async fn serve_at(root: &Path, page_url: &str) -> String {
-    serve_with(root, page_url, PasswordHashes::default()).await
+    serve_with(root, page_url, UserHashes::default()).await
 }
 
 /// Serves the server of the data directory at `root` on port 0, its environment giving the hashes of `hashes`, and
@@ -79,14 +79,14 @@ async fn serve_with_hashes(root: &Path, hashes: &[(&str, &str)]) -> String {
     serve_with(
         root,
         URL,
-        PasswordHashes::from_variables(hashes.iter().copied()),
+        UserHashes::from_variables(hashes.iter().copied()),
     )
     .await
 }
 
 /// Serves the server of the data directory at `root`, its page at `page_url` and the hashes of its environment
 /// `hashes`, on port 0, and gives its URL.
-async fn serve_with(root: &Path, page_url: &str, hashes: PasswordHashes) -> String {
+async fn serve_with(root: &Path, page_url: &str, hashes: UserHashes) -> String {
     let page_url = page_url.to_owned();
     let root = root.to_str().expect("a UTF-8 path").to_owned();
     let settings = Settings::read(|name| match name {
@@ -99,7 +99,7 @@ async fn serve_with(root: &Path, page_url: &str, hashes: PasswordHashes) -> Stri
     })
     .expect("the settings are valid");
     let settings = Settings {
-        password_hashes: hashes,
+        user_hashes: hashes,
         ..settings
     };
     let router = hangar_server::server(&settings).into_router(

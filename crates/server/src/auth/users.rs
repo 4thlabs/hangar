@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use hangar_core::{PasswordHashes, User};
+use hangar_core::{User, UserHashes};
 
 use crate::store_files::StoreFiles;
 
@@ -27,12 +27,12 @@ use crate::store_files::StoreFiles;
 #[derive(Debug)]
 pub(crate) struct Users {
     files: StoreFiles,
-    hashes: PasswordHashes,
+    hashes: UserHashes,
 }
 
 impl Users {
     /// The users of the `hangar.yml` of `files`, with the hashes of `hashes`, read from the environment at the start.
-    pub(crate) fn new(files: StoreFiles, hashes: PasswordHashes) -> Self {
+    pub(crate) fn new(files: StoreFiles, hashes: UserHashes) -> Self {
         Self { files, hashes }
     }
 
@@ -74,7 +74,7 @@ impl Users {
 
 #[cfg(test)]
 mod tests {
-    use hangar_core::{DataDir, PasswordHash, PasswordHashes, Runtime, Store, TokenHash};
+    use hangar_core::{DataDir, PasswordHash, Runtime, Store, TokenHash, UserHashes};
 
     use super::Users;
     use crate::store_files::StoreFiles;
@@ -90,11 +90,11 @@ mod tests {
 
     /// The users of the data directory at `dir`.
     fn users(dir: &tempfile::TempDir) -> Users {
-        with_hashes(dir, PasswordHashes::default())
+        with_hashes(dir, UserHashes::default())
     }
 
     /// The users of the data directory at `dir`, with the hashes of `hashes`.
-    fn with_hashes(dir: &tempfile::TempDir, hashes: PasswordHashes) -> Users {
+    fn with_hashes(dir: &tempfile::TempDir, hashes: UserHashes) -> Users {
         Users::new(files(dir), hashes)
     }
 
@@ -175,7 +175,7 @@ mod tests {
 
         let data_dir = DataDir::new(dir.path()).expect("a data directory");
         let files = StoreFiles::new(Store::new(String::new(), data_dir, Runtime::new()));
-        let users = Users::new(files.clone(), PasswordHashes::default());
+        let users = Users::new(files.clone(), UserHashes::default());
 
         files.watching().await;
         assert!(takes_the_token(&users).await);
@@ -319,7 +319,7 @@ mod tests {
         let hash = PasswordHash::new("correct horse").expect("hashed");
         let users = with_hashes(
             &dir,
-            PasswordHashes::from_variables([("ANA_PASSWORD_HASH", hash.to_string())]),
+            UserHashes::from_variables([("ANA_PASSWORD_HASH", hash.to_string())]),
         );
 
         write(
@@ -340,7 +340,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let users = with_hashes(
             &dir,
-            PasswordHashes::from_variables([("BO_PASSWORD_HASH", "$v=19$m=19456")]),
+            UserHashes::from_variables([("BO_PASSWORD_HASH", "$v=19$m=19456")]),
         );
         let hash = PasswordHash::new("correct horse").expect("hashed");
 

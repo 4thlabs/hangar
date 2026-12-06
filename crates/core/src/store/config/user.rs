@@ -1,10 +1,10 @@
 //! The `users:` of `hangar.yml`: who may sign in to Hangar's server, by password or through its OpenID Connect
 //! provider. There are no roles: a user may do everything, as with the Waku version's one account.
 //!
-//! A user's hash may also come from Hangar's own environment, which [`PasswordHashes`] reads, so that it stays out
+//! A user's hash may also come from Hangar's own environment, which [`UserHashes`] reads, so that it stays out
 //! of the store's history.
 
-mod password_hashes;
+mod user_hashes;
 
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
@@ -14,7 +14,7 @@ use super::ConfigError;
 use super::rules::{List, NonEmpty, present};
 use crate::{PasswordError, PasswordHash, TokenHash, TokenHashError};
 
-pub use password_hashes::{PasswordHashError, PasswordHashes};
+pub use user_hashes::{PasswordHashError, UserHashes};
 
 /// Someone who may sign in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +26,7 @@ pub struct User {
     /// with no [`oidc_subject`](Self::oidc_subject). Compared without regard to case.
     pub email: String,
     /// The hash of the password, from `passwordHash`, or else from [`password_variable`](Self::password_variable)
-    /// once [`PasswordHashes::fill`] has read it; `None`, the user signs in through the provider alone.
+    /// once [`UserHashes::fill`] has read it; `None`, the user signs in through the provider alone.
     pub password_hash: Option<PasswordHash>,
     /// The subject, `sub`, the provider gives the user, from `oidcSubject`. Set, the provider signs the user in by it
     /// alone, whatever the email it gives.
@@ -94,7 +94,7 @@ impl User {
             })
             .collect();
 
-        format!("{name}{}", PasswordHashes::SUFFIX)
+        format!("{name}{}", UserHashes::PASSWORD_SUFFIX)
     }
 
     /// Whether `email` is this user's, whatever its case.

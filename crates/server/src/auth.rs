@@ -63,7 +63,7 @@ impl Auth {
     pub(crate) fn new(settings: &Settings, files: StoreFiles) -> Self {
         Self {
             cookies: Cookies::new(settings.auth.secret.expose(), settings.auth.is_https()),
-            users: Users::new(files, settings.password_hashes.clone()),
+            users: Users::new(files, settings.user_hashes.clone()),
             failures: FailedSignIns::default(),
             checks: Semaphore::new(Self::CONCURRENT_CHECKS),
             oidc: settings.auth.oidc.clone().map(Oidc::new),
