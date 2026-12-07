@@ -48,7 +48,7 @@ describe("CodeEditorBox", () => {
 
   it("keeps the editor's box, a Pending of the size given, its loader past the page's delay, while its file is read", () => {
     const { container } = render(
-      <CodeEditorBox defaultValue={undefined} label="Reading .env…" onChange={() => {}} className="h-[50vh]" />,
+      <CodeEditorBox defaultValue={undefined} label="Reading .env…" onChange={() => {}} className="h-[50vh]" page />,
     );
 
     const places = Array.from(container.querySelectorAll("[data-slot=pending]"), place => [...place.classList]);
@@ -58,5 +58,11 @@ describe("CodeEditorBox", () => {
     // A part of the app editor, a page made only of parts: its loader waits the page's delay (#351).
     expect(screen.getByRole("status").classList.contains("delay-loader")).toBe(true);
     expect(container.querySelector(".cm-content")).toBeNull();
+  });
+
+  it("shows its loader at once by default, as a component's", () => {
+    render(<CodeEditorBox defaultValue={undefined} label="Reading .env…" onChange={() => {}} className="h-[50vh]" />);
+
+    expect(screen.getByRole("status").classList.contains("delay-loader")).toBe(false);
   });
 });

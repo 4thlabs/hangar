@@ -113,7 +113,9 @@ function EditApp({ id }: { id: string }) {
         <AppEditor
           id={id}
           read={read}
-          aside={<ServicesPanel live={live} selection={{ expanded, revealed: revealedInPanel, onSelect: selectRow }} />}
+          aside={
+            <ServicesPanel live={live} selection={{ expanded, revealed: revealedInPanel, onSelect: selectRow }} page />
+          }
           serviceMarks={serviceMarks(live)}
           serviceLinks={{ revealed: revealedInFile, onMarkSelect: selectMark }}
         />
