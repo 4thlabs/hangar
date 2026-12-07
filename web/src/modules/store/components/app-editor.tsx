@@ -110,6 +110,8 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
             key={files.selectedPath}
             defaultValue={isEditorShown ? files.selectedDraft : undefined}
             label={m.store_editor_reading_file({ path: files.selectedPath })}
+            // A part of the editor, a page made only of parts: its wait keeps the page's delay (#351).
+            page
             onChange={files.updateDraft}
             className={editorBox}
             // Read once, as the editor mounts: the marks of that moment, then each set by the effect above.

@@ -25,7 +25,12 @@ export type ServiceSelection = {
   onSelect: (service: string) => void;
 };
 
-type ServicesPanelProps = { live: LiveProject; selection: ServiceSelection };
+type ServicesPanelProps = {
+  live: LiveProject;
+  selection: ServiceSelection;
+  /** A part of a page waiting for its first read, as the app editor's: its loader waits the page's delay. */
+  page?: boolean;
+};
 
 /**
  * An app's services as Docker runs them, each unfolding into its containers with their usage and their logs, for a
@@ -35,7 +40,7 @@ type ServicesPanelProps = { live: LiveProject; selection: ServiceSelection };
  * A failed read shows why alone, never the services read before it (`live.detail`); an app that is not installed,
  * `docker.unknown_project`, runs nothing and says so.
  */
-export function ServicesPanel({ live, selection }: ServicesPanelProps) {
+export function ServicesPanel({ live, selection, page = false }: ServicesPanelProps) {
   const { query, detail, isNotInstalled } = live;
   const isReading = !query.error && !detail;
 
@@ -79,7 +84,7 @@ export function ServicesPanel({ live, selection }: ServicesPanelProps) {
             </ul>
           )}
         </FadeIn>
-        {isReading && <Pending className="h-7" label={m.apps_services_reading()} page />}
+        {isReading && <Pending className="h-7" label={m.apps_services_reading()} page={page} />}
       </RenderRegion>
     </section>
   );

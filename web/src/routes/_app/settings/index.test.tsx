@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   getConfigReadQueryKey,
   getEnvReadQueryKey,
+  type ConfigSource,
   type EnvChanges,
+  type GlobalVariables,
   type JobRun,
   type SelfUpdateOutcome,
   type SelfUpdateView,
@@ -56,23 +58,34 @@ afterEach(() => {
   cleanup();
 });
 
+/** A read never answered. */
+const never = <T,>() => new Promise<T>(() => {});
+
 describe("/settings", () => {
-  it("waits the page's delay before the loaders of its cards, a page made only of parts", async () => {
+  it.each([
+    ["store", "Reading the store…"],
+    ["env", "Reading the environment…"],
+    ["config", "Reading the configuration…"],
+    ["jobs", "Reading the jobs…"],
+    ["hangar", "Reading Hangar's container…"],
+  ])("waits the page's delay before the loader of its %s card, a page made only of parts", async (tab, words) => {
     // Never answered.
     network.use(
-      getStoreStatusMockHandler(() => new Promise<StoreStatus>(() => {})),
-      getJobsListMockHandler(() => new Promise<JobRun[]>(() => {})),
-      getSelfUpdateStatusMockHandler(() => new Promise<SelfUpdateView>(() => {})),
+      getStoreStatusMockHandler(() => never<StoreStatus>()),
+      getEnvReadMockHandler(() => never<GlobalVariables>()),
+      getConfigReadMockHandler(() => never<ConfigSource>()),
+      getJobsListMockHandler(() => never<JobRun[]>()),
+      getSelfUpdateStatusMockHandler(() => never<SelfUpdateView>()),
     );
 
-    renderAt("/settings");
+    renderAt(`/settings#${tab}`);
 
-    await screen.findByText("Reading the store…");
+    await screen.findByText(words);
 
     // jsdom applies no CSS, so this checks the classes (#351).
     const loaders = Array.from(document.querySelectorAll("[data-slot=pending] > [role=status]"));
 
-    expect(loaders.map(loader => loader.textContent)).toContain("Reading the store…");
+    expect(loaders.map(loader => loader.textContent)).toEqual([words]);
     expect(loaders.filter(loader => !loader.classList.contains("delay-loader"))).toEqual([]);
   });
 
