@@ -227,7 +227,7 @@ function AppsPage() {
             </FadeIn>
           ) : (
             // About the height of the table with three apps: the rows it stands for grow below it, and move nothing.
-            <Pending className="h-40 w-full" label={m.apps_list_reading()} />
+            <Pending className="h-40 w-full" label={m.apps_list_reading()} page />
           )}
         </>
       )}

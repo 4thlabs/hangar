@@ -131,6 +131,11 @@ All notable changes to Hangar are written in this file. The format follows
   place, empty and transparent, and past 600 ms a loader shows, saying what is read. What a page shows, read now or
   already, comes in at once, with no fade (#305). A widget keeps its frame and its title while it reads, and shows its
   content at once (#268).
+- A part of a page that waits, inside a page already shown, shows its loader at once, as Hangar 1.x did: the editor's
+  box while a file is read and its file list, an app's services, the settings cards, a stack's tasks and the swarm's
+  join tokens. Only a page waiting for its first read keeps its place empty for 600 ms before its loader, on `/`,
+  `/apps`, an app's page, `/store` and `/cluster`. A widget that waits shows its frame, its title and one still grey
+  bar at once, as Hangar 1.x did but with no pulse, and no spinner (#351).
 - The logs of the server and of `hangar` show `REDACTED` in place of the credentials of a URL, a sensitive value and a
   `Bearer` token: they write through quoll's `Scrubbed`. A panic is written to the logs too, rather than to stderr as it
   is (#275).

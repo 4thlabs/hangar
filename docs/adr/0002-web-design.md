@@ -430,6 +430,23 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   - Behaviour change, accepted: a failed refetch keeps the stale data, where `/apps` shows the error alone today.
   - `useSuspenseQuery` stays for a page's critical data, awaited by its loader and failed by its route's
     `errorComponent`. None has any today.
+- **Loading, the rule of #268, amended by #351 on the maintainer's decision of 2026-12-07.** While a read waits, its
+  place is a `Pending` (`common/components/pending.tsx`): transparent, of the size of what it will show, with no fill
+  and no pulse, and a loader, a `Spinner` with words that say what is read. #268 decided, in the maintainer's words,
+  "je veux pas voir le squelette sur les pages": a page that waits for its first read shows nothing, then its loader
+  past 600 ms. The maintainer then set its scope: the delay is for the whole page, not for its components. So the
+  main place of a route waiting for its first read, on `/`, `/apps`,
+  `/apps/$project`, `/store` and `/cluster`, passes `page`, and its loader waits the theme's
+  `--animation-delay-loader`, in `styles.css`, in CSS alone. Any other `Pending` is a component's, inside a page
+  already shown, and shows its loader at once, as the Waku version's spinner did: the editor's box and the file tree,
+  the services panel, `QueryRegion`'s default fallback, the settings cards, the stack sheet and the tokens dialog. The
+  default is the component's, so that a new component gets the right one. A widget has no `Pending`: in the
+  maintainer's words, "la pulsation est mauvaise, mais 1 spinner sur chaque widget c'est pareil, je propose un skelette
+  sans pulsation". `WidgetPending` keeps the card's frame and title, and its body shows one still bar in `bg-muted`, as
+  the Waku version's `WidgetSkeleton` did, with no pulse and no spinner, at once and for as long as the widget waits.
+  The dashboard's own place, while its placements are read, keeps the page rule. Measures: `hangar-page-loading/one-view.md`,
+  outside the repository: on 4G, opening a file in the app editor left its box empty for about 150 ms behind a loader
+  of 600 ms.
 - **401.** The `QueryCache` and `MutationCache` `onError` call `session.signedOut(router)`. The route's `beforeLoad`
   calls `context.session.require()`, which redirects. The behaviour is the same as today. The instance comes from
   decision 7.

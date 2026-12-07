@@ -212,7 +212,7 @@ describe("/", () => {
     expect(frigateCard.querySelector("[class*=animate-in]")).toBeNull();
   });
 
-  it("keeps a widget's frame and title while its service is read, its loader inside", async () => {
+  it("keeps a widget's frame and title while its service is read, a still bar inside, with no spinner", async () => {
     dashboard();
     // Never answered.
     network.use(getServicesFrigateMockHandler(() => new Promise<FrigateData>(() => {}).then(versioned)));
@@ -230,8 +230,13 @@ describe("/", () => {
     }
 
     expect(pending.querySelector("[data-slot=card-title]")?.textContent).toBe("FRIGATE");
-    expect(pending.querySelector("[class*=animate-pulse]")).toBeNull();
-    expect(within(pending).getByRole("status").textContent).toBe("Reading…");
+    // jsdom applies no CSS, so this checks the classes: one bar of the muted colour, still, and no loader.
+    expect(Array.from(pending.querySelectorAll("[data-slot=widget-skeleton]"), bar => [...bar.classList])).toEqual([
+      expect.arrayContaining(["h-2", "w-full", "rounded-md", "bg-muted"]),
+    ]);
+
+    expect(pending.querySelector("[class*=animate-]")).toBeNull();
+    expect(within(pending).queryByRole("status")).toBeNull();
   });
 
   it("shows what each widget loaded, its link to its service and its images relayed by the server", async () => {

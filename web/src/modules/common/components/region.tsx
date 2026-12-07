@@ -35,7 +35,7 @@ type QueryRegionProps<TData> = {
   failure: Failure;
   /**
    * What it shows until the query has data or has failed: a `Pending` of the size of what it will show, the loader
-   * saying what is read. A `Pending` of no size, saying `Reading…`, by default.
+   * saying what is read, at once. A `Pending` of no size, saying `Reading…`, by default.
    */
   fallback?: ReactNode;
   /** Whether what it shows fades in, as on a page; a widget's region passes `false`: a widget never fades. */
@@ -51,7 +51,7 @@ type QueryRegionProps<TData> = {
  * which shows the failure when it throws and renders again once the query's data changes. React logs the error.
  *
  * What it shows, the data or the failure, fades in as it mounts, from the cache or not, but in a widget (#268). The
- * fallback is transparent, and its loader shows only past a delay, so that a fast read shows nothing first.
+ * fallback is transparent, its loader shown at once, as a card's in a page already shown (#351).
  *
  * The region holds no state of the query: it comes back as any `useQuery` does, when a feed or a mutation makes it
  * stale, when the window gets the focus back, when the card mounts again, and on the Retry.

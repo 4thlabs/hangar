@@ -1,5 +1,4 @@
 import { CircleAlertIcon } from "lucide-react";
-import { Pending } from "#modules/common/components/pending.tsx";
 import { RetryButton, type RegionFailure } from "#modules/common/components/region.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
@@ -9,7 +8,9 @@ import { WidgetCard, WidgetContent, WidgetHeader } from "./widget.tsx";
 
 /**
  * The card of a widget whose data is not in yet, of the size it will have: its frame and its title, which are the
- * card's once read, so that nothing flashes, and past a delay a loader inside it.
+ * card's once read, so that nothing flashes, and a still bar in its body, at once and while it waits. No pulse and no
+ * spinner, as a spinner on each widget of the dashboard moves as much as a pulse (#351, the maintainer's decision of
+ * 2026-12-07).
  */
 export function WidgetPending({ look }: { look: WidgetLook }) {
   return (
@@ -19,8 +20,8 @@ export function WidgetPending({ look }: { look: WidgetLook }) {
       aria-busy="true"
     >
       <WidgetHeader icon={look.icon} title={look.title} />
-      <WidgetContent className="flex flex-1">
-        <Pending className="flex-1" label={m.widgets_states_reading()} />
+      <WidgetContent className="flex flex-1 items-center">
+        <div data-slot="widget-skeleton" aria-hidden="true" className="h-2 w-full rounded-md bg-muted" />
       </WidgetContent>
     </WidgetCard>
   );

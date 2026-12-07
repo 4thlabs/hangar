@@ -362,7 +362,7 @@ describe("QueryRegion", () => {
     expect(await fadeClasses("Could not read the card")).toEqual(expect.arrayContaining(fadedIn));
   });
 
-  it("shows a transparent place by default while it reads, its loader past a delay", () => {
+  it("shows a transparent place by default while it reads, its loader at once", () => {
     /** A card that gives no fallback of its own. */
     function Bare() {
       const query = useQuery({ queryKey: key, queryFn: ({ signal }) => service.read(signal), retry: false });
@@ -377,7 +377,7 @@ describe("QueryRegion", () => {
     render(page(<Bare />));
 
     expect(screen.getByRole("status").textContent).toBe("Reading…");
-    expect(screen.getByRole("status").classList.contains("delay-loader")).toBe(true);
+    expect(screen.getByRole("status").classList.contains("delay-loader")).toBe(false);
   });
 
   it("shows a widget's data, its failure and its render failure at once, never faded", async () => {

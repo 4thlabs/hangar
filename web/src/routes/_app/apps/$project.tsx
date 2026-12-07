@@ -105,7 +105,7 @@ function AppLiveStats({ detail }: { detail: ProjectDetail | undefined }) {
         </FadeIn>
       ) : (
         // About the height of a service with one container: the list it stands for grows below it, and moves nothing.
-        <Pending className="h-48 w-full" label={m.apps_detail_reading()} />
+        <Pending className="h-48 w-full" label={m.apps_detail_reading()} page />
       )}
     </>
   );

@@ -74,7 +74,7 @@ function DashboardPage() {
         {title}
         {/* Transparent: the placements most often come a frame or two later, and a block of its own colour would flash
             before the columns. Each card shows its own frame and title as it reads. */}
-        <Pending className="h-40 w-full" label={m.widgets_dashboard_reading()} />
+        <Pending className="h-40 w-full" label={m.widgets_dashboard_reading()} page />
       </main>
     );
   }
