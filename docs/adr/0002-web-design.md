@@ -1399,6 +1399,16 @@ folder on the disk, starts from the loader on the navigation alone, when its `ca
 backups' card, whose read lists a folder on the disk (#256). A link's hover still reads the app, the overview and the
 batches alone. The edited files are still read by their pages alone.
 
+**Amended by #343 on the maintainer's decision of 2026-12-07:** CodeMirror is no lazy code. The code editor's box,
+`CodeEditorBox` (`common/components/code-editor-box.tsx`, which was `LazyCodeEditor`), imports `CodeEditor`
+statically, with no `React.lazy` and no `Suspense`: it shows a `Pending` of its size while its `defaultValue` is
+`undefined`, and the editor in the commit that has the file. CodeMirror is then in the chunks of the three routes that
+edit a file (`settings/index.tsx`, `store/$id.edit.tsx`, `store/new.tsx`), which the router fetches with the route's
+code, on a hover and before it renders the route, so no fallback shows and none is held 300 ms. The build fails when
+any other module loads a chunk that holds `code-editor.tsx` or a module of CodeMirror's packages, or when one of the
+three routes no longer loads it. The edited files are still read by their pages alone, as #334 says. The cost
+accepted: `/settings` loads CodeMirror on every tab, about 130 ms on a first visit after a deploy (an estimate).
+
 ### Rule 16: client global state
 
 No client store library: jotai goes (decided by the maintainer, 2026-11-26). On main it holds two atoms, `themePaletteAtom` and `colorModeAtom`, seeded once from the cookies in `AppProviders`, read by `theme-effects` alone and written by nothing: a dependency for two constants.

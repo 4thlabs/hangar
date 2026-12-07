@@ -287,7 +287,9 @@ loader: ({ context }) => {
   that failed with no `errorComponent` of its own. Its retry calls `session.forgetFailure()`, then `router.invalidate()`.
 - The build fails when what a signed-in page loads before its own code passes `firstLoadBudgetKb` in
   `vite.config.ts`: the entry, the component of `_app` (`_app/route.tsx`, the frame), the chunks they import, and their CSS. A change
-  that passes it loads what it added from a route's component, or raises the budget and says why.
+  that passes it loads what it added from a route's component, or raises the budget and says why. It fails too when
+  a module other than the three editor routes' components (`codeMirrorLoaders`) loads a chunk that holds CodeMirror,
+  `code-editor.tsx` or a module of its packages, or when one of them no longer does (#343).
 - The router has `defaultPreload: "intent"` and `defaultPreloadStaleTime: 0`: Query alone decides freshness.
 - A loader only warms, with `prefetchQuery`, as above.
 - The edited files (env, config, an app's file) are read with `refetchOnMount: "always"`, shown from a read of this
@@ -430,12 +432,12 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   card's frame and title, its loader inside. A page that calls `useQuery` itself does the same with `Pending` and
   `FadeIn`.
   A lazy component's fallback is a `Pending` of its place's size, like a read's, never a bare `Spinner`. The code
-  editor, `LazyCodeEditor` (`common/components/lazy-code-editor.tsx`), is one box for every wait, at the size its
-  caller gives: its `defaultValue` is `undefined` while the file is read, and its box is then its content, not
-  Suspense's fallback. A `Pending` that must outlive a code split is rendered as the content and its switch deferred
-  with `useDeferredValue`, where the effects that need the loaded component live: a store's update, as `useQuery`'s,
-  is urgent, and would hide the box for the fallback, another node whose loader's delay starts over. So the app
-  editor's frame is one tree from mount, `useAppFiles` held before its reads and seeded once by the first (#307).
+  editor, `CodeEditorBox` (`common/components/code-editor-box.tsx`), is a box while its file is read, at the size
+  its caller gives: its `defaultValue` is `undefined` then, and the editor renders in the commit that has it.
+  CodeMirror is no lazy chunk: imported statically, it comes with the code of the three editor routes, which the
+  router fetches on a hover and before it renders the route, so no Suspense fallback shows (#343). The app editor's
+  frame is one tree from mount, `useAppFiles` held before its reads and seeded once by the first (#307), its switch
+  from the box to the editor deferred with `useDeferredValue`.
 - **What a page knows renders at once** (#291, the maintainer's decision of 2026-12-04). Its title from the URL, its
   actions and its stat cards show before any read answers, each figure a dash (`missingValue`) until it comes, and a
   line that waits for words keeps its height (`min-h-5`). A `Pending` stays only where the size depends on the data,

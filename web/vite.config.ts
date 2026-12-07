@@ -32,6 +32,16 @@ const firstLoad = ["index.html", "src/routes/_app/route.tsx?tsr-split=component"
  */
 const firstLoadBudgetKb = 835;
 
+/**
+ * The modules whose chunks may load CodeMirror, the routes' components that edit a file: about 430 kB, which any other
+ * page would load for nothing. `CodeEditorBox` imports it statically, so that it comes with the route's code (#343).
+ */
+const codeMirrorLoaders = [
+  "src/routes/_app/settings/index.tsx?tsr-split=component",
+  "src/routes/_app/store/$id.edit.tsx?tsr-split=component",
+  "src/routes/_app/store/new.tsx?tsr-split=component",
+];
+
 /** The chunk `fileName` and every chunk it imports statically, which the browser loads with it, added to `loaded`. */
 function loadedWith(bundle: Rolldown.OutputBundle, fileName: string, loaded: Set<string>): Set<string> {
   const chunk = bundle[fileName];
@@ -116,6 +126,61 @@ function firstLoadBudget(modules: readonly string[], limitKb: number): Plugin {
   };
 }
 
+/**
+ * Fails the build when a chunk that holds a module `holds` accepts, by its id, is loaded by a chunk that starts from a
+ * module (the entry, a route's component, a lazy piece) other than `loaders`, or when one of `loaders` loads none of
+ * them: a module renamed, or no longer loading them, would leave the check counting nothing. `what` names them in the
+ * errors.
+ */
+function loadedOnlyBy(what: string, holds: (moduleId: string) => boolean, loaders: readonly string[]): Plugin {
+  let root = "";
+
+  return {
+    name: "hangar:loaded-only-by",
+    apply: "build",
+    configResolved(config) {
+      root = config.root;
+    },
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        const chunks = Object.values(bundle).filter(file => file.type === "chunk");
+        const held = new Set(chunks.filter(chunk => chunk.moduleIds.some(holds)).map(chunk => chunk.fileName));
+
+        if (held.size === 0) {
+          this.error(`no chunk holds ${what}, which vite.config.ts checks: say what replaced it.`);
+        }
+
+        // The modules, from Vite's root, whose chunks load one that holds `what`, with what they import.
+        const loading = chunks.flatMap(({ facadeModuleId, fileName }) =>
+          facadeModuleId !== null && [...loadedWith(bundle, fileName, new Set())].some(file => held.has(file))
+            ? [facadeModuleId.slice(root.length + 1)]
+            : [],
+        );
+        const problems = [
+          ...loading.filter(loader => !loaders.includes(loader)).map(loader => `${loader} loads it`),
+          ...loaders.filter(loader => !loading.includes(loader)).map(loader => `${loader} does not load it`),
+        ];
+
+        if (problems.length > 0) {
+          this.error(
+            `${what} may be loaded only by the modules vite.config.ts names, all of them: ${problems.join(", ")}. ` +
+              "Import it from those alone, or change the list in the same change and say why.",
+          );
+        }
+      },
+    },
+  };
+}
+
+/** CodeMirror, by a module's id: the code editor, `common/ui/code-editor.tsx`, and the modules of its packages. */
+function isCodeMirror(moduleId: string): boolean {
+  return (
+    moduleId.endsWith("/src/modules/common/ui/code-editor.tsx") ||
+    /\/node_modules\/(?:codemirror|@codemirror\/[^/]+)\//.test(moduleId)
+  );
+}
+
 export default defineConfig({
   plugins: [
     // The messages of `messages/en.json`, compiled as the dev server, the build and the tests start, and again as they
@@ -133,6 +198,7 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     firstLoadBudget(firstLoad, firstLoadBudgetKb),
+    loadedOnlyBy("CodeMirror", isCodeMirror, codeMirrorLoaders),
   ],
   // `.vite/manifest.json` names the files Vite hashed, which the server's `.page(..)` keeps a year.
   build: { manifest: true },
