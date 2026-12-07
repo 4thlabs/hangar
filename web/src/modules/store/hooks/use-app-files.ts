@@ -79,7 +79,8 @@ export function useAppFiles(id: string, read: AppFilesOptions | null) {
       .finally(() => setLoadingPath(current => (current === path ? null : current)));
   };
 
-  const updateDraft = (source: string) => setDrafts(current => new Map(current).set(selectedPath, source));
+  /** Keeps `source` as the draft of `path`, the file it was typed in, which may no longer be the one selected. */
+  const updateDraft = (source: string, path: string) => setDrafts(current => new Map(current).set(path, source));
 
   const save = () => {
     const path = selectedPath;

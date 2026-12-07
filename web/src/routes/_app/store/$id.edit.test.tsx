@@ -225,6 +225,48 @@ async function expectCannotBeEdited() {
 /** A read the server never answers. */
 const never = <T,>() => new Promise<T>(() => {});
 
+/** The reads of alpha's files, each held but compose.yml's until the test answers it by its path. */
+function heldReads(sources: Record<string, string> = files) {
+  const held = new Map<string, () => void>();
+
+  network.use(
+    getEditorReadMockHandler(async ({ request }): Promise<AppFile> => {
+      const path = pathOf(request);
+
+      if (path !== "compose.yml") {
+        await new Promise<void>(resolve => held.set(path, resolve));
+      }
+
+      return { path, source: sources[path]! };
+    }),
+  );
+
+  return {
+    /** Answers the read of `path`, once the page sent it. */
+    answer: async (path: string) => {
+      await waitFor(() => expect(held.has(path)).toBe(true));
+      act(() => held.get(path)?.());
+    },
+  };
+}
+
+/**
+ * The row of the file `name` in the tree, its unsaved mark in its name or not: the last button of that name, after the
+ * toggle that names the open file on a phone.
+ */
+function fileRow(name: string): HTMLElement {
+  const row = screen.getAllByRole("button", { name: new RegExp(`^${name.replaceAll(".", "\\.")}( |$)`) }).at(-1);
+
+  if (!row) {
+    throw new Error(`no row of ${name}`);
+  }
+
+  return row;
+}
+
+/** Whether the tree marks the file `name` as unsaved. */
+const isUnsaved = (name: string) => within(fileRow(name)).queryByLabelText("unsaved changes") !== null;
+
 /** The places that wait on the page, by their loader's words, each with its classes. */
 function pendingPlaces(): { label: string; classes: string[] }[] {
   return Array.from(document.querySelectorAll("[data-slot=pending]"), place => ({
@@ -432,20 +474,9 @@ describe("/store/$id/edit, its reads pending", () => {
   });
 
   it("keeps the file shown, inert and in the same view, while another file is read, and commits no box", async () => {
-    let answer: () => void = () => {};
-
     editor();
-    network.use(
-      getEditorReadMockHandler(async ({ request }): Promise<AppFile> => {
-        const path = pathOf(request);
 
-        if (path !== "compose.yml") {
-          await new Promise<void>(resolve => (answer = resolve));
-        }
-
-        return { path, source: files[path]! };
-      }),
-    );
+    const reads = heldReads();
 
     renderAt("/store/alpha/edit");
     await waitFor(() => expect(editorText()).toContain("alpha: {}"));
@@ -462,12 +493,16 @@ describe("/store/$id/edit, its reads pending", () => {
     expect(screen.getByText("compose.yml", { selector: "p" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
     expect(view.closest("[inert]")?.classList.contains("delay-loader")).toBe(true);
+    // Out of the accessibility tree, the view is told as read, by a status line that shows nothing.
+    expect(screen.getByText("Reading config/settings.yml…").getAttribute("role")).toBe("status");
+    expect(screen.getByText("Reading config/settings.yml…").classList.contains("sr-only")).toBe(true);
 
-    act(() => answer());
+    await reads.answer("config/settings.yml");
     await waitFor(() => expect(editorText()).toContain("level: debug"));
 
     expect(shownView()).toBe(view);
     expect(view.closest("[inert]")).toBeNull();
+    expect(screen.queryByText("Reading config/settings.yml…")).toBeNull();
     expect(screen.getByText("config/settings.yml", { selector: "p" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
     expect(pendingsAdded(observer)).toEqual([]);
@@ -487,6 +522,90 @@ describe("/store/$id/edit", () => {
 
     await waitFor(() => expect(editorText()).toContain("level: debug"));
     expect(screen.getByText("config/settings.yml", { selector: "p" })).toBeDefined();
+  });
+
+  it("keeps a change that lands during another file's read in the file shown, and none in the file read", async () => {
+    editor();
+
+    const reads = heldReads();
+
+    renderAt("/store/alpha/edit");
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    fireEvent.click(fileRow("settings.yml"));
+    await waitFor(() => expect(shownView().closest("[inert]")).not.toBeNull());
+
+    // As an input method that ends its composition after the tap: inert keeps the keys out, not a late change.
+    typeInEditor("# late\n");
+    await reads.answer("config/settings.yml");
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+
+    expect(editorText()).not.toContain("# late");
+    expect(isUnsaved("settings.yml")).toBe(false);
+    expect(isUnsaved("compose.yml")).toBe(true);
+
+    fireEvent.click(fileRow("compose.yml"));
+    await waitFor(() => expect(editorText()).toContain("# late"));
+  });
+
+  it("shows the last file selected once read, not one selected before it whose read ends first", async () => {
+    editor({
+      list: { ...alpha, files: [...alpha.files, "notes.yml"] },
+      sources: { ...files, "notes.yml": "notes: 1\n" },
+    });
+
+    const reads = heldReads({ ...files, "notes.yml": "notes: 1\n" });
+
+    renderAt("/store/alpha/edit");
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+
+    const view = shownView();
+
+    fireEvent.click(fileRow("settings.yml"));
+    fireEvent.click(fileRow("notes.yml"));
+    await reads.answer("config/settings.yml");
+    await act(nextTask);
+
+    expect(editorText()).toContain("alpha: {}");
+    expect(screen.getByText("compose.yml", { selector: "p" })).toBeDefined();
+    expect(view.closest("[inert]")).not.toBeNull();
+
+    await reads.answer("notes.yml");
+    await waitFor(() => expect(editorText()).toContain("notes: 1"));
+    expect(screen.getByText("notes.yml", { selector: "p" })).toBeDefined();
+
+    fireEvent.click(fileRow("settings.yml"));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    expect(shownView()).toBe(view);
+  });
+
+  it("keeps the edits of both files when one is left and come back to before its read ends", async () => {
+    editor();
+
+    const reads = heldReads();
+
+    renderAt("/store/alpha/edit");
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    typeInEditor("# compose\n");
+    fireEvent.click(fileRow("settings.yml"));
+    fireEvent.click(fileRow("compose.yml"));
+
+    // Back at once: no wait, the edit there.
+    expect(shownView().closest("[inert]")).toBeNull();
+    expect(editorText()).toContain("# compose");
+
+    await reads.answer("config/settings.yml");
+    fireEvent.click(fileRow("settings.yml"));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    typeInEditor("# settings\n");
+    fireEvent.click(fileRow("compose.yml"));
+
+    expect(editorText()).toContain("# compose");
+    expect(editorText()).not.toContain("# settings");
+
+    fireEvent.click(fileRow("settings.yml"));
+
+    expect(editorText()).toContain("# settings");
+    expect(editorText()).not.toContain("# compose");
   });
 
   it("opens a file whatever its name, `constructor` included", async () => {
@@ -1109,6 +1228,30 @@ describe("/store/$id/edit", () => {
 
     expect(web.getAttribute("aria-expanded")).toBe("false");
     expect(panel.queryByText("alpha-web-1")).toBeNull();
+  });
+
+  it("opens compose.yml at a service asked before the files came, then lets another file open", async () => {
+    let answer: (list: AppFileList) => void = () => {};
+
+    editor({
+      sources: {
+        ...files,
+        "compose.yml": "name: alpha\nservices:\n  db:\n    image: postgres\n  web:\n    image: nginx\n",
+      },
+    });
+
+    network.use(getEditorFilesMockHandler(() => new Promise<AppFileList>(resolve => (answer = resolve))));
+    renderAt("/store/alpha/edit");
+
+    fireEvent.click(await (await servicesPanel()).findByRole("button", { name: /web/ }));
+    act(() => answer(alpha));
+    await waitFor(() => expect(cursorLine()).toMatch(/^web:/));
+
+    fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    await act(nextTask);
+
+    expect(screen.getByText("config/settings.yml", { selector: "p" })).toBeDefined();
   });
 });
 
