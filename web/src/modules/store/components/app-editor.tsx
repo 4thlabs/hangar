@@ -4,6 +4,7 @@ import { SaveIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CodeEditorBox } from "#modules/common/components/code-editor-box.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
+import { usePendingDelay } from "#modules/common/hooks/use-pending-delay.ts";
 import { AppFileTree } from "#modules/store/components/app-file-tree.tsx";
 import { UnsavedFilesGuard } from "#modules/store/components/unsaved-files-guard.tsx";
 import { composeFileName } from "#modules/store/helpers/compose-file.ts";
@@ -20,14 +21,13 @@ import { m } from "#paraglide/messages.js";
 const editorBox = "h-[65vh]";
 
 /**
- * The file shown while the next is read: dimmed past the loader's delay, `--animation-delay-loader`, as a page's
- * loader shows, so that a fast read changes nothing on screen. In CSS alone, a transition of its opacity alone, as a
- * transform would move CodeMirror's fixed tooltips; over the theme's `--animation-duration-fade`, as `Pending`'s
- * loader, and under `prefers-reduced-motion` only its duration goes to 0. Not behind a failed read's box, where it
- * would run unseen, and the file shown next come back dimmed.
+ * The file shown while the next is read: dimmed past the router's delay, as any wait inside a page shows its still bar,
+ * so that a fast read changes nothing on screen. In CSS alone, a transition of its opacity alone, as a transform would
+ * move CodeMirror's fixed tooltips, its delay the router's (`usePendingDelay`); over the theme's
+ * `--animation-duration-fade`, as `Pending`'s bar, and under `prefers-reduced-motion` only its duration goes to 0. Not
+ * behind a failed read's box, where it would run unseen, and the file shown next come back dimmed.
  */
-const dimmedPastDelay =
-  "opacity-50 transition-opacity delay-(--animation-delay-loader) duration-(--animation-duration-fade) motion-reduce:duration-0";
+const dimmedPastDelay = "opacity-50 transition-opacity duration-(--animation-duration-fade) motion-reduce:duration-0";
 
 /** What links the services of `compose.yml` to what the page shows of them beside the editor. */
 export type ServiceLinks = {
@@ -63,7 +63,7 @@ type AppEditorProps = {
  *
  * It keeps one CodeMirror view from its first file on, each file its own document in it, with its cursor, its scroll and
  * its undo history. The file shown stays until the next one is read: inert, with Save disabled and its path above it,
- * dimmed past the loader's delay. A file whose read failed hides the view, kept, behind its empty box and its error.
+ * dimmed past the router's delay. A file whose read failed hides the view, kept, behind its empty box and its error.
  *
  * It edits the app it first read: the route keys it on the app, as moving to another app's editor keeps the page
  * mounted.
@@ -82,6 +82,8 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
 
   const isWaiting = shownPath !== files.selectedPath;
   const hasFailed = files.isRead && !files.isLoading && files.selectedDraft === undefined;
+  const isDimmed = isWaiting && !hasFailed;
+  const delay = usePendingDelay();
   const isComposeShown = shownPath === composeFileName;
   // What the page says is on screen, its path and its refusal: the empty box of a file whose read failed, else the file
   // the view shows.
@@ -134,15 +136,17 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
           {isWaiting && !hasFailed ? m.store_editor_reading_file({ path: files.selectedPath }) : ""}
         </p>
         <div className="relative">
-          <div inert={isWaiting} className={cn(hasFailed ? "invisible" : isWaiting && dimmedPastDelay)}>
+          <div
+            inert={isWaiting}
+            className={cn(hasFailed ? "invisible" : isDimmed && dimmedPastDelay)}
+            style={isDimmed ? { transitionDelay: delay } : undefined}
+          >
             <CodeEditorBox
               documentKey={shownPath}
               // The box until the first file is read. While the next file is read, the view keeps the document it shows,
               // whatever this text.
               defaultValue={isWaiting ? "" : files.selectedDraft}
               label={m.store_editor_reading_file({ path: files.selectedPath })}
-              // A part of the editor, a page made only of parts: its wait keeps the page's delay (#351).
-              page
               // Each change to the file it was made in, the one the view shows, even one that lands while the next is read.
               onChange={files.updateDraft}
               className={editorBox}

@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppFilter, type NewApp, type StoreApp, type StoreApps } from "#libs/api";
 import {
@@ -13,7 +13,7 @@ import {
   getStoreUninstallMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, network, problem } from "#mock/network.ts";
-import { renderAt, unrenderedAt } from "#mock/page.tsx";
+import { heldRead, leavingFor, renderAt, unrenderedAt } from "#mock/page.tsx";
 import { storeQueries } from "#modules/store/api/store-queries.ts";
 
 /** An app of the store. */
@@ -102,15 +102,56 @@ describe("/store", () => {
     await waitFor(() => expect(filters).toEqual(["available", "installed"]));
   });
 
-  it("shows a loader past a delay while the store is read", async () => {
+  it("keeps the page it leaves until the store is read, then shows it whole, with no wait", async () => {
+    const read = heldRead();
+
+    network.use(
+      getStoreAppsMockHandler(async () => {
+        await read.hold();
+
+        return listing;
+      }),
+    );
+
+    const page = await leavingFor("/store");
+
+    await read.asked();
+    expect(page.isLeftShown()).toBe(true);
+    expect(screen.queryByRole("heading", { name: "Store" })).toBeNull();
+
+    await read.release();
+
+    expect(await screen.findByRole("heading", { name: "Store" })).toBeDefined();
+    expect(screen.getByText("Miniflux")).toBeDefined();
+    expect(page.pendings()).toEqual([]);
+  });
+
+  it("keeps the page it leaves for the router's delay, then shows the still bar in the new page's place", async () => {
     // Never answered.
     network.use(getStoreAppsMockHandler(() => new Promise<StoreApps>(() => {})));
-    renderAt("/store");
 
-    const loader = await screen.findByText("Loading the store…");
+    const page = await leavingFor("/store");
 
-    expect(loader.getAttribute("role")).toBe("status");
-    expect(loader.classList.contains("delay-loader")).toBe(true);
+    // The router's `defaultPendingMs`, 1 second: nothing new shows before it.
+    await act(() => new Promise(resolve => setTimeout(resolve, 500)));
+    expect(page.isLeftShown()).toBe(true);
+    expect(page.pendings()).toEqual([]);
+
+    const bar = await waitFor(
+      () => {
+        const place = screen.getByRole("main").querySelector(":scope > [data-slot=pending]");
+
+        expect(place).not.toBeNull();
+
+        return place;
+      },
+      { timeout: 2000 },
+    );
+
+    expect(page.isLeftShown()).toBe(false);
+    expect(within(screen.getByRole("main")).getByRole("status").textContent).toBe("Reading…");
+    // At once, the delay waited already: no animation holds it back.
+    expect(bar?.querySelector("[aria-hidden=true]")?.className).not.toContain("animate-in");
   });
 
   it("links each app to its editor", async () => {
@@ -226,6 +267,29 @@ describe("/store", () => {
 });
 
 describe("/store/new", () => {
+  it("keeps the page it leaves until the template is read, then opens on it", async () => {
+    const read = heldRead();
+
+    network.use(
+      getStoreNewAppMockHandler(async () => {
+        await read.hold();
+
+        return { compose: "name: My app\nservices: {}\n" };
+      }),
+    );
+
+    const page = await leavingFor("/store/new");
+
+    await read.asked();
+    expect(page.isLeftShown()).toBe(true);
+
+    await read.release();
+
+    expect(await screen.findByLabelText("Identifier")).toBeDefined();
+    expect(page.isLeftShown()).toBe(false);
+    expect(page.pendings()).toEqual([]);
+  });
+
   it("opens the template of the server", async () => {
     network.use(getStoreNewAppMockHandler({ compose: "name: My app\nservices: {}\n" }));
     renderAt("/store/new");

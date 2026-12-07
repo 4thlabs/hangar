@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { SaveIcon } from "lucide-react";
 import type { StoreApp } from "#libs/api";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { toastSuccess } from "#modules/common/components/toast.ts";
 import { YamlEditor } from "#modules/common/components/yaml-editor.tsx";
@@ -19,9 +20,11 @@ import { m } from "#paraglide/messages.js";
  * section has no layout route.
  */
 export const Route = createFileRoute("/_app/store/new")({
-  // Warmed, not waited for: the page shows the template once read, and why it was not. The template does not change
-  // while the server runs, so the page reads it from the cache.
-  loader: ({ context }) => void context.queryClient.prefetchQuery(storeQueries.newApp()),
+  // Awaited (ADR 0002, rule 15, as #356 amended it): the page shows the template, or why it was not read. The template
+  // does not change while the server runs, so the page reads it from the cache.
+  loader: async ({ context }) => {
+    await pageRead(context.queryClient, storeQueries.newApp());
+  },
   component: NewAppPage,
 });
 

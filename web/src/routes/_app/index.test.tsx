@@ -14,8 +14,10 @@ import {
   type WidgetPlacement,
 } from "#libs/api";
 import {
+  getConfigReadMockHandler,
   getDockerOverviewMockHandler,
   getDockerProjectsMockHandler,
+  getEnvReadMockHandler,
   getJobsListMockHandler,
   getSelfUpdateStatusMockHandler,
   getServicesBackrestMockHandler,
@@ -32,7 +34,7 @@ import {
   getWidgetsPlacementsMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, followFeed, network, versioned } from "#mock/network.ts";
-import { followed, renderAt, tell } from "#mock/page.tsx";
+import { followed, heldRead, leavingFor, renderAt, tell } from "#mock/page.tsx";
 
 const placements: WidgetPlacement[] = [
   { key: "clock-1", type: "clock", column: 1, link: null },
@@ -180,25 +182,51 @@ describe("/", () => {
     expect(main.querySelector(":scope > .grid")?.querySelectorAll(":scope > div")).toHaveLength(3);
   });
 
-  it("keeps the place of the columns transparent while the placements load, its loader past a delay", async () => {
-    // Never answered.
-    network.use(getWidgetsPlacementsMockHandler(() => new Promise<WidgetPlacement[]>(() => {})));
+  it("keeps the page it leaves until the placements are read, then shows the columns, each widget's still bar at once", async () => {
+    const read = heldRead();
+
+    dashboard();
+    network.use(
+      getWidgetsPlacementsMockHandler(async () => {
+        await read.hold();
+
+        return placements;
+      }),
+      // Never answered: a widget's own read is no read of the page's.
+      getServicesFrigateMockHandler(() => new Promise<FrigateData>(() => {}).then(versioned)),
+    );
+
+    const page = await leavingFor("/");
+
+    await read.asked();
+    expect(page.isLeftShown()).toBe(true);
+    expect(screen.queryByText("FRIGATE")).toBeNull();
+
+    await read.release();
+
+    const titles = await screen.findAllByText("FRIGATE");
+
+    expect(page.isLeftShown()).toBe(false);
+    expect(page.pendings()).toEqual([]);
+    // Its widget waits for its service in its card, still: no `Pending` of the page's.
+    expect(titles.some(title => title.closest("[data-slot=card]")?.getAttribute("aria-busy") === "true")).toBe(true);
+  });
+
+  it("shows why the placements could not be read from its loader, in the page rather than the frame's error", async () => {
+    network.use(
+      getWidgetsPlacementsMockHandler(() => {
+        throw coded(400, {
+          code: "config.invalid",
+          params: { field: "widgets", reason: "a column is out of range" },
+          message: "invalid hangar.yml",
+        });
+      }),
+    );
+
     renderAt("/");
 
-    const main = await screen.findByRole("main");
-    const place = main.querySelector(":scope > [data-slot=pending]");
-    const fills = place?.className.split(" ").filter(name => name.startsWith("bg-") || name.startsWith("animate-"));
-    const loader = within(main).getByRole("status");
-
-    // jsdom applies no CSS, so this checks the classes: no fill and no pulse, which would flash before the columns, and
-    // a loader that waits its delay unseen.
-    expect(main.getAttribute("aria-busy")).toBe("true");
-    expect(place?.classList.contains("h-40")).toBe(true);
-    expect(fills).toEqual([]);
-    expect(loader.textContent).toBe("Reading the dashboard…");
-    expect([...loader.classList]).toEqual(
-      expect.arrayContaining(["delay-loader", "fill-mode-backwards", "animate-in"]),
-    );
+    expect(await screen.findByText("Could not read the dashboard")).toBeDefined();
+    expect(screen.queryByText("Could not open this page")).toBeNull();
   });
 
   it("shows its widgets at once, never faded", async () => {
@@ -666,13 +694,16 @@ describe("/", () => {
     renderAt("/");
 
     expect(await screen.findByText("Local is unavailable")).toBeDefined();
+    await followed(follow, 1);
+    // The card's read, then once more as the stream opened: it tells a version of the overview, which a read that
+    // failed holds none of. The page comes whole, so its card has read and failed by then.
+    await waitFor(() => expect(calls("GET /api/docker/overview")).toBe(2));
 
     isDaemonDown = false;
-    await followed(follow, 1);
     await tell(follow, { kind: "overview", failing: false, version: "v2" });
 
     expect(await screen.findByText("Docker 29.0.1")).toBeDefined();
-    expect(calls("GET /api/docker/overview")).toBe(2);
+    expect(calls("GET /api/docker/overview")).toBe(3);
   });
 
   it("reads the installed apps of the Docker card along with its host, not after it", async () => {
@@ -698,6 +729,8 @@ describe("/", () => {
     // What `/settings` reads, on the way.
     network.use(
       getStoreStatusMockHandler({ url: "u", installed: false, sync: null }),
+      getEnvReadMockHandler({ variables: {} }),
+      getConfigReadMockHandler({ source: "" }),
       getJobsListMockHandler([]),
       getSelfUpdateStatusMockHandler({ state: "unavailable", reason: "no_container", run: null }),
     );

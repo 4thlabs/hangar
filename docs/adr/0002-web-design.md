@@ -27,7 +27,10 @@
   [rule 15](#rule-15-route-preloading), superseding #265's poll: one follow stream per tab, `POST /api/follow`, says
   when the server's value of a Docker read, the swarm or a widget's card changed, and whether its reloads fail, which
   the page marks beside the value; by its decision of 2026-12-04 on #297's versions, a read is made again only when
-  the version it holds of a value differs from the version the stream tells.
+  the version it holds of a value differs from the version the stream tells. By #356 on the maintainer's decision of
+  2026-12-07 (#355), [decision 4](#decision-4-errors-and-feedback) and [rule 15](#rule-15-route-preloading): each
+  loader awaits its page's reads, so the page it leaves stays until the new one is in, and a wait shows one still bar
+  past the router's delay.
 - **Deciders:** Thomas
 - **Study:** read-only, on `origin/main` at `d4eeec5` (#176 merged since, at `e37fd06`), and the web changes of
   `4thlabs/issue-176` and `4thlabs/issue-178`. The rewrite of two modules was made in a scratch worktree. Its patch
@@ -430,7 +433,8 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   - Behaviour change, accepted: a failed refetch keeps the stale data, where `/apps` shows the error alone today.
   - `useSuspenseQuery` stays for a page's critical data, awaited by its loader and failed by its route's
     `errorComponent`. None has any today.
-- **Loading, the rule of #268, amended by #351 on the maintainer's decision of 2026-12-07.** While a read waits, its
+- **Loading, the rule of #268, amended by #351 on the maintainer's decision of 2026-12-07, superseded by #356 (below)
+  on the maintainer's decision of 2026-12-07.** While a read waits, its
   place is a `Pending` (`common/components/pending.tsx`): transparent, of the size of what it will show, with no fill
   and no pulse, and a loader, a `Spinner` with words that say what is read. #268 decided, in the maintainer's words, "je
   veux pas voir le squelette sur les pages": a page that waits for its first read shows nothing, then its loader past
@@ -451,6 +455,19 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   `hangar-page-loading/one-view.md`, outside the repository: on 4G, opening a file in the app editor left its box empty
   for about 150 ms behind a loader of 600 ms. The box keeps the delay as a part of the editor. Since #352 it shows for
   the page's first read alone: a file switch keeps the file shown until the next one is read (rule 15).
+- **Loading, the rule of #356, on the maintainer's decision of 2026-12-07 (#355), superseding #268's and #351's.** In
+  the maintainer's words: "même plus lente, je préférais presque la version waku, pas de flash, etc, même au niveau de
+  l'éditeur, ni au niveau des variables d'env", then "c'est le comportement par défaut surtout". A page's loader awaits
+  its reads (rule 15), so the router keeps the page it leaves until the new one comes whole, as TanStack Router does by
+  default and Waku did. Past the router's `defaultPendingMs`, its default of 1000 ms, its `defaultPendingComponent`,
+  `PagePending`, shows one still bar in the new page's place, for its `defaultPendingMinMs` of 500 ms at least. A
+  `Pending` is that bar too, of the size of what it will show: `h-2 w-full rounded-md bg-muted`, `WidgetPending`'s
+  look, with no pulse, no spinner and no visible words, and a `sr-only` status line that says what is read. It has no
+  `page` prop: inside a page already shown (`QueryRegion`'s fallback, a sheet, a dialog, a card that reads again after
+  its loader's read failed) it shows nothing, then the bar past the same delay, read from the router's options
+  (`usePendingDelay`). The app editor's file, dimmed while the next one is read (#352), waits that delay too. One delay,
+  the router's: `--animation-delay-loader` is gone from `styles.css`. A widget keeps its still bar at once (#351): the
+  dashboard's loader awaits its placements, not the widgets' reads.
 - **401.** The `QueryCache` and `MutationCache` `onError` call `session.signedOut(router)`. The route's `beforeLoad`
   calls `context.session.require()`, which redirects. The behaviour is the same as today. The instance comes from
   decision 7.
@@ -1375,7 +1392,8 @@ decides freshness, and the region's `useSuspenseQuery` (decision 4) finds its da
 
 Not checked: preloading was not run in this study.
 
-**Amended by #203 on 2026-11-27, the last point on the maintainer's decision of 2026-11-27.** A loader warms with
+**Amended by #203 on 2026-11-27, the last point on the maintainer's decision of 2026-11-27, its first sentence
+superseded by #356 (below).** A loader warms with
 `void context.queryClient.prefetchQuery(...)` and waits for nothing. Today `/apps` (the apps and the compose
 batches), `/apps/$project` (the app, the overview and the batches, and its backups on the navigation alone),
 `/cluster` (the swarm's view), `/store` (its apps, by the URL's filters), `/store/new` (the template),
@@ -1412,14 +1430,16 @@ does not carry:
   keeps another value says so in its options: the template's `Infinity`, the session's `freshness`, and the 0 of
   `freshFile` and of the join commands.
 
-**Amended by #333 on the maintainer's decision of 2026-12-07:** epic #330 decides that a route's loader starts every
+**Amended by #333 on the maintainer's decision of 2026-12-07, its "awaits none of them" superseded by #356 (below):**
+epic #330 decides that a route's loader starts every
 read and every lazy code its page will show, dependent reads included, and awaits none of them; its tickets bring the
 pages to it one by one. `/store` follows it: its `loaderDeps` are the search's `filter`, and it warms
 `storeQueries.apps` for the filters of the URL, the same options as the page's `useQuery`. A link's hover, a full load
 and a new filter each start the read before the page renders. `q` narrows the apps by name in the page and reads
 nothing.
 
-**Amended by #334 on the maintainer's decision of 2026-12-07:** a read a hover must not make, an edited file or a
+**Amended by #334 on the maintainer's decision of 2026-12-07, its last sentence superseded by #356 (below):** a read a
+hover must not make, an edited file or a
 folder on the disk, starts from the loader on the navigation alone, when its `cause` is not `"preload"`.
 `/apps/$project` follows it: on the navigation its loader also warms `backupsQueries.status`, the options of the
 backups' card, whose read lists a folder on the disk (#256). A link's hover still reads the app, the overview and the
@@ -1433,7 +1453,7 @@ edit a file (`settings/index.tsx`, `store/$id.edit.tsx`, `store/new.tsx`), which
 code, on a hover and before it renders the route, so no fallback shows and none is held 300 ms. The build fails when
 any other module loads a chunk that holds `code-editor.tsx` or a module of CodeMirror's packages or of those it is
 built on (`isCodeMirror`), by an import or by a chunk the bundler shares, or when one of the three routes no longer
-loads it. The edited files are still read by their pages alone, as #334 says. The cost
+loads it. The edited files are still read by their pages alone, as #334 says (superseded by #356, below). The cost
 accepted: `/settings` loads CodeMirror on every tab, about 130 ms on a first visit after a deploy (an estimate).
 
 **Amended by #352 on the maintainer's decision of 2026-12-07:** the app editor keeps one CodeMirror view for its life.
@@ -1444,11 +1464,40 @@ its cursor, its scroll and its undo history. The states are the user's open docu
 page goes, as the drafts are. They are never read to skip a read: a file not opened yet is still read on the click.
 `AppEditor` keeps the path the view shows, and moves it to the selected file in the render where that file's draft
 exists. Until then the view is `inert`, Save is disabled, the path above it names the file on screen, and past
-`--animation-delay-loader` the file dims. A failed read hides the view, kept, behind the empty box and the error. No
+`--animation-delay-loader` (the router's `defaultPendingMs` since #356) the file dims. A failed read hides the view, kept, behind the empty box and the error. No
 `key` remounts the editor and no `useDeferredValue` defers it, so its box shows for the page's first read alone.
 `YamlEditor` keeps one document, with no `documentKey`. Measures: `hangar-page-loading/one-view.md`, outside the
 repository: no box and no new view on a file switch, where main built a new one on 25 switches of 25, and the time to
 the new text is the read's.
+
+**Amended by #356 on the maintainer's decision of 2026-12-07 (#355), superseding "waits for nothing" (#203), "awaits
+none of them" (#333) and "the edited files are still read by their pages alone" (#334, #343):** a loader awaits its
+page's reads, so the router keeps the page it leaves until the new one comes whole (decision 4). Each read goes
+through `pageRead(queryClient, options)` (`common/api/page-read.ts`), TanStack Router's guide to Query:
+`queryClient.query({ ...options, staleTime: "static", retry: false }).catch(noop)`, the reads of a loader in one
+`Promise.all`. `staleTime: "static"` takes a cached copy at once, and the card's `useQuery` reads it again behind the
+page as its own `staleTime` says. `retry: false` holds the old page for one try of a server that answers 502, and the
+card's `useQuery` makes the retries. `.catch(noop)` never fails the route: a read that failed is shown by its card,
+with its Retry, never by `errorComponent`. `/apps` awaits the apps and the batches; `/apps/$project` the app, the
+overview and the batches; `/store` its apps by the URL's filters; `/store/new` the template; `/cluster` the swarm's
+view; `/settings` the store's status, the jobs, the self-update, `.env.global` and `hangar.yml`; `/` its placements,
+in a new loader; `/login` the sign-in options; `/store/$id/edit` the app's files and its `compose.yml`. A read started
+and not awaited is `void context.queryClient.query(options).catch(noop)`: the backups of `/apps/$project`, on the
+navigation alone (#334), the app as Docker runs it and the store's apps of `/store/$id/edit`, and the bell's list of
+`_app`. No `prefetchQuery` is left in `routes/`.
+
+The edited files, `.env.global`, `hangar.yml` and an app's files, are read by their page's loader, anew at each
+opening and never from the cache: `pageRead`'s `fresh` drops the cached copy first, then reads with `staleTime: 0`, so
+a read that fails shows its failure and never a copy of an earlier visit. On the navigation alone, when the loader's
+`cause` is not `"preload"`, never on a hover. The two routes' loaders are `staleReloadMode: "blocking"`: after a hover,
+the router would otherwise show the page its preload loaded at once and run the loader again behind it, the files not
+read yet. One `editedFile` (`common/api/edited-file.ts`) is their options: no window focus and no reconnect reads them
+again, over what is typed, and a `gcTime` of 5 seconds, so that the loader's read lasts until its page mounts, as Query
+drops at once a read that nothing observes with a `gcTime` of 0, and the secrets they may hold go soon after the page.
+The freshness stamps and `QueryRegion`'s `readAfter` are gone: a card shows its query's data. `/settings` keeps its
+tabs mounted (`keepMounted`), so that both files are read with the page and what is typed in a tab outlives a switch.
+`storeQueries.preloadedApps` is gone: the editor's title and the palette read `storeQueries.apps([])`. The app editor's
+`useDeferredValue` was already gone with #352.
 
 ### Rule 16: client global state
 
@@ -1486,7 +1535,7 @@ Accepted by the maintainer on 2026-11-26, as recommended:
 - The `// @ts-nocheck` hook on orval's mocks until orval fixes TS2698
 - `eventsource` as the tests' `EventSource`, and `FakeEventSource` kept only for reconnection tests
 - No virtualization until a list can pass a thousand rows uncapped; then TanStack Virtual in a leaf component
-- `defaultPreload: "intent"`, `defaultPreloadStaleTime: 0`, loaders of `ensureQueryData` only, the edited files and feeds left out (amended by #203: loaders of `prefetchQuery`, on reads whose options keep a `staleTime` at least the warm one, a second or more)
+- `defaultPreload: "intent"`, `defaultPreloadStaleTime: 0`, loaders of `ensureQueryData` only, the edited files and feeds left out (amended by #203: loaders of `prefetchQuery`, on reads whose options keep a `staleTime` at least the warm one, a second or more; amended by #356: loaders that await their reads through `pageRead`, the edited files read anew on the navigation)
 - No client store library (jotai removed): preferences in a `Preferences` instance created by `createPage`, read with `useSyncExternalStore`
 
 Left open, with no recommendation: a `pattern` in the contract for the rules the server holds (the app id), or not. It

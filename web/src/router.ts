@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import type { Session } from "#modules/auth/api/session.ts";
+import { PagePending } from "#modules/common/components/pending.tsx";
 import { routeTree } from "#routeTree.gen.ts";
 
 /** What every route reads: the page's query client, and the session it keeps. */
@@ -22,6 +23,10 @@ export function createPageRouter(context: RouterContext, history?: RouterHistory
     // alone decides whether that is fresh: the router keeps no copy of its own (ADR 0002, rule 15).
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
+    // A loader awaits its page's reads (`pageRead`): the page it leaves stays until the new one comes whole. Past the
+    // router's own `defaultPendingMs`, the new page's place shows the still bar, for `defaultPendingMinMs` at least, so
+    // that it does not flash. Both stay the router's defaults; a wait inside a page reads the same delay.
+    defaultPendingComponent: PagePending,
   });
 }
 

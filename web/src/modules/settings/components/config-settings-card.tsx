@@ -1,7 +1,6 @@
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { SaveIcon } from "lucide-react";
-import { useState } from "react";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { Pending } from "#modules/common/components/pending.tsx";
 import { QueryRegion } from "#modules/common/components/region.tsx";
@@ -15,10 +14,9 @@ import { m } from "#paraglide/messages.js";
 
 /** `hangar.yml`, edited as it is written, and checked by the server before it is saved. */
 export function ConfigSettingsCard() {
+  // Read anew by the page's loader as the page opened, which dropped any copy the cache held first: a copy cached by
+  // an earlier visit may be older than the file, and a save from it would write it back.
   const config = useQuery(settingsQueries.config());
-  // Shown from a read of this mount alone: a copy cached by an earlier visit may be older than the file, and a save
-  // from it would write it back. Not `isFetchedAfterMount`, which a failed read sets too.
-  const [cachedAt] = useState(config.dataUpdatedAt);
 
   return (
     <Card className="w-full">
@@ -31,11 +29,10 @@ export function ConfigSettingsCard() {
       </CardHeader>
       <QueryRegion
         query={config}
-        readAfter={cachedAt}
         failure={m.settings_config_show_failed()}
         fallback={
           <CardContent>
-            <Pending className="h-[60vh] w-full" label={m.settings_config_reading()} page />
+            <Pending className="h-[60vh] w-full" label={m.settings_config_reading()} />
           </CardContent>
         }
       >

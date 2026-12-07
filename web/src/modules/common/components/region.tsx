@@ -27,15 +27,10 @@ type Failure = string | ((failure: RegionFailure) => ReactNode);
 type QueryRegionProps<TData> = {
   /** The caller's `useQuery`: its observer lives above the region, which no failure unmounts. */
   query: UseQueryResult<TData | undefined>;
-  /**
-   * Data read at this time or before, as `dataUpdatedAt` counts it, is not shown. An edited file passes the
-   * `dataUpdatedAt` its mount found, so that it shows the read of this mount alone, never an older copy from the cache.
-   */
-  readAfter?: number;
   failure: Failure;
   /**
-   * What it shows until the query has data or has failed: a `Pending` of the size of what it will show, the loader
-   * saying what is read, at once. A `Pending` of no size, saying `Reading…`, by default.
+   * What it shows until the query has data or has failed: a `Pending` of the size of what it will show, saying what is
+   * read, its still bar past the router's delay. A `Pending` of no size, saying `Reading…`, by default.
    */
   fallback?: ReactNode;
   /** Whether what it shows fades in, as on a page; a widget's region passes `false`: a widget never fades. */
@@ -51,21 +46,20 @@ type QueryRegionProps<TData> = {
  * which shows the failure when it throws and renders again once the query's data changes. React logs the error.
  *
  * What it shows, the data or the failure, fades in as it mounts, from the cache or not, but in a widget (#268). The
- * fallback is transparent, its loader shown at once, as a card's in a page already shown (#351).
+ * fallback shows nothing, then its still bar past the router's delay, as any wait inside a page already shown (#356):
+ * the route's loader has awaited the card's read, so the fallback shows only while a read that failed is tried again.
  *
  * The region holds no state of the query: it comes back as any `useQuery` does, when a feed or a mutation makes it
  * stale, when the window gets the focus back, when the card mounts again, and on the Retry.
  */
 export function QueryRegion<TData>({
   query,
-  readAfter,
   failure,
   fallback = <Pending label={m.common_region_reading()} />,
   fade = true,
   children,
 }: QueryRegionProps<TData>) {
-  // What it shows of the cache: none of a copy read at `readAfter` or before.
-  const data = readAfter === undefined || query.dataUpdatedAt > readAfter ? query.data : undefined;
+  const { data } = query;
   // Joins a read in flight rather than cancel it: a click during a focus read, or a second click, reads once.
   const readAgain = () => void query.refetch({ cancelRefetch: false });
 

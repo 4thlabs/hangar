@@ -452,10 +452,11 @@ describe("useFollowChanges", () => {
     await dashboardFollowed(follow);
 
     act(() => setHidden(true));
-    await waitFor(() => expect(follow.open()).toBe(0));
+    await waitFor(() => expect(follow.isLastOpen()).toBe(false));
 
     act(() => setHidden(false));
-    await waitFor(() => expect(follow.open()).toBe(1));
+    await followed(follow, 3);
+    expect(follow.isLastOpen()).toBe(true);
     expect(follow.bodies).toEqual([nothingOfItsOwn, ...Array(2).fill({ cards: followedCards, swarm: false })]);
   });
 
@@ -649,7 +650,7 @@ describe("useFollowChanges, a read and a notice that cross", () => {
     await screen.findByText(/Amsterdam/);
 
     act(() => follow.end());
-    await waitFor(() => expect(follow.open()).toBe(0));
+    await waitFor(() => expect(follow.isLastOpen()).toBe(false));
     // What changes while the stream is lost is in no event: the state it opens with again says it.
     values.now.gluetun = "Utrecht";
     await act(() => vi.advanceTimersByTimeAsync(1_000));
@@ -669,9 +670,10 @@ describe("useFollowChanges, a read and a notice that cross", () => {
     await screen.findByText(/Amsterdam/);
 
     act(() => follow.end());
-    await waitFor(() => expect(follow.open()).toBe(0));
+    await waitFor(() => expect(follow.isLastOpen()).toBe(false));
     await act(() => vi.advanceTimersByTimeAsync(1_000));
-    await waitFor(() => expect(follow.open()).toBe(1));
+    await followed(follow, 3);
+    expect(follow.isLastOpen()).toBe(true);
     await act(() => vi.advanceTimersByTimeAsync(50));
 
     expect(follow.bodies).toHaveLength(3);
@@ -687,7 +689,7 @@ describe("useFollowChanges, a read and a notice that cross", () => {
     await screen.findByText(/Amsterdam/);
 
     act(() => setHidden(true));
-    await waitFor(() => expect(follow.open()).toBe(0));
+    await waitFor(() => expect(follow.isLastOpen()).toBe(false));
     values.now.overview = "o2";
     // Every read the page shows is stale by then: TanStack would read each again as the tab is shown.
     await act(() => vi.advanceTimersByTimeAsync(16_000));

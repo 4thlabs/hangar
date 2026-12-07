@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, describe, expect, it } from "vitest";
 import type { AppFile, AppFileList, ProjectDetail, StatsFrame } from "#libs/api";
 import { getDockerProjectMockHandler, getEditorFilesMockHandler, getEditorReadMockHandler } from "#libs/api/mock";
-import { feed, network, versioned } from "#mock/network.ts";
+import { feed, network, problem, versioned } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
 
 const alpha: AppFileList = {
@@ -33,14 +33,22 @@ const editorPlace = () =>
   Array.from(document.querySelectorAll("[data-slot=pending]")).find(place => place.classList.contains("h-[65vh]"));
 
 describe("/store/$id/edit, its reads slow", () => {
-  it("keeps one box and one tree while its files are read, Save disabled, then shows the service a row asked for meanwhile", async () => {
+  it("keeps one box and one tree while its files are read again after its loader's read failed, Save disabled, then shows the service a row asked for meanwhile", async () => {
     let answer: () => void = () => {};
     const reads = new Promise<void>(resolve => (answer = resolve));
+    let files = 0;
 
     network.use(
       getDockerProjectMockHandler(() => versioned(stopped)),
       feed<StatsFrame>("/api/docker/stats").handler,
+      // The loader's read fails, once: the editor's frame shows while the page's own read runs.
       getEditorFilesMockHandler(async () => {
+        files += 1;
+
+        if (files === 1) {
+          throw problem(503, "the store is busy");
+        }
+
         await reads;
 
         return alpha;

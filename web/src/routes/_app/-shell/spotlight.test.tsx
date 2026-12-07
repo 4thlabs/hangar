@@ -2,7 +2,9 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreApp, StoreApps } from "#libs/api";
 import {
+  getConfigReadMockHandler,
   getDockerProjectsMockHandler,
+  getEnvReadMockHandler,
   getJobsListMockHandler,
   getSelfUpdateStatusMockHandler,
   getStoreAppsMockHandler,
@@ -101,6 +103,8 @@ describe("the search palette", () => {
     installedApps();
     network.use(
       getStoreStatusMockHandler({ url: "https://example.com/store.git", installed: true, sync: null }),
+      getEnvReadMockHandler({ variables: {} }),
+      getConfigReadMockHandler({ source: "" }),
       getJobsListMockHandler([]),
       getSelfUpdateStatusMockHandler({ state: "ready", image: "ghcr.io/4thlabs/hangar:latest", run: null }),
     );

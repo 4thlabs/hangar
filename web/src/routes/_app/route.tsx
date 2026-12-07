@@ -1,3 +1,4 @@
+import { noop } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { notificationsQueries } from "#modules/notifications/api/notifications-queries.ts";
 import { NotFoundPage } from "#routes/_app/-not-found-page.tsx";
@@ -13,11 +14,11 @@ export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context }) => {
     await context.session.require();
   },
-  // Warmed, not waited for (ADR 0002, rule 15), once the session is: the bell's list, which every page inside the frame
-  // shows, starts before the frame renders, on a full load as after the sign-in. The client's default `staleTime` keeps
-  // the read for the bell's own.
+  // Started, not awaited, once the session is: the bell's list, which every page inside the frame shows, starts before
+  // the frame renders, on a full load as after the sign-in, and the frame waits for no read of the bell. The client's
+  // default `staleTime` keeps the read for the bell's own.
   loader: ({ context }) => {
-    void context.queryClient.prefetchQuery(notificationsQueries.list());
+    void context.queryClient.query(notificationsQueries.list()).catch(noop);
   },
   component: AppFrame,
   // A session the server could not read, or a page that failed with no `errorComponent` of its own.

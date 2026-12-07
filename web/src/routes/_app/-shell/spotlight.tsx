@@ -1,4 +1,4 @@
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { noop, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { CatchBoundary } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { SpotlightButton } from "#modules/spotlight/components/spotlight-button.tsx";
@@ -34,12 +34,12 @@ function loadPalette(): ReturnType<typeof importPalette> {
  * Loads the palette before it opens, then `mount`s it, closed, so that its first opening waits neither for its module
  * nor for React: mounted only as it opens, the lazy palette suspends, its module loaded or not, and React shows what a
  * suspended boundary holds no sooner than 300 ms after its fallback. Reads the store's apps it lists too, unless they
- * are cached, so that it shows them as it opens; it reads them again all the same. A failure is left to that opening,
- * which loads or reads again and shows its own.
+ * are cached and no change made them stale (`staleTime: Infinity`), so that it shows them as it opens; it reads them
+ * again all the same. A failure is left to that opening, which loads or reads again and shows its own.
  */
 function preloadPalette(queryClient: QueryClient, mount: () => void) {
   void loadPalette().then(mount, () => undefined);
-  void queryClient.prefetchQuery(storeQueries.preloadedApps());
+  void queryClient.query({ ...storeQueries.apps([]), staleTime: Infinity }).catch(noop);
 }
 
 const NavbarSpotlightPalette = lazy(async () => {

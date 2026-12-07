@@ -6,6 +6,7 @@ import { getAuthOidcLoginUrl } from "#libs/api";
 import { authMutations, authQueries } from "#modules/auth/api/auth-queries.ts";
 import { authLabels } from "#modules/auth/helpers/auth-labels.ts";
 import { describeSignInFailure, isSignInRefusal } from "#modules/auth/helpers/sign-in-messages.ts";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { Alert, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { buttonVariants } from "#modules/common/ui/button.tsx";
@@ -24,11 +25,10 @@ type LoginSearch = { error?: string };
 export const Route = createFileRoute("/login")({
   validateSearch: (search: Record<string, unknown>): LoginSearch =>
     typeof search.error === "string" ? { error: search.error } : {},
-  // Warmed, not waited for (ADR 0002, rule 15): on a full load before the page's code has come, and as the session's
-  // guard sends a page here, so that the provider's button may come sooner. The client's default `staleTime` keeps the
-  // read for the page's own.
-  loader: ({ context }) => {
-    void context.queryClient.prefetchQuery(authQueries.options());
+  // Awaited (ADR 0002, rule 15, as #356 amended it): the page shows with the provider's button, if one is configured,
+  // rather than add it a moment later. The client's default `staleTime` keeps the read for the page's own.
+  loader: async ({ context }) => {
+    await pageRead(context.queryClient, authQueries.options());
   },
   component: LoginPage,
 });

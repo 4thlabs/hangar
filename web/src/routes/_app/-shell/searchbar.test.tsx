@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  getConfigReadMockHandler,
+  getEnvReadMockHandler,
   getJobsListMockHandler,
   getSelfUpdateStatusMockHandler,
   getStoreAppsMockHandler,
@@ -81,6 +83,8 @@ describe("the navbar's search", () => {
   it("is disabled on a page with no search", async () => {
     network.use(
       getStoreStatusMockHandler({ url: "u", installed: false, sync: null }),
+      getEnvReadMockHandler({ variables: {} }),
+      getConfigReadMockHandler({ source: "" }),
       getJobsListMockHandler([]),
       getSelfUpdateStatusMockHandler({ state: "unavailable", reason: "no_container", run: null }),
     );

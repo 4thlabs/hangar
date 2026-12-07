@@ -214,25 +214,28 @@ function AppsPage() {
 }
 ```
 
-A route's loader only warms, and waits for none of it: the page shows its own loaders and failures.
+A route's loader awaits its page's reads, so that the router keeps the page it leaves until the new one comes whole
+(#356). Each goes through `pageRead`, in one `Promise.all`; a read started and not awaited, as Docker's of the app
+editor, is `void context.queryClient.query(options).catch(noop)`. No `prefetchQuery` in `routes/`.
 
 ```ts
-loader: ({ context }) => {
-  void context.queryClient.prefetchQuery(settingsQueries.storeStatus());
-  void context.queryClient.prefetchQuery(settingsQueries.jobs());
+loader: async ({ context }) => {
+  await Promise.all([
+    pageRead(context.queryClient, dockerQueries.projects()),
+    pageRead(context.queryClient, composeQueries.batches()),
+  ]);
 },
 ```
 
-- Not `ensureQueryData`: its failure would be the route's, the whole page down where a card or an alert says why,
-  and the navigation would wait for the retries of a server that answers 502.
-- A warmed read keeps a `staleTime` at least the warm one, so that the loader and the card's `useQuery` both take
-  it: the client's default, 15 seconds (`createQueryClient`, #261), which no module restates, or `Infinity` in its
-  options for a read that does not change. A page seen again within 15 seconds is not read again either; a mutation's
-  `meta.invalidates` and the follow stream's events still make their reads stale at once, and a poll reads again
-  whatever the `staleTime`. With 0, the
-  card reads again what the loader just read, and the click that
-  follows a hover reads it a third time (`defaultPreloadStaleTime: 0` runs the loader again). ADR 0002, rule 15, as
-  #203 and #261 amended it.
+- `pageRead` (`common/api/page-read.ts`) is `queryClient.query({ ...options, staleTime: "static", retry: false })
+  .catch(noop)`: a cached copy at once, the card's `useQuery` reading it again behind the page as its own `staleTime`
+  says; one try, so a server that answers 502 holds the old page once, the card making the retries; and never a
+  failure of the route: a read that failed is shown by its card, with its Retry, never by `errorComponent`.
+- Not `ensureQueryData`, whose failure would be the route's, the whole page down where a card says why.
+- A read keeps the client's default `staleTime`, 15 seconds (`createQueryClient`, #261), which no module restates, or
+  `Infinity` in its options for a read that does not change. A mutation's `meta.invalidates` and the follow stream's
+  events still make their reads stale at once, and a poll reads again whatever the `staleTime`. ADR 0002, rule 15, as
+  #203, #261 and #356 amended it.
 
 - One file per route under `web/src/routes/`, `export const Route = createFileRoute(...)`. The generator writes the
   path from the file's name: move the file, never edit the string. The tree, the maintainer's decision of 2026-11-27
@@ -292,12 +295,14 @@ loader: ({ context }) => {
   `code-editor.tsx` or a module of its packages or of those it is built on (`isCodeMirror`), or when one of them no
   longer does (#343).
 - The router has `defaultPreload: "intent"` and `defaultPreloadStaleTime: 0`: Query alone decides freshness.
-- A loader only warms, with `prefetchQuery`, as above.
-- The edited files (env, config, an app's file) are read with `refetchOnMount: "always"`, shown from a read of this
-  mount alone, and their routes do not preload them. A settings card keeps the `dataUpdatedAt` its mount found, in
-  `useState`, and gives it to its `QueryRegion` as `readAfter`: a copy cached by an earlier visit shows neither while
-  the file is read nor when that read fails, which shows the failure and its Retry instead. Not `isFetchedAfterMount`,
-  which a failed read sets too.
+- A loader awaits its reads with `pageRead`, as above.
+- The edited files (env, config, an app's file) are read by their page's loader, anew at each opening, on the
+  navigation alone (`cause !== "preload"`), with `pageRead(..., { fresh: true })`: the cached copy dropped first, so
+  that a read that fails shows its failure, never an earlier visit's copy. Their two routes' loaders are
+  `staleReloadMode: "blocking"`, or the click after a hover would show the preload's page and read the files behind
+  it. Their options are `editedFile` (`common/api/edited-file.ts`): no read again on a focus or a reconnect, and a
+  `gcTime` of 5 seconds, for the secrets they may hold. A card shows its query's data, with no freshness stamp.
+  `/settings` keeps its tabs mounted (`keepMounted`), so that what is typed outlives a switch.
 - Feeds and streams open in components, never in loaders.
 - A page's own failure is its route's `errorComponent`.
 
@@ -416,20 +421,19 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   keeps the value with `DisconnectedMark` beside it, given the values it shows (`dockerShown.projects`, a card's
   `shownCard`): on each widget card, through `FollowedWidget`, the dashboard's Docker card, `/apps`, an app's page and
   `/cluster`. It goes at the first reload that succeeds.
-- **Loading** (#268, the maintainer's decisions of 2026-12-01), one rule for every page, card and widget, in
-  `common/components/pending.tsx`. While a read waits, its place is a `<Pending className label>`: transparent, of the
-  size its class gives, no fill and no pulse, and a `Spinner` with its label. **A page waits 600 ms before its loader, a
-  component shows it at once** (#351, the maintainer's decision of 2026-12-07): the main place of a route waiting for
-  its first read passes `page`, and its loader shows past the delay, in CSS alone. `/settings` and the app editor are
-  pages made only of parts: each part that waits for the page's first read passes `page`, the five settings cards, and
-  the editor's file tree, its box and its services panel. A part that waits inside a page already shown, on an action,
-  takes the default and shows it at once: `QueryRegion`'s default fallback, the stack sheet, the tokens dialog. A widget
-  has no `Pending`, but a still bar (below). What a read shows on a page, data or failure, from the cache or not, comes
-  in at once as it mounts (#305, the maintainer's decision): the fade's duration is `0ms`, its switch kept. The two
-  durations are the theme's `--animation-delay-loader` and `--animation-duration-fade` in `styles.css`; a fade of `0ms`
-  turns it off, as the content's fade has no delay and no fill mode, and a page's loader still waits its delay, then
-  shows at once. Under `prefers-reduced-motion`, the duration goes to 0 (`motion-reduce:animation-duration-0`), never
-  the animation, whose delay holds a page's loader back.
+- **Loading** (#356, the maintainer's decision of 2026-12-07, superseding #268's and #351's rule), one rule for every
+  page, card and widget. A page's loader awaits its reads, so the router keeps the page it leaves until the new one is
+  in. Past the router's `defaultPendingMs`, 1000 ms, its `defaultPendingComponent`, `PagePending`, shows one still bar
+  in the new page's place. A `<Pending className label>` (`common/components/pending.tsx`) is that bar, of the size its
+  class gives: `h-2 w-full rounded-md bg-muted`, no pulse, no spinner, no visible words, and a `sr-only` status line
+  with its label. It has no `page` prop: inside a page already shown (`QueryRegion`'s default fallback, the stack
+  sheet, the tokens dialog, a card that reads again after its loader's read failed), it shows nothing, then the bar past
+  the same delay, the router's, read by `usePendingDelay`. The app editor's file dims past it too. No second value: the
+  theme has no loader delay. A widget has no `Pending`, but a still bar at once (below). What a read shows on a page,
+  data or failure, from the cache or not, comes in at once as it mounts (#305, the maintainer's decision): the fade's
+  duration is `0ms`, the theme's `--animation-duration-fade` in `styles.css`, its switch kept; a fade of `0ms` turns it
+  off, as the content's fade has no delay and no fill mode. Under `prefers-reduced-motion`, the duration goes to 0
+  (`motion-reduce:animation-duration-0`), never the animation, whose delay holds a `Pending`'s bar back.
   `QueryRegion` does it all: its default `fallback` is a `Pending`, and it fades in what it shows in `FadeIn`, a
   `contents` box that fades each of its children and leaves the place's grid or flex alone. What mounts fades, what
   stays does not: a view that shows another read, as the stack sheet's tasks of another stack, is keyed by it. A
@@ -438,8 +442,8 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   card's frame and title, and **a still skeleton** in its body, no `Pending`: one bar, `h-2 w-full rounded-md bg-muted`,
   at once and while it waits, with no pulse and no spinner (#351, the maintainer's decision of 2026-12-07: a spinner on
   each widget moves as much as a pulse), and a `sr-only` status line with its words, so that a screen reader still hears
-  it read. The dashboard's own place, waiting for the placements, keeps the page rule. A page that calls `useQuery`
-  itself does the same with `<Pending page>` and `FadeIn`.
+  it read. The dashboard's loader awaits its placements, not the widgets' reads. A page that calls `useQuery` itself
+  does the same with `<Pending>` and `FadeIn`.
   A lazy component's fallback is a `Pending` of its place's size, like a read's, never a bare `Spinner`. The code
   editor, `CodeEditorBox` (`common/components/code-editor-box.tsx`), is a box while its file is read, at the size
   its caller gives: its `defaultValue` is `undefined` then, and the editor renders in the commit that has it.
@@ -453,7 +457,7 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   line that waits for words keeps its height (`min-h-5`). A `Pending` stays only where the size depends on the data,
   as a list, about the size of a short one. The last block of a page has none (`fallback={null}`): it only adds below.
   A figure that fills in live has a width of its own (`min-w-*`, `tabular-nums`), so that a frame moves no column. The
-  route's loader warms the page's reads, so that they start on a link's hover and before the page's code.
+  route's loader awaits the page's reads, so that they start on a link's hover and the page shows with them.
 - `useSuspenseQuery` stays for a page's critical data, awaited by its loader and failed by its route's
   `errorComponent`. None has any today.
 

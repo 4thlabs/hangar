@@ -23,8 +23,8 @@ import {
   getSwarmTasksMockHandler,
   getSwarmViewMockHandler,
 } from "#libs/api/mock";
-import { coded, countCalls, events, followFeed, mockVersion, network, versioned } from "#mock/network.ts";
-import { followed, renderAt, tell } from "#mock/page.tsx";
+import { coded, countCalls, events, followFeed, mockVersion, network, problem, versioned } from "#mock/network.ts";
+import { followed, heldRead, leavingFor, renderAt, tell } from "#mock/page.tsx";
 
 /** A ready, active node `id`, of `role`. */
 function node(id: string, role: SwarmNode["role"], overrides: Partial<SwarmNode> = {}): SwarmNode {
@@ -118,15 +118,42 @@ afterEach(() => {
 });
 
 describe("/cluster", () => {
-  it("shows a loader past a delay while the swarm is read", async () => {
-    // Never answered.
-    network.use(getSwarmViewMockHandler(() => new Promise<SwarmView>(() => {}).then(versioned)));
+  it("keeps the page it leaves until the swarm is read, then shows it whole, with no wait", async () => {
+    const read = heldRead();
+
+    network.use(
+      getSwarmViewMockHandler(async () => {
+        await read.hold();
+
+        return versioned(manager, [{ kind: "swarm", version: mockVersion }]);
+      }),
+    );
+
+    const page = await leavingFor("/cluster");
+
+    await read.asked();
+    expect(page.isLeftShown()).toBe(true);
+    expect(screen.queryByRole("heading", { name: "Cluster" })).toBeNull();
+
+    await read.release();
+
+    expect(await screen.findByRole("heading", { name: "Cluster" })).toBeDefined();
+    expect(screen.getByText(/abcdef012345 · 3 nodes · 2 managers/)).toBeDefined();
+    expect(page.pendings()).toEqual([]);
+  });
+
+  it("shows why the swarm could not be read from its loader, with a Retry, in the page rather than the frame's error", async () => {
+    network.use(
+      getSwarmViewMockHandler(() => {
+        throw problem(404, "no daemon");
+      }),
+    );
+
     renderAt("/cluster");
 
-    const loader = await screen.findByText("Reading the swarm…");
-
-    expect(loader.getAttribute("role")).toBe("status");
-    expect(loader.classList.contains("delay-loader")).toBe(true);
+    expect(await screen.findByText("Swarm unavailable")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+    expect(screen.queryByText("Could not open this page")).toBeNull();
   });
 
   it("shows the nodes of a manager's cluster and its stacks, the apps no stack runs yet among them", async () => {

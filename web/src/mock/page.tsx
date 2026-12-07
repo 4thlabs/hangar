@@ -1,9 +1,10 @@
 import { createBrowserHistory, createMemoryHistory, RouterProvider, type RouterHistory } from "@tanstack/react-router";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { expect, onTestFinished, vi } from "vitest";
 import type { Change } from "#libs/api";
 import { AppProviders } from "#app-providers.tsx";
 import type { FollowFeed } from "#mock/network.ts";
+import { pendingsAdded } from "#mock/pendings-added.ts";
 import { createPage } from "#page.ts";
 
 /** An `EventSource` the test drives: each one the page opens is kept, which the test opens and sends items on. */
@@ -86,6 +87,51 @@ export async function tell(follow: FollowFeed, ...changes: Change[]) {
       follow.send(change);
     }
   });
+}
+
+/** A read the test holds: its handler waits in `hold` until the test lets it go. */
+export function heldRead() {
+  let release: () => void = () => {};
+  const released = new Promise<void>(resolve => (release = resolve));
+  let asked = 0;
+
+  return {
+    /** Waits, in the handler, until the test lets the read go. */
+    hold: async () => {
+      asked += 1;
+      await released;
+    },
+    /** Resolves once the page asked for the read. */
+    asked: () => waitFor(() => expect(asked).toBeGreaterThan(0)),
+    /** Lets the reads held go, and the page render what they bring. */
+    release: async () => {
+      await act(async () => release());
+    },
+  };
+}
+
+/**
+ * The frame's not-found page, which reads nothing of its own, left for `path` as a link does: the router loads `path`
+ * meanwhile, through the reads its loader awaits, which the test's handlers may hold.
+ */
+export async function leavingFor(path: string) {
+  const router = renderAt("/left-behind");
+
+  await screen.findByRole("heading", { name: "Page not found" });
+
+  const observer = new MutationObserver(() => {});
+
+  observer.observe(document.body, { childList: true, subtree: true });
+  onTestFinished(() => observer.disconnect());
+  act(() => router.history.push(path));
+
+  return {
+    router,
+    /** Whether the page left is still on screen. */
+    isLeftShown: () => screen.queryByRole("heading", { name: "Page not found" }) !== null,
+    /** The `Pending` places, the router's pending page's among them, committed since the navigation started. */
+    pendings: () => pendingsAdded(observer),
+  };
 }
 
 /** The page at `path`, with the preferences the cookies hold. */
