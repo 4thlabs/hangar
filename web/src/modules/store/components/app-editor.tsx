@@ -57,9 +57,10 @@ type AppEditorProps = {
  * them, and why a file was refused under it. In `compose.yml`, each service's line ends with its mark. Leaving it
  * with a file unsaved asks first.
  *
- * Its frame shows at once, before its reads come, and is one tree from then on: the tree's list and the editor's box
- * are a `Pending` of their size, and Save is disabled, until the first read seeds its files. So the tree, its toggle on
- * a phone, the box and Save keep their nodes, and their state, as the reads and the editor come.
+ * It opens with its files and its `compose.yml`, which the route's loader awaits. When those reads failed in the
+ * loader, the page reads them again as it mounts, and its frame is one tree meanwhile: the tree's list and the
+ * editor's box are a `Pending` of their size, and Save is disabled, until the first read seeds its files. So the tree,
+ * its toggle on a phone, the box and Save keep their nodes, and their state, as the reads and the editor come.
  *
  * It keeps one CodeMirror view from its first file on, each file its own document in it, with its cursor, its scroll and
  * its undo history. The file shown stays until the next one is read: inert, with Save disabled and its path above it,

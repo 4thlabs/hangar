@@ -542,6 +542,48 @@ describe("/settings tabs", () => {
     expect(calls("GET /api/config")).toBe(1);
   });
 
+  it("read their file as the link hovered is followed while the hover's preload still reads", async () => {
+    const read = heldRead();
+
+    settingsPage();
+    network.use(
+      getStoreStatusMockHandler(async () => {
+        await read.hold();
+
+        return cloned;
+      }),
+    );
+
+    const { queryClient, router } = unrenderedAt("/nowhere");
+
+    await router.load();
+
+    const preload = router.preloadRoute({ to: "/settings" });
+
+    await read.asked();
+
+    const navigation = router.navigate({ to: "/settings" });
+
+    await read.release();
+    await Promise.all([preload, navigation]);
+
+    expect(queryClient.getQueryData(getEnvReadQueryKey())).toEqual({ variables: {} });
+    expect(queryClient.getQueryData(getConfigReadQueryKey())).toEqual({ source: "" });
+  });
+
+  it("keep what is typed in .env.global as the page's reads are made again behind it", async () => {
+    settingsPage();
+    network.use(getEnvReadMockHandler({ variables: { JELLYFIN_API_KEY: "secret" } }));
+
+    const router = renderAt("/settings#env");
+
+    fireEvent.change(await screen.findByLabelText("JELLYFIN_API_KEY"), { target: { value: "typed" } });
+    await act(() => router.invalidate());
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+
+    expect(screen.getByLabelText<HTMLInputElement>("JELLYFIN_API_KEY").value).toBe("typed");
+  });
+
   it("keep no copy of their file 5 seconds after the page is left, a save of .env.global running then included", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     onTestFinished(() => {

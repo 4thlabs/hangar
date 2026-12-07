@@ -20,14 +20,22 @@ export const Route = createFileRoute("/_app/settings/")({
   // not read yet.
   loader: {
     handler: async ({ cause, context }) => {
-      const opens = cause !== "preload";
-
-      await Promise.all([
+      const reads = [
         pageRead(context.queryClient, settingsQueries.storeStatus()),
         pageRead(context.queryClient, settingsQueries.jobs()),
         pageRead(context.queryClient, settingsQueries.selfUpdate()),
-        opens && pageRead(context.queryClient, settingsQueries.env(), { fresh: true }),
-        opens && pageRead(context.queryClient, settingsQueries.config(), { fresh: true }),
+      ];
+
+      // A hover's run ends at once, its reads going on: a click during a run still going takes it over for its own,
+      // which reads no file.
+      if (cause === "preload") {
+        return;
+      }
+
+      await Promise.all([
+        ...reads,
+        pageRead(context.queryClient, settingsQueries.env(), { fresh: true }),
+        pageRead(context.queryClient, settingsQueries.config(), { fresh: true }),
       ]);
     },
     staleReloadMode: "blocking",

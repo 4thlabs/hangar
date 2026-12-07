@@ -412,6 +412,32 @@ describe("/store/$id/edit, its loader", () => {
     expect(calls("GET /api/store/apps/alpha/file")).toBe(0);
   });
 
+  it("reads the store's apps on a hover only when the cache has none, or a change made them stale", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const calls = countCalls();
+
+    editor();
+    network.use(getStoreAppsMockHandler({ apps: [alpha.app], counts: { installed: 1, available: 0 } }));
+
+    const { queryClient, router } = unrenderedAt("/nowhere");
+
+    await router.load();
+    await router.preloadRoute({ to: "/store/$id/edit", params: { id: "alpha" } });
+    await waitFor(() => expect(calls("GET /api/store/apps")).toBe(1));
+    // Past the client's 15 seconds.
+    await vi.advanceTimersByTimeAsync(16_000);
+    await router.preloadRoute({ to: "/store/$id/edit", params: { id: "alpha" } });
+    await nextTask();
+
+    expect(calls("GET /api/store/apps")).toBe(1);
+
+    await queryClient.invalidateQueries({ queryKey: getStoreAppsQueryKey() });
+    await router.preloadRoute({ to: "/store/$id/edit", params: { id: "alpha" } });
+
+    await waitFor(() => expect(calls("GET /api/store/apps")).toBe(2));
+  });
+
   it("opens on its files read as the link hovered first is followed, not on the preload's page", async () => {
     editor();
 
