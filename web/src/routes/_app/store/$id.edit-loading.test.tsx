@@ -64,6 +64,8 @@ describe("/store/$id/edit, its reads slow", () => {
 
     // A row asks for its service in compose.yml before the editor is there.
     fireEvent.click(await panel.findByRole("button", { name: /web/ }));
+    // The same place waits on, its loader's delay not started over.
+    expect(editorPlace()).toBe(place);
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
     act(() => answer());
     await screen.findByRole("button", { name: "settings.yml" });

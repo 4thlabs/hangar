@@ -289,7 +289,8 @@ loader: ({ context }) => {
   `vite.config.ts`: the entry, the component of `_app` (`_app/route.tsx`, the frame), the chunks they import, and their CSS. A change
   that passes it loads what it added from a route's component, or raises the budget and says why. It fails too when
   a module other than the three editor routes' components (`codeMirrorLoaders`) loads a chunk that holds CodeMirror,
-  `code-editor.tsx` or a module of its packages, or when one of them no longer does (#343).
+  `code-editor.tsx` or a module of its packages or of those it is built on (`isCodeMirror`), or when one of them no
+  longer does (#343).
 - The router has `defaultPreload: "intent"` and `defaultPreloadStaleTime: 0`: Query alone decides freshness.
 - A loader only warms, with `prefetchQuery`, as above.
 - The edited files (env, config, an app's file) are read with `refetchOnMount: "always"`, shown from a read of this
