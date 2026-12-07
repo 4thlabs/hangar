@@ -10,15 +10,8 @@ import { withRead, withSeen } from "#modules/notifications/helpers/notification-
 
 /** The reads of the bell. */
 export const notificationsQueries = {
-  /**
-   * The server's newest notifications, which the stream then keeps up to date in the cache. A read whose cache a stream
-   * writes for as long as it is shown is fresh until changed: `staleTime: Infinity`, so that the frame's loader reads it
-   * once, which the router runs again on a navigation to the page shown and on `invalidate()`, and a focus reads it no
-   * more. The stream writes what comes in its cache, and sends again, after a loss, what came in between; a mark that
-   * failed reads it again, and a first read that failed has no data, which is always stale. It is the only read of that
-   * kind: the others keep the client's 15 seconds.
-   */
-  list: () => getNotificationsListQueryOptions({ query: { staleTime: Infinity } }),
+  /** The server's newest notifications, which the stream then keeps up to date in the cache. */
+  list: () => getNotificationsListQueryOptions(),
 };
 
 /**

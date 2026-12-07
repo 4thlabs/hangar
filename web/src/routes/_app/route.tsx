@@ -14,9 +14,8 @@ export const Route = createFileRoute("/_app")({
     await context.session.require();
   },
   // Warmed, not waited for (ADR 0002, rule 15), once the session is: the bell's list, which every page inside the frame
-  // shows, starts before the frame renders, on a full load as after the sign-in. The router runs the loader again on a
-  // navigation to the page shown and on `invalidate()`: the list's `staleTime: Infinity` reads it once, its stream
-  // keeping it.
+  // shows, starts before the frame renders, on a full load as after the sign-in. The client's default `staleTime` keeps
+  // the read for the bell's own.
   loader: ({ context }) => {
     void context.queryClient.prefetchQuery(notificationsQueries.list());
   },
