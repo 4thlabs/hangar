@@ -1,4 +1,3 @@
-import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -18,6 +17,7 @@ import {
 } from "#libs/api/mock";
 import { countCalls, feed, network, problem, versioned } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
+import { notificationsQueries } from "#modules/notifications/api/notifications-queries.ts";
 
 /** A notification of the store, `id`, neither seen nor read unless `marks` says so. */
 function notification(id: number, message: NotificationMessage, marks: Partial<Notification> = {}): Notification {
@@ -69,7 +69,6 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
-  focusManager.setFocused(undefined);
 });
 
 describe("the notifications' bell", () => {
@@ -239,8 +238,6 @@ describe("the notifications' bell", () => {
   });
 
   it("keeps what the stream brought over a read of the list that was in flight", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
-
     let reads = 0;
     let answerLate: (list: RecentNotifications) => void = () => {};
 
@@ -250,16 +247,13 @@ describe("the notifications' bell", () => {
       return reads === 1 ? recent : new Promise<RecentNotifications>(resolve => (answerLate = resolve));
     });
 
-    renderAt("/apps");
-    await waitFor(() => expect(stream.urls).toEqual(["/api/notifications/events?since=2&epoch=first"]));
-    // Past the client's `staleTime`: a read of less than 15 seconds is not read again as the tab gets the focus.
-    vi.setSystemTime(Date.now() + 15_000);
+    const { queryClient } = renderAt("/apps").options.context;
 
-    // The tab comes back: the list is read again, and its answer, read before what the stream brings, comes after.
-    act(() => {
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
-    });
+    await waitFor(() => expect(stream.urls).toEqual(["/api/notifications/events?since=2&epoch=first"]));
+
+    // The list is read again, as after a mark that failed, and its answer, read before what the stream brings, comes
+    // after.
+    act(() => void queryClient.invalidateQueries({ queryKey: notificationsQueries.list().queryKey }));
 
     await waitFor(() => expect(reads).toBe(2));
 
