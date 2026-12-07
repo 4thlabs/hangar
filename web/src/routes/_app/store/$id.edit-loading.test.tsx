@@ -1,23 +1,9 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { AppFile, AppFileList, ProjectDetail, StatsFrame } from "#libs/api";
 import { getDockerProjectMockHandler, getEditorFilesMockHandler, getEditorReadMockHandler } from "#libs/api/mock";
 import { feed, network, versioned } from "#mock/network.ts";
 import { renderAt } from "#mock/page.tsx";
-
-// The editor's code, CodeMirror, held until the test lets it load: loaded once per file, so this file has one test.
-const chunk = vi.hoisted(() => {
-  let release = () => {};
-  const loaded = new Promise<void>(resolve => (release = resolve));
-
-  return { loaded, release: () => release() };
-});
-
-vi.mock("#modules/common/ui/code-editor.tsx", async importOriginal => {
-  await chunk.loaded;
-
-  return importOriginal();
-});
 
 const alpha: AppFileList = {
   app: { id: "alpha", name: "Alpha", icon: null, installed: true, swarmReady: false, url: null },
@@ -46,8 +32,8 @@ afterEach(cleanup);
 const editorPlace = () =>
   Array.from(document.querySelectorAll("[data-slot=pending]")).find(place => place.classList.contains("h-[65vh]"));
 
-describe("/store/$id/edit, its reads and its code slow", () => {
-  it("keeps one box and one tree from its reads to its code, Save disabled, then shows the service a row asked for meanwhile", async () => {
+describe("/store/$id/edit, its reads slow", () => {
+  it("keeps one box and one tree while its files are read, Save disabled, then shows the service a row asked for meanwhile", async () => {
     let answer: () => void = () => {};
     const reads = new Promise<void>(resolve => (answer = resolve));
 
@@ -78,22 +64,11 @@ describe("/store/$id/edit, its reads and its code slow", () => {
 
     // A row asks for its service in compose.yml before the editor is there.
     fireEvent.click(await panel.findByRole("button", { name: /web/ }));
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
     act(() => answer());
     await screen.findByRole("button", { name: "settings.yml" });
 
-    // The reads are there, the code is not: the same place waits on, its loader's delay not started over, and its
-    // words with it.
-    expect(editorPlace()).toBe(place);
-    expect(place?.textContent).toBe("Reading compose.yml…");
-    expect(toggle()).toBe(opened);
-    // Nothing to save that the page does not show.
-    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
-
-    await act(async () => {
-      chunk.release();
-      await chunk.loaded;
-    });
-
+    // CodeMirror is in the route's code: the editor comes with the reads, in the place's stead.
     await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("web: {}"));
 
     expect(editorPlace()).toBeUndefined();

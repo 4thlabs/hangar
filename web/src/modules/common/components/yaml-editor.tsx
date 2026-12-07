@@ -1,10 +1,10 @@
-import { LazyCodeEditor } from "#modules/common/components/lazy-code-editor.tsx";
+import { CodeEditorBox } from "#modules/common/components/code-editor-box.tsx";
 import { m } from "#paraglide/messages.js";
 
 type YamlEditorProps = {
   /** The file the editor opens with: remount it, with a new `key`, to load another. */
   source: string;
-  /** The size of the editor's box, which its place has while its code loads. */
+  /** The size of the editor's box. */
   className: string;
   /** Told the file as it is typed, as a form's field takes it. */
   onChange: (source: string) => void;
@@ -19,7 +19,7 @@ type YamlEditorProps = {
 export function YamlEditor({ source, className, onChange, refusal }: YamlEditorProps) {
   return (
     <>
-      <LazyCodeEditor
+      <CodeEditorBox
         defaultValue={source}
         label={m.common_editor_loading()}
         onChange={onChange}

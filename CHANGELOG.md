@@ -69,6 +69,9 @@ All notable changes to Hangar are written in this file. The format follows
 
 ### Changed
 
+- The editor of a new app, of an app's files and of `hangar.yml` shows at once, with no box held 300 ms: CodeMirror
+  loads with the code of the routes that edit a file, `/store/new`, `/store/$id/edit` and `/settings`, on a link's
+  hover and before the page renders, rather than once the editor renders (#343).
 - `/store` starts the read of its apps, by the filters of its URL, from its route's loader: on a link's hover, on a full
   load before the page's code has come, and as a filter changes, rather than once the page renders (#333).
 - An app's page, `/apps/$project`, starts the read of its backups from its route's loader as it is opened, rather than

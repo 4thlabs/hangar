@@ -1,7 +1,7 @@
 import type { EditorView } from "@codemirror/view";
 import { SaveIcon } from "lucide-react";
 import { useDeferredValue, useEffect, useRef, type ReactNode } from "react";
-import { LazyCodeEditor } from "#modules/common/components/lazy-code-editor.tsx";
+import { CodeEditorBox } from "#modules/common/components/code-editor-box.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { AppFileTree } from "#modules/store/components/app-file-tree.tsx";
 import { UnsavedFilesGuard } from "#modules/store/components/unsaved-files-guard.tsx";
@@ -48,7 +48,7 @@ type AppEditorProps = {
  *
  * Its frame shows at once, before its reads come, and is one tree from then on: the tree's list and the editor's box
  * are a `Pending` of their size, and Save is disabled, until the first read seeds its files. So the tree, its toggle on
- * a phone, the box and Save keep their nodes, and their state, as the reads and the editor's code come.
+ * a phone, the box and Save keep their nodes, and their state, as the reads and the editor come.
  *
  * It edits the app it first read: the route keys it on the app, as moving to another app's editor keeps the page
  * mounted.
@@ -60,9 +60,9 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
   // The last request shown: a request is shown once, and a new object is a new request.
   const shownReveal = useRef<{ service: string } | null>(null);
   const { revealed, onMarkSelect } = serviceLinks;
-  // The switch from the box's wait to the editor, deferred: a render that suspends on CodeMirror's code then keeps the
-  // box on screen, the same node, rather than Suspense's fallback; and it commits here once the code is there, so that
-  // the effects below run with the view. `useQuery` is a store subscription, which no transition holds back.
+  // The switch from the box's wait to the editor, deferred: CodeMirror's view, the heavy part of that render, comes in
+  // a render of its own after the urgent one that brought the file, and Save waits for it. CodeMirror's code is in the
+  // route's chunk, so nothing suspends.
   const isEditorShown = useDeferredValue(files.selectedDraft !== undefined);
 
   // A new request opens `compose.yml`, then shows the service once its editor is there, a render later from another
@@ -106,7 +106,7 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
           <div className={`${editorBox} rounded-lg border border-input`} />
         ) : (
           // Another file is another wait: a box of its own.
-          <LazyCodeEditor
+          <CodeEditorBox
             key={files.selectedPath}
             defaultValue={isEditorShown ? files.selectedDraft : undefined}
             label={m.store_editor_reading_file({ path: files.selectedPath })}
@@ -128,7 +128,7 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
           pending={files.isPending}
           pendingLabel={m.store_editor_validating()}
           icon={<SaveIcon data-icon="inline-start" />}
-          // Not before the editor shows the file: the box may still wait for its code.
+          // Not before the editor shows the file: the box may still wait for its deferred switch.
           disabled={!isEditorShown || files.selectedDraft === undefined}
           onClick={files.save}
         >
