@@ -449,8 +449,8 @@ useEventStream<T, S>(initial, { fold, isEnd, requiresEnd?, onOpen?, onEnd? })
   did, with no pulse and no spinner, at once and for as long as the widget waits; a `sr-only` status line says to a
   screen reader that it reads. The dashboard's own place, while its placements are read, keeps the page rule. Measures:
   `hangar-page-loading/one-view.md`, outside the repository: on 4G, opening a file in the app editor left its box empty
-  for about 150 ms behind a loader of 600 ms. The box keeps the delay as a part of the editor, a file switch included,
-  until #352 removes that box.
+  for about 150 ms behind a loader of 600 ms. The box keeps the delay as a part of the editor. Since #352 it shows for
+  the page's first read alone: a file switch keeps the file shown until the next one is read (rule 15).
 - **401.** The `QueryCache` and `MutationCache` `onError` call `session.signedOut(router)`. The route's `beforeLoad`
   calls `context.session.require()`, which redirects. The behaviour is the same as today. The instance comes from
   decision 7.
@@ -1435,6 +1435,20 @@ any other module loads a chunk that holds `code-editor.tsx` or a module of CodeM
 built on (`isCodeMirror`), by an import or by a chunk the bundler shares, or when one of the three routes no longer
 loads it. The edited files are still read by their pages alone, as #334 says. The cost
 accepted: `/settings` loads CodeMirror on every tab, about 130 ms on a first visit after a deploy (an estimate).
+
+**Amended by #352 on the maintainer's decision of 2026-12-07:** the app editor keeps one CodeMirror view for its life.
+`CodeEditor` builds its `EditorView` once, as it mounts. Its `documentKey` names the open document: another key keeps
+the state left, with `view.scrollSnapshot()`, and calls `view.setState()` with the state kept for the new key, or a new
+one from `defaultValue`. That is CodeMirror's documented way to switch files, and each file comes back with its text,
+its cursor, its scroll and its undo history. The states are the user's open documents, one per file opened until the
+page goes, as the drafts are. They are never read to skip a read: a file not opened yet is still read on the click.
+`AppEditor` keeps the path the view shows, and moves it to the selected file in the render where that file's draft
+exists. Until then the view is `inert`, Save is disabled, the path above it names the file on screen, and past
+`--animation-delay-loader` the file dims. A failed read hides the view, kept, behind the empty box and the error. No
+`key` remounts the editor and no `useDeferredValue` defers it, so its box shows for the page's first read alone.
+`YamlEditor` keeps one document, with no `documentKey`. Measures: `hangar-page-loading/one-view.md`, outside the
+repository: no box and no new view on a file switch, where main built a new one on 25 switches of 25, and the time to
+the new text is the read's.
 
 ### Rule 16: client global state
 

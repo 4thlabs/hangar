@@ -235,6 +235,10 @@ All notable changes to Hangar are written in this file. The format follows
   loads, or another file is read, its box stays, with a loader past 600 ms, rather than a spinner that collapsed the
   page. The services panel waits in one row, and each service's mark shows `1/1 · — · —` until its figures come
   (#307).
+- Switching files in the editor of an app's files, `/store/$id/edit`, no longer rebuilds the editor or shows an empty
+  box. The page keeps one editor, and a file comes back as it was left, with its cursor, its scroll and its undo
+  history. A file not opened yet is still read on the click. Until it comes, the file shown stays, out of the
+  keyboard's reach, with Save disabled, and it dims past 600 ms (#352).
 
 ## [2.1.0] - 2026-11-29
 

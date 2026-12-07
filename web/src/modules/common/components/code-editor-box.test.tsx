@@ -1,21 +1,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { pendingsAdded } from "#mock/pendings-added.ts";
 import { CodeEditorBox } from "#modules/common/components/code-editor-box.tsx";
 import { YamlEditor } from "#modules/common/components/yaml-editor.tsx";
 
 afterEach(cleanup);
-
-/** The `Pending` boxes added to the page since `observer` started, by the DOM's records of every commit. */
-function pendingsAdded(observer: MutationObserver): Element[] {
-  return observer
-    .takeRecords()
-    .flatMap(record => [...record.addedNodes])
-    .filter(node => node instanceof Element)
-    .flatMap(node => [
-      ...(node.matches("[data-slot=pending]") ? [node] : []),
-      ...node.querySelectorAll("[data-slot=pending]"),
-    ]);
-}
 
 // jsdom applies no CSS: these check the classes.
 describe("CodeEditorBox", () => {

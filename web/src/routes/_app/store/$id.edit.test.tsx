@@ -25,6 +25,7 @@ import {
 } from "#libs/api/mock";
 import { coded, countCalls, feed, followFeed, network, problem, versioned } from "#mock/network.ts";
 import { renderAt, renderInBrowserAt, tell, unrenderedAt } from "#mock/page.tsx";
+import { pendingsAdded } from "#mock/pendings-added.ts";
 import { mayLeave } from "#modules/common/helpers/may-leave.ts";
 
 const alpha: AppFileList = {
@@ -241,6 +242,17 @@ const bareSpinners = () =>
 /** The dialog that asks before leaving the editor. */
 const leaveDialog = () => screen.findByRole("alertdialog");
 
+/** The editor's element, CodeMirror's view: the same for the page's life. */
+function shownView(): Element {
+  const view = document.querySelector(".cm-editor");
+
+  if (!view) {
+    throw new Error("no editor shown");
+  }
+
+  return view;
+}
+
 /** The line of the open file the cursor is on, without its indent. */
 const cursorLine = () => document.querySelector(".cm-activeLine")?.textContent?.trim() ?? "";
 
@@ -419,7 +431,7 @@ describe("/store/$id/edit, its reads pending", () => {
     expect(document.title).toBe("alpha | Hangar");
   });
 
-  it("keeps the editor's box, a Pending, while another file is read", async () => {
+  it("keeps the file shown, inert and in the same view, while another file is read, and commits no box", async () => {
     let answer: () => void = () => {};
 
     editor();
@@ -437,21 +449,29 @@ describe("/store/$id/edit, its reads pending", () => {
 
     renderAt("/store/alpha/edit");
     await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+
+    const view = shownView();
+    const observer = new MutationObserver(() => {});
+
+    observer.observe(document.body, { childList: true, subtree: true });
     fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+    await waitFor(() => expect(view.closest("[inert]")).not.toBeNull());
 
-    expect(await screen.findByText("Reading config/settings.yml…")).toBeDefined();
-    expect(pendingPlaces()).toEqual([
-      {
-        label: "Reading config/settings.yml…",
-        classes: expect.arrayContaining(["h-[65vh]", "rounded-lg", "border", "border-input"]),
-      },
-    ]);
-
-    expect(bareSpinners()).toEqual([]);
+    // The file shown, its path above it, Save disabled, and dimmed past the loader's delay: jsdom applies no CSS.
+    expect(editorText()).toContain("alpha: {}");
+    expect(screen.getByText("compose.yml", { selector: "p" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    expect(view.closest("[inert]")?.classList.contains("delay-loader")).toBe(true);
 
     act(() => answer());
     await waitFor(() => expect(editorText()).toContain("level: debug"));
-    expect(pendingPlaces()).toEqual([]);
+
+    expect(shownView()).toBe(view);
+    expect(view.closest("[inert]")).toBeNull();
+    expect(screen.getByText("config/settings.yml", { selector: "p" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
+    expect(pendingsAdded(observer)).toEqual([]);
+    observer.disconnect();
   });
 });
 
@@ -481,6 +501,52 @@ describe("/store/$id/edit", () => {
 
     await waitFor(() => expect(editorText()).toContain("built"));
     expect(screen.queryByLabelText("unsaved changes")).toBeNull();
+  });
+
+  it("brings a file back with its cursor, in the same view", async () => {
+    editor({
+      sources: {
+        ...files,
+        "compose.yml": "name: alpha\nservices:\n  db:\n    image: postgres\n  web:\n    image: nginx\n",
+      },
+    });
+
+    renderAt("/store/alpha/edit");
+    fireEvent.click(await (await servicesPanel()).findByRole("button", { name: /web/ }));
+    await waitFor(() => expect(cursorLine()).toMatch(/^web:/));
+
+    const view = shownView();
+
+    fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    fireEvent.click(screen.getByRole("button", { name: "compose.yml" }));
+    await waitFor(() => expect(editorText()).toContain("name: alpha"));
+
+    expect(cursorLine()).toMatch(/^web:/);
+    expect(shownView()).toBe(view);
+  });
+
+  it("hides the view behind an empty box when a file cannot be read, and shows it again, the same, on another", async () => {
+    editor({ list: { ...alpha, files: [...alpha.files, "gone.yml"] } });
+    renderAt("/store/alpha/edit");
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+
+    const view = shownView();
+
+    fireEvent.click(screen.getByRole("button", { name: "gone.yml" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("gone.yml");
+    expect(screen.getByText("gone.yml", { selector: "p" })).toBeDefined();
+    expect(shownView()).toBe(view);
+    expect(view.closest(".hidden")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "compose.yml" }));
+
+    await waitFor(() => expect(view.closest(".hidden")).toBeNull());
+    expect(editorText()).toContain("alpha: {}");
+    expect(shownView()).toBe(view);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("saves the open file, and shows why compose refused it under the editor", async () => {
@@ -608,6 +674,9 @@ describe("/store/$id/edit", () => {
 
     renderAt("/store/alpha/edit");
     await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+
+    const view = shownView();
+
     fireEvent.click(screen.getByRole("button", { name: "New file" }));
 
     const path = screen.getByLabelText("Path of the new file");
@@ -617,6 +686,9 @@ describe("/store/$id/edit", () => {
 
     expect(await screen.findByText("notes.md", { selector: "p" })).toBeDefined();
     expect(created).toEqual(["notes.md"]);
+    // Empty, in the same view.
+    expect(editorText()).toBe("");
+    expect(shownView()).toBe(view);
     // Its row in the tree, and the toggle that names the open file below `md`.
     expect(screen.getAllByRole("button", { name: "notes.md" })).toHaveLength(2);
   });
@@ -1019,6 +1091,10 @@ describe("/store/$id/edit", () => {
     const panel = await servicesPanel();
     const web = await panel.findByRole("button", { name: /web/ });
 
+    await waitFor(() => expect(editorText()).toContain("name: alpha"));
+
+    const view = shownView();
+
     fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
     await waitFor(() => expect(editorText()).toContain("level: debug"));
 
@@ -1026,6 +1102,7 @@ describe("/store/$id/edit", () => {
 
     await waitFor(() => expect(cursorLine()).toMatch(/^web:/));
     expect(screen.getByText("compose.yml", { selector: "p" })).toBeDefined();
+    expect(shownView()).toBe(view);
     expect(web.getAttribute("aria-expanded")).toBe("true");
 
     fireEvent.click(web);
