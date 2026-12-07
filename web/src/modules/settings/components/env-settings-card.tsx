@@ -52,7 +52,7 @@ export function EnvSettingsCard() {
         failure={m.settings_env_show_failed()}
         fallback={
           <CardContent>
-            <Pending className="h-24 w-full" label={m.settings_env_reading()} />
+            <Pending className="h-24 w-full" label={m.settings_env_reading()} page />
           </CardContent>
         }
       >

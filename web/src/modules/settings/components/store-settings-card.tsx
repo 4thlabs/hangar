@@ -32,7 +32,7 @@ export function StoreSettingsCard() {
         failure={m.settings_store_read_failed()}
         fallback={
           <CardContent>
-            <Pending className="h-16 w-full" label={m.settings_store_reading()} />
+            <Pending className="h-16 w-full" label={m.settings_store_reading()} page />
           </CardContent>
         }
       >

@@ -20,8 +20,9 @@ type PendingProps = {
   /** The size of what the read will show, so that nothing moves when it comes. */
   className?: string;
   /**
-   * The main place of a page waiting for its first read: its loader waits `--animation-delay-loader`. A component's,
-   * the default, shows it at once.
+   * A place of a page waiting for its first read: its loader waits `--animation-delay-loader`. That is a route's main
+   * place, or a part of a page made only of parts, as `/settings`'s cards and the app editor's. A component's, which
+   * waits inside a page already shown, on an action, is the default, and shows it at once.
    */
   page?: boolean;
 };
@@ -30,8 +31,8 @@ type PendingProps = {
  * The place of what a read will show, while it waits: transparent, of the size its class gives, with no fill and no
  * pulse, and a loader that fades in and says what is read. A page waits `--animation-delay-loader`, the theme's, before
  * its loader, so that a fast read shows nothing before its content; a component, inside a page already shown, shows it
- * at once (#351). The delay is the animation's own, `fill-mode-backwards` keeping the loader unseen until it starts: no
- * timer and no state.
+ * at once, as a sheet or a dialog opened by a click (#351). The delay is the animation's own, `fill-mode-backwards`
+ * keeping the loader unseen until it starts: no timer and no state.
  */
 export function Pending({ label, className, page = false }: PendingProps) {
   return (

@@ -57,6 +57,25 @@ afterEach(() => {
 });
 
 describe("/settings", () => {
+  it("waits the page's delay before the loaders of its cards, a page made only of parts", async () => {
+    // Never answered.
+    network.use(
+      getStoreStatusMockHandler(() => new Promise<StoreStatus>(() => {})),
+      getJobsListMockHandler(() => new Promise<JobRun[]>(() => {})),
+      getSelfUpdateStatusMockHandler(() => new Promise<SelfUpdateView>(() => {})),
+    );
+
+    renderAt("/settings");
+
+    await screen.findByText("Reading the store…");
+
+    // jsdom applies no CSS, so this checks the classes (#351).
+    const loaders = Array.from(document.querySelectorAll("[data-slot=pending] > [role=status]"));
+
+    expect(loaders.map(loader => loader.textContent)).toContain("Reading the store…");
+    expect(loaders.filter(loader => !loader.classList.contains("delay-loader"))).toEqual([]);
+  });
+
   it("reads its cards once when its link is hovered, then followed", async () => {
     const reads = countCalls();
 
