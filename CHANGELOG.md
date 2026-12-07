@@ -80,6 +80,9 @@ All notable changes to Hangar are written in this file. The format follows
 - The sign-in page, `/login`, starts the read of its sign-in options from its route's loader, on a full load before the
   page's code has come and as the session's guard sends a page to it, rather than once the page renders: the identity
   provider's button may come sooner (#346).
+- The bell's list of notifications is read from the frame's loader, before the frame renders, on a full load and after
+  the sign-in, rather than once the bell renders. It is read once: its stream keeps it, so neither the loader's next
+  runs nor the window's focus read it again, but a mark that failed still does (#347).
 - An app's page, `/apps/$project`, starts the read of its backups from its route's loader as it is opened, rather than
   once its card renders. A link's hover still does not read them, as their read lists a folder on the disk (#334).
 - The 15 reads a follow stream tells a page to read again, `GET /api/docker/apps`, `/api/docker/apps/{project}`,

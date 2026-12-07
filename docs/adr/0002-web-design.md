@@ -1359,8 +1359,8 @@ Not checked: preloading was not run in this study.
 batches), `/apps/$project` (the app, the overview and the batches, and its backups on the navigation alone),
 `/cluster` (the swarm's view), `/store` (its apps, by the URL's filters), `/store/new` (the template),
 `/store/$id/edit` (the store's apps, for the app's name, and the app as Docker runs it, for its services, #345),
-`/settings` (the store's status, the jobs and the self-update) and `/login` (the sign-in options, whether the
-provider's button shows, #346) have one:
+`/settings` (the store's status, the jobs and the self-update), `/login` (the sign-in options, whether the
+provider's button shows, #346) and the frame, `_app` (the bell's list, #347) have one:
 
 - **Not `ensureQueryData`.** Its failure would be the route's, the whole page down through `errorComponent` where a
   card or an alert says why, and the navigation would wait for the retries of a server that answers 502.
@@ -1385,7 +1385,11 @@ provider's button shows, #346) have one:
   decision of 2026-12-05:** the reads `staleAfter` names take none of TanStack's reads again on a focus or a reconnect
   (`valueRead`), so a page shown again past 15 seconds reads only what the stream's versions say changed. A read that
   keeps another value says so in its options: the template's `Infinity`, the session's `freshness`, and the 0 of
-  `freshFile` and of the join commands.
+  `freshFile` and of the join commands. **Amended by #347 on 2026-12-07:** a read whose
+  cache a stream writes for as long as it is shown is fresh until changed, `staleTime: Infinity`: the bell's list,
+  the only one, which its stream keeps and sends again after a loss. The frame's loader, which the router runs again on
+  a navigation to the page shown and on `invalidate()`, then reads it once, and a focus reads it no more; a mark that
+  failed still reads it again, and a first read that failed, which has no data, is read again by the next loader.
 
 **Amended by #333 on the maintainer's decision of 2026-12-07:** epic #330 decides that a route's loader starts every
 read and every lazy code its page will show, dependent reads included, and awaits none of them; its tickets bring the
