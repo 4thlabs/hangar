@@ -227,8 +227,7 @@ loader: ({ context }) => {
   and the navigation would wait for the retries of a server that answers 502.
 - A warmed read keeps a `staleTime` at least the warm one, so that the loader and the card's `useQuery` both take
   it: the client's default, 15 seconds (`createQueryClient`, #261), which no module restates, or `Infinity` in its
-  options for a read that does not change, or that a stream writes for as long as it is shown (the bell's list, which
-  the frame's loader warms, #347). A page seen again within 15 seconds is not read again either; a mutation's
+  options for a read that does not change. A page seen again within 15 seconds is not read again either; a mutation's
   `meta.invalidates` and the follow stream's events still make their reads stale at once, and a poll reads again
   whatever the `staleTime`. With 0, the
   card reads again what the loader just read, and the click that
