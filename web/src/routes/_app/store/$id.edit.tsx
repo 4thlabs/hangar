@@ -22,13 +22,14 @@ export const Route = createFileRoute("/_app/store/$id/edit")({
   // Awaited (ADR 0002, rule 15, as #356 amended it): the app's files and its `compose.yml`, edited, read anew as the
   // editor opens, never from the cache, and only then: not on a link's hover, as a sync or an install may change them
   // meanwhile. The page it leaves stays until they are in, so that the editor opens on its file. Started, not awaited,
-  // on a hover as on the navigation: the store's apps, for the app's name in the title, and the app as Docker runs it,
+  // on a hover as on the navigation: the store's apps, for the app's name in the title, unless cached and no change made
+  // them stale, as the palette's preload reads them, and the app as Docker runs it,
   // for the services panel and the marks of `compose.yml`, the read `useLiveProject` makes; nothing waits for Docker.
   // The stats are a stream, which the page opens. Blocking: after a hover, the router would otherwise show the page
   // its preload loaded at once, and run this loader again behind it, the files not read yet.
   loader: {
     handler: async ({ cause, context, params }) => {
-      void context.queryClient.query(storeQueries.apps([])).catch(noop);
+      void context.queryClient.query({ ...storeQueries.apps([]), staleTime: Infinity }).catch(noop);
       void context.queryClient.query(dockerQueries.project(params.id)).catch(noop);
 
       if (cause !== "preload") {

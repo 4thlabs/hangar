@@ -3,7 +3,8 @@ import { noop, type QueryClient, type QueryExecuteOptions, type QueryKey } from 
 type PageReadOptions = {
   /**
    * Read anew, never from the cache, as an edited file is: any copy the cache still holds is dropped first, so that a
-   * read that fails shows its failure, never that copy.
+   * read that fails shows its failure, never that copy. Not read when its page already shows it, as the loader runs
+   * again behind it (`router.invalidate()`): its form, and what is typed in it, stay.
    */
   fresh?: boolean;
 };
@@ -21,6 +22,10 @@ export async function pageRead<TQueryFnData, TError, TData, TQueryKey extends Qu
   { fresh = false }: PageReadOptions = {},
 ): Promise<void> {
   if (fresh) {
+    if (queryClient.getQueryCache().find({ queryKey: options.queryKey, exact: true })?.isActive()) {
+      return;
+    }
+
     await queryClient.resetQueries({ queryKey: options.queryKey, exact: true });
   }
 
