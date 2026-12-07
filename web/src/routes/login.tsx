@@ -24,6 +24,11 @@ type LoginSearch = { error?: string };
 export const Route = createFileRoute("/login")({
   validateSearch: (search: Record<string, unknown>): LoginSearch =>
     typeof search.error === "string" ? { error: search.error } : {},
+  // Warmed, not waited for (ADR 0002, rule 15): from a link's hover, and on a full load before the page's code has
+  // come, so that the provider's button comes with the form. The client's default `staleTime` keeps them for the page.
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(authQueries.options());
+  },
   component: LoginPage,
 });
 

@@ -1358,8 +1358,9 @@ Not checked: preloading was not run in this study.
 `void context.queryClient.prefetchQuery(...)` and waits for nothing. Today `/apps` (the apps and the compose
 batches), `/apps/$project` (the app, the overview and the batches, and its backups on the navigation alone),
 `/cluster` (the swarm's view), `/store` (its apps, by the URL's filters), `/store/new` (the template),
-`/store/$id/edit` (the store's apps, for the app's name, and the app as Docker runs it, for its services, #345) and
-`/settings` (the store's status, the jobs and the self-update) have one:
+`/store/$id/edit` (the store's apps, for the app's name, and the app as Docker runs it, for its services, #345),
+`/settings` (the store's status, the jobs and the self-update) and `/login` (the sign-in options, whether the
+provider's button shows, #346) have one:
 
 - **Not `ensureQueryData`.** Its failure would be the route's, the whole page down through `errorComponent` where a
   card or an alert says why, and the navigation would wait for the retries of a server that answers 502.

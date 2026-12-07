@@ -77,6 +77,9 @@ All notable changes to Hangar are written in this file. The format follows
 - The editor of an app's files, `/store/$id/edit`, starts the read of the app as Docker runs it from its route's loader,
   on a link's hover and before the page renders, rather than once the page renders: its services panel and the marks
   at the end of `compose.yml`'s lines come with the page. Its files are still read by the page alone (#345).
+- The sign-in page, `/login`, starts the read of its sign-in options from its route's loader, on a link's hover and on
+  a full load before the page's code has come, so that the identity provider's button comes with the form rather than
+  after it (#346).
 - An app's page, `/apps/$project`, starts the read of its backups from its route's loader as it is opened, rather than
   once its card renders. A link's hover still does not read them, as their read lists a folder on the disk (#334).
 - The 15 reads a follow stream tells a page to read again, `GET /api/docker/apps`, `/api/docker/apps/{project}`,
