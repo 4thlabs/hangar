@@ -23,8 +23,9 @@ export const Route = createFileRoute("/_app/store/$id/edit")({
   // editor opens, never from the cache, and only then: not on a link's hover, as a sync or an install may change them
   // meanwhile. The page it leaves stays until they are in, so that the editor opens on its file. Started, not awaited,
   // on a hover as on the navigation: the store's apps, for the app's name in the title, unless cached and no change made
-  // them stale, as the palette's preload reads them, and the app as Docker runs it,
-  // for the services panel and the marks of `compose.yml`, the read `useLiveProject` makes; nothing waits for Docker.
+  // them stale, as the palette's preload reads them (the page's own read takes them again behind it once older than
+  // the client's 15 seconds), and the app as Docker runs it, for the services panel and the marks of `compose.yml`, the
+  // read `useLiveProject` makes; nothing waits for Docker.
   // The stats are a stream, which the page opens. Blocking: after a hover, the router would otherwise show the page
   // its preload loaded at once, and run this loader again behind it, the files not read yet.
   loader: {
@@ -70,6 +71,7 @@ function EditApp({ id }: { id: string }) {
 
   const hasFailed = opened.error !== null || compose.error !== null;
   // The name as the store lists it before the files say it, which the loader starts: the title is the id only without.
+  // Read again behind the page as it mounts once older than the client's `staleTime`, as any read.
   const apps = useQuery(storeQueries.apps([]));
   const name = appName(id, opened.data, apps.data);
   const live = useLiveProject(id);

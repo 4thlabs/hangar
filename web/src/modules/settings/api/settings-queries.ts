@@ -78,8 +78,9 @@ export const staleAfterSync: readonly QueryKey[] = [
 /** The changes of the settings' cards. */
 export const settingsMutations = {
   /**
-   * Saves `.env.global`: the answer is the file as written, which the card starts again from. Written only over a read
-   * the cache holds: a card left during the save dropped it, and a new entry would keep the file until a reload.
+   * Saves `.env.global`: the answer is the file as written, which the card starts again from. Written over the read the
+   * cache holds, which it keeps until a reload, the card left or not; never as an entry of its own, as when an opening
+   * of the page dropped the read meanwhile to read the file anew, which that read then shows.
    */
   saveEnv: () =>
     getEnvSaveMutationOptions({
