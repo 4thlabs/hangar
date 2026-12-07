@@ -128,7 +128,7 @@ function ClusterPage() {
         {view?.empty && <ClusterEmpty empty={view.empty} />}
         {view?.canSetUp && <SwarmSetup />}
       </FadeIn>
-      {isPending && <Pending className="h-40 w-full" label={m.cluster_page_reading()} />}
+      {isPending && <Pending className="h-40 w-full" label={m.cluster_page_reading()} page />}
       <StackSheet stack={view?.open ?? null} onClose={() => setOpenStack(null)} />
     </main>
   );

@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 import { Spinner } from "#modules/common/ui/spinner.tsx";
 
 // How what a read shows comes in, one rule for every page, card and widget (#268), but that a widget never fades, its
-// loader aside. The timing is the theme's, in `styles.css`: the loader shows past `--animation-delay-loader`, and it
-// and what a read shows on a page, from the cache or not, fade in over `--animation-duration-fade` as they mount. Under
-// `prefers-reduced-motion` nothing fades, and the loader still waits its delay: the animation's duration goes to 0, not
-// the animation, whose delay holds the loader back.
+// loader aside. The timing is the theme's, in `styles.css`: a page's loader shows past `--animation-delay-loader`, a
+// component's at once (#351), and the loader and what a read shows on a page, from the cache or not, fade in over
+// `--animation-duration-fade` as they mount. Under `prefers-reduced-motion` nothing fades, and a page's loader still
+// waits its delay: the animation's duration goes to 0, not the animation, whose delay holds the loader back.
 
 /** The classes that fade an element in as it mounts. */
 const fadeIn = "animate-in fade-in-0 animation-duration-fade motion-reduce:animation-duration-0";
@@ -19,20 +19,30 @@ type PendingProps = {
   label: string;
   /** The size of what the read will show, so that nothing moves when it comes. */
   className?: string;
+  /**
+   * The main place of a page waiting for its first read: its loader waits `--animation-delay-loader`. A component's,
+   * the default, shows it at once.
+   */
+  page?: boolean;
 };
 
 /**
  * The place of what a read will show, while it waits: transparent, of the size its class gives, with no fill and no
- * pulse, so that a fast read shows nothing before its content. Past `--animation-delay-loader`, a loader fades in and
- * says what is read. The delay is the animation's, `fill-mode-backwards` keeping the loader unseen until it starts: no
- * timer and no state.
+ * pulse, and a loader that fades in and says what is read. A page waits 600 ms before its loader, so that a fast read
+ * shows nothing before its content; a component, inside a page already shown, shows it at once (#351). The delay is
+ * the theme's `--animation-delay-loader`, the animation's own, `fill-mode-backwards` keeping the loader unseen until it
+ * starts: no timer and no state.
  */
-export function Pending({ label, className }: PendingProps) {
+export function Pending({ label, className, page = false }: PendingProps) {
   return (
     <div data-slot="pending" aria-busy="true" className={cn("flex items-center justify-center", className)}>
       <p
         role="status"
-        className={cn("flex items-center gap-2 text-sm text-muted-foreground delay-loader fill-mode-backwards", fadeIn)}
+        className={cn(
+          "flex items-center gap-2 text-sm text-muted-foreground",
+          page && "delay-loader fill-mode-backwards",
+          fadeIn,
+        )}
       >
         <Spinner aria-hidden="true" />
         {label}

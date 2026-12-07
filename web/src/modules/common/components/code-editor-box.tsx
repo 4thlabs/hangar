@@ -13,8 +13,8 @@ type CodeEditorBoxProps = Omit<ComponentProps<typeof CodeEditor>, "defaultValue"
 };
 
 /**
- * The YAML editor, and its box while its file is read: a `Pending` of the size the caller gives, so that nothing moves
- * when the editor comes.
+ * The YAML editor, and its box while its file is read: a `Pending` of the size the caller gives, its loader shown at
+ * once, so that nothing moves when the editor comes.
  *
  * CodeMirror is imported statically: it is in the chunks of the routes that edit a file, which the router fetches on a
  * link's hover and before it renders the route, so the editor renders in the commit that has its file, with no

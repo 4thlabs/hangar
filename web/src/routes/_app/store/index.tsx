@@ -61,7 +61,7 @@ function StorePage() {
           </p>
         )}
       </FadeIn>
-      {isPending && <Pending className="h-40 w-full" label={m.store_list_loading()} />}
+      {isPending && <Pending className="h-40 w-full" label={m.store_list_loading()} page />}
     </main>
   );
 }

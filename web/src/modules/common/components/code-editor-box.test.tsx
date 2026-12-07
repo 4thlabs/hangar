@@ -46,7 +46,7 @@ describe("CodeEditorBox", () => {
     observer.disconnect();
   });
 
-  it("keeps the editor's box, a Pending of the size given, while its file is read", () => {
+  it("keeps the editor's box, a Pending of the size given, its loader at once, while its file is read", () => {
     const { container } = render(
       <CodeEditorBox defaultValue={undefined} label="Reading .env…" onChange={() => {}} className="h-[50vh]" />,
     );
@@ -55,6 +55,8 @@ describe("CodeEditorBox", () => {
 
     expect(places).toEqual([expect.arrayContaining(["h-[50vh]", "rounded-lg", "border", "border-input"])]);
     expect(screen.getByRole("status").textContent).toBe("Reading .env…");
+    // A component inside a page already shown: no delay before its loader (#351).
+    expect(screen.getByRole("status").classList.contains("delay-loader")).toBe(false);
     expect(container.querySelector(".cm-content")).toBeNull();
   });
 });
