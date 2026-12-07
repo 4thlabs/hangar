@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ServicesPanel } from "#modules/apps/components/services-panel.tsx";
 import { serviceMarks } from "#modules/apps/helpers/service-marks.ts";
 import { useLiveProject } from "#modules/apps/hooks/use-live-project.ts";
+import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { storeQueries } from "#modules/store/api/store-queries.ts";
@@ -17,9 +18,13 @@ import { m } from "#paraglide/messages.js";
  * inside it: the section has no layout route.
  */
 export const Route = createFileRoute("/_app/store/$id/edit")({
-  // The store's apps, for the app's name in the title before its files come: not its files, read by the page alone.
-  loader: ({ context }) => {
+  // Warmed, not waited for (ADR 0002, rule 15), on a link's hover as on the navigation: the store's apps, for the app's
+  // name in the title before its files come, and the app as Docker runs it, for the services panel and the marks of
+  // `compose.yml`, the read `useLiveProject` makes. Not its files, edited, read by the page alone. The stats are a
+  // stream, which the page opens.
+  loader: ({ context, params }) => {
     void context.queryClient.prefetchQuery(storeQueries.preloadedApps());
+    void context.queryClient.prefetchQuery(dockerQueries.project(params.id));
   },
   component: EditAppPage,
 });
