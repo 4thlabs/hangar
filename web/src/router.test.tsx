@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Credentials } from "#libs/api";
@@ -11,7 +12,8 @@ import {
   getWidgetsPlacementsMockHandler,
 } from "#libs/api/mock";
 import { ana, coded, network, problem, unauthorized, versioned } from "#mock/network.ts";
-import { renderAt } from "#mock/page.tsx";
+import { renderAt, unrenderedAt } from "#mock/page.tsx";
+import { authQueries } from "#modules/auth/api/auth-queries.ts";
 
 /** What `/apps` calls: no app, and no compose run. */
 const appsPage = [getDockerProjectsMockHandler(versioned([])), getComposeBatchesMockHandler(versioned([]))];
@@ -23,6 +25,13 @@ const dashboard = [getWidgetsPlacementsMockHandler([])];
 const signedOut = getAuthSessionMockHandler(() => {
   throw unauthorized();
 });
+
+/** Whether the sign-in options are read or being read. */
+function signInOptionsRead(queryClient: QueryClient) {
+  const state = queryClient.getQueryState(authQueries.options().queryKey);
+
+  return state?.status === "success" || state?.fetchStatus === "fetching";
+}
 
 afterEach(() => {
   cleanup();
@@ -250,6 +259,27 @@ describe("signing in", () => {
     await screen.findByRole("heading", { name: "Sign in to Hangar" });
 
     expect(screen.queryByRole("link", { name: "Sign in with single sign-on" })).toBeNull();
+  });
+
+  it("starts the read of the sign-in options from its loader, before the page renders", async () => {
+    const { queryClient, router } = unrenderedAt("/login");
+
+    await router.load();
+
+    expect(signInOptionsRead(queryClient)).toBe(true);
+  });
+
+  it("starts the read of the sign-in options as a link to /login is preloaded", async () => {
+    network.use(...dashboard);
+
+    const { queryClient, router } = unrenderedAt("/");
+
+    await router.load();
+    expect(signInOptionsRead(queryClient)).toBe(false);
+
+    await router.preloadRoute({ to: "/login" });
+
+    expect(signInOptionsRead(queryClient)).toBe(true);
   });
 
   it("says why the provider's sign-in was refused", async () => {
