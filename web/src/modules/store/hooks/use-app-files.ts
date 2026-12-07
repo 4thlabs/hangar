@@ -140,7 +140,8 @@ export function useAppFiles(id: string, read: AppFilesOptions | null) {
     selectedPath,
     selectedDraft: drafts.get(selectedPath),
     unsavedPaths,
-    error: errors.get(selectedPath) ?? null,
+    /** Why the file at `path` was refused, read or saved, under the editor while it shows that file */
+    errorOf: (path: string) => errors.get(path) ?? null,
     isLoading: loadingPath === selectedPath,
     isPending: write.isPending || create.isPending,
     select,
