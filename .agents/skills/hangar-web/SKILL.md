@@ -301,7 +301,9 @@ loader: async ({ context }) => {
   that a read that fails shows its failure, never an earlier visit's copy. Their two routes' loaders are
   `staleReloadMode: "blocking"`, or the click after a hover would show the preload's page and read the files behind
   it. Their options are `editedFile` (`common/api/edited-file.ts`): no read again on a focus or a reconnect, and a
-  `gcTime` of 5 seconds, for the secrets they may hold. A card shows its query's data, with no freshness stamp.
+  `gcTime` of 0, for the secrets they may hold. The loader keeps them in the cache until all its reads are in, with
+  `keptUntilRead(queryClient, [keys], () => Promise.all(reads))` (`common/api/page-read.ts`), so that the page mounts
+  on them. A card shows its query's data, with no freshness stamp.
   `/settings` keeps its tabs mounted (`keepMounted`), so that what is typed outlives a switch.
 - Feeds and streams open in components, never in loaders.
 - A page's own failure is its route's `errorComponent`.

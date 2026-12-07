@@ -5,7 +5,7 @@ import { ServicesPanel } from "#modules/apps/components/services-panel.tsx";
 import { serviceMarks } from "#modules/apps/helpers/service-marks.ts";
 import { useLiveProject } from "#modules/apps/hooks/use-live-project.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
-import { pageRead } from "#modules/common/api/page-read.ts";
+import { keptUntilRead, pageRead } from "#modules/common/api/page-read.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { storeQueries } from "#modules/store/api/store-queries.ts";
@@ -26,17 +26,23 @@ export const Route = createFileRoute("/_app/store/$id/edit")({
   // them stale, as the palette's preload reads them, and the app as Docker runs it,
   // for the services panel and the marks of `compose.yml`, the read `useLiveProject` makes; nothing waits for Docker.
   // The stats are a stream, which the page opens. Blocking: after a hover, the router would otherwise show the page
-  // its preload loaded at once, and run this loader again behind it, the files not read yet.
+  // its preload loaded at once, and run this loader again behind it, the files not read yet. Both files are kept in
+  // the cache until both are in, so that the editor mounts on them.
   loader: {
     handler: async ({ cause, context, params }) => {
       void context.queryClient.query({ ...storeQueries.apps([]), staleTime: Infinity }).catch(noop);
       void context.queryClient.query(dockerQueries.project(params.id)).catch(noop);
 
       if (cause !== "preload") {
-        await Promise.all([
-          pageRead(context.queryClient, storeQueries.files(params.id), { fresh: true }),
-          pageRead(context.queryClient, storeQueries.file(params.id, composeFileName), { fresh: true }),
-        ]);
+        const files = storeQueries.files(params.id);
+        const compose = storeQueries.file(params.id, composeFileName);
+
+        await keptUntilRead(context.queryClient, [files.queryKey, compose.queryKey], () =>
+          Promise.all([
+            pageRead(context.queryClient, files, { fresh: true }),
+            pageRead(context.queryClient, compose, { fresh: true }),
+          ]),
+        );
       }
     },
     staleReloadMode: "blocking",

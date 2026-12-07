@@ -378,6 +378,31 @@ describe("/store/$id/edit, its loader", () => {
     expect(page.pendings()).toEqual([]);
   });
 
+  it("reads its files once as it opens, whatever its compose.yml's read takes", async () => {
+    const calls = countCalls();
+    const read = heldRead();
+
+    editor();
+    network.use(
+      getEditorReadMockHandler(async ({ request }): Promise<AppFile> => {
+        await read.hold();
+
+        return { path: pathOf(request), source: files["compose.yml"]! };
+      }),
+    );
+
+    renderAt("/store/alpha/edit");
+    await read.asked();
+    // The list of its files read, and its compose.yml still read, the editor not mounted yet.
+    await waitFor(() => expect(calls("GET /api/store/apps/alpha/files")).toBe(1));
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    await read.release();
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    expect(calls("GET /api/store/apps/alpha/files")).toBe(1);
+  });
+
   it("reads its files anew at each opening, never from the cache", async () => {
     const calls = countCalls();
 
@@ -993,7 +1018,7 @@ describe("/store/$id/edit", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
-  it("keeps no copy of the app's files 5 seconds after it is left, as they may hold secrets", async () => {
+  it("keeps no copy of the app's files once it is left, as they may hold secrets", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     editor();
 
@@ -1012,8 +1037,7 @@ describe("/store/$id/edit", () => {
     await waitFor(() => expect(editorText()).toContain("level: debug"));
     await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
 
-    // Kept for the loader's read to last until its page mounts, no longer.
-    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    await act(() => vi.advanceTimersByTimeAsync(0));
 
     expect(kept()).toEqual([]);
   });
