@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
 import { basicSetup, EditorView } from "codemirror";
 import { yaml } from "@codemirror/lang-yaml";
 import { indentLess, indentMore } from "@codemirror/commands";
 import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
-import type { Extension } from "@codemirror/state";
+import { EditorState, type Extension, type StateEffect } from "@codemirror/state";
 import { keymap, type Command } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { cn } from "cn";
@@ -44,44 +44,77 @@ return indentMore(view);
 };
 
 type CodeEditorProps = {
-  /** The initial document: the editor owns the text afterwards */
+  /** The text of a document the first time it is opened: the editor owns it afterwards */
   defaultValue: string;
+  /**
+   * Which document is open. Another key opens another document in the same view, from `defaultValue`; a key opened
+   * before comes back with its text, its selection, its undo history and its scroll. One document when omitted.
+   */
+  documentKey?: string;
+  /** Told the open document's text on each change */
   onChange: (value: string) => void;
   className?: string;
-  /** Added to the YAML setup, read once like `defaultValue` */
+  /** Added to the YAML setup of a document, read when it is first opened, like `defaultValue` */
   extensions?: Extension[];
   /** Holds the view while it is mounted, for a caller that dispatches to it */
   viewRef?: RefObject<EditorView | null>;
 };
 
-/** A YAML editor. Uncontrolled: remount it (a new `key`) to load another document. */
-export function CodeEditor({ defaultValue, onChange, className, extensions = [], viewRef }: CodeEditorProps) {
+/** What a document left keeps until it is opened again: its state, and where it was scrolled. */
+type LeftDocument = { state: EditorState; scroll: StateEffect<unknown> };
+
+/** A document's state: `doc`, the YAML setup and `extensions`, and `onChange` told each change of its text. */
+function documentState(doc: string, extensions: Extension[], onChange: (value: string) => void): EditorState {
+  return EditorState.create({
+    doc,
+    extensions: [
+      basicSetup,
+      keymap.of([{ key: "Tab", run: insertIndent, shift: indentLess }]),
+      yaml(),
+      theme,
+      syntaxHighlighting(highlight),
+      extensions,
+      EditorView.updateListener.of(update => {
+        if (update.docChanged) {
+          onChange(update.state.doc.toString());
+        }
+      }),
+    ],
+  });
+}
+
+/**
+ * A YAML editor, uncontrolled: one CodeMirror view for as long as it is mounted, and one `EditorState` per document
+ * opened in it, `documentKey`. Another key swaps the view's state with `EditorView.setState`, CodeMirror's way to switch
+ * files, so that the view and its element stay; the state left is kept, with its scroll, until its key comes back. They
+ * are the documents the user opened, as a caller's drafts are, kept until the editor goes.
+ */
+export function CodeEditor({
+  defaultValue,
+  documentKey = "",
+  onChange,
+  className,
+  extensions = [],
+  viewRef,
+}: CodeEditorProps) {
   const parent = useRef<HTMLDivElement>(null);
   // Read through a ref: the view is built once, and must not keep the first render's callback.
   const change = useRef(onChange);
   change.current = onChange;
+  const view = useRef<EditorView | null>(null);
+  // The document the view shows, and those left, by key.
+  const shownKey = useRef(documentKey);
+  const left = useRef(new Map<string, LeftDocument>());
+  // The state of a document opened for the first time: this render's text and extensions.
+  const newState = useEffectEvent(() => documentState(defaultValue, extensions, value => change.current(value)));
 
   useEffect(() => {
-    const view = new EditorView({
-      doc: defaultValue,
-      parent: parent.current!,
-      extensions: [
-        basicSetup,
-        keymap.of([{ key: "Tab", run: insertIndent, shift: indentLess }]),
-        yaml(),
-        theme,
-        syntaxHighlighting(highlight),
-        extensions,
-        EditorView.updateListener.of(update => {
-          if (update.docChanged) {
-change.current(update.state.doc.toString());
-}
-        }),
-      ],
-    });
+    const built = new EditorView({ state: newState(), parent: parent.current! });
+
+    view.current = built;
 
     if (viewRef) {
-      viewRef.current = view;
+      viewRef.current = built;
     }
 
     return () => {
@@ -89,9 +122,32 @@ change.current(update.state.doc.toString());
         viewRef.current = null;
       }
 
-      view.destroy();
+      view.current = null;
+      built.destroy();
     };
   }, []);
+
+  // Before the paint, so that the frame that names another document shows it.
+  useLayoutEffect(() => {
+    const current = view.current;
+
+    if (!current || shownKey.current === documentKey) {
+      return;
+    }
+
+    left.current.set(shownKey.current, { state: current.state, scroll: current.scrollSnapshot() });
+
+    const back = left.current.get(documentKey);
+
+    left.current.delete(documentKey);
+    current.setState(back?.state ?? newState());
+
+    if (back) {
+      current.dispatch({ effects: back.scroll });
+    }
+
+    shownKey.current = documentKey;
+  }, [documentKey]);
 
   return (
     <div

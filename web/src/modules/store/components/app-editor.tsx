@@ -1,6 +1,7 @@
 import type { EditorView } from "@codemirror/view";
+import { cn } from "cn";
 import { SaveIcon } from "lucide-react";
-import { useDeferredValue, useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CodeEditorBox } from "#modules/common/components/code-editor-box.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { AppFileTree } from "#modules/store/components/app-file-tree.tsx";
@@ -17,6 +18,14 @@ import { m } from "#paraglide/messages.js";
 
 /** The size of the editor's box, the same whether it shows a file or waits for one. */
 const editorBox = "h-[65vh]";
+
+/**
+ * The file shown while the next is read: dimmed past the loader's delay, `--animation-delay-loader`, as a page's
+ * loader shows, so that a fast read changes nothing on screen. In CSS alone, the theme's timing as `Pending`'s: the
+ * animation holds its end, and under `prefers-reduced-motion` only its duration goes to 0.
+ */
+const dimmedPastDelay =
+  "animate-out fade-out-50 fill-mode-forwards delay-loader animation-duration-fade motion-reduce:animation-duration-0";
 
 /** What links the services of `compose.yml` to what the page shows of them beside the editor. */
 export type ServiceLinks = {
@@ -50,47 +59,58 @@ type AppEditorProps = {
  * are a `Pending` of their size, and Save is disabled, until the first read seeds its files. So the tree, its toggle on
  * a phone, the box and Save keep their nodes, and their state, as the reads and the editor come.
  *
+ * It keeps one CodeMirror view from its first file on, each file its own document in it, with its cursor, its scroll and
+ * its undo history. The file shown stays until the next one is read: inert, with Save disabled and its path above it,
+ * dimmed past the loader's delay. A file whose read failed hides the view, kept, behind its empty box and its error.
+ *
  * It edits the app it first read: the route keys it on the app, as moving to another app's editor keeps the page
  * mounted.
  */
 export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEditorProps) {
   const files = useAppFiles(id, read);
   const viewRef = useRef<EditorView | null>(null);
-  const isComposeOpen = files.selectedPath === composeFileName;
+  // The file the editor shows: the one selected once its draft is there, the one shown before until then, as a
+  // navigation keeps the page it leaves until the next one is ready. React's "storing information from previous
+  // renders", in the render that brings the draft, so that no commit shows the new path over the old text.
+  const [shownPath, setShownPath] = useState(files.selectedPath);
+
+  if (files.selectedDraft !== undefined && shownPath !== files.selectedPath) {
+    setShownPath(files.selectedPath);
+  }
+
+  const isWaiting = shownPath !== files.selectedPath;
+  const hasFailed = files.isRead && !files.isLoading && files.selectedDraft === undefined;
+  const isComposeShown = shownPath === composeFileName;
   // The last request shown: a request is shown once, and a new object is a new request.
   const shownReveal = useRef<{ service: string } | null>(null);
   const { revealed, onMarkSelect } = serviceLinks;
-  // The switch from the box's wait to the editor, deferred: the editor mounts in a render of its own, after the urgent
-  // one that brought the file, and builds CodeMirror's view in its effect after that commit; Save waits for the
-  // switch. CodeMirror's code is in the route's chunk, so nothing suspends.
-  const isEditorShown = useDeferredValue(files.selectedDraft !== undefined);
 
-  // A new request opens `compose.yml`, then shows the service once its editor is there, a render later from another
+  // A new request opens `compose.yml`, then shows the service once the view shows it, a render later from another
   // file. On every render, as what it waits for, the view, is no state.
   useEffect(() => {
     if (!revealed || revealed === shownReveal.current) {
       return;
     }
 
-    if (!isComposeOpen) {
+    if (files.selectedPath !== composeFileName) {
       files.select(composeFileName);
 
       return;
     }
 
-    if (viewRef.current) {
+    if (isComposeShown && viewRef.current) {
       revealService(viewRef.current, revealed.service);
       shownReveal.current = revealed;
     }
   });
 
-  // On each new read and each frame of the stats; a mark whose text did not change is not redrawn. A compose file
-  // opened since starts from the marks of its mount, which its extension holds.
+  // On each new read and each frame of the stats, and as the view shows `compose.yml` again; a mark whose text did not
+  // change is not redrawn. Its document starts from the marks of its first opening, which its extension holds.
   useEffect(() => {
-    if (isComposeOpen) {
+    if (isComposeShown) {
       viewRef.current?.dispatch({ effects: setServiceMarks.of({ marks: serviceMarks, onSelect: onMarkSelect }) });
     }
-  }, [serviceMarks, onMarkSelect, isComposeOpen]);
+  }, [serviceMarks, onMarkSelect, isComposeShown]);
 
   // One grid, its places explicit: the tree first, then what the page puts under it, then the open file, which joins
   // them as a second column from `md` up.
@@ -100,25 +120,27 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
         <AppFileTree files={files.isRead ? files : null} />
       </div>
       <div className="row-start-3 flex min-w-0 flex-col gap-3 md:col-start-2 md:row-span-2 md:row-start-1">
-        <p className="font-mono text-sm text-muted-foreground">{files.selectedPath}</p>
-        {files.isRead && !files.isLoading && files.selectedDraft === undefined ? (
-          // A file whose read failed, which its error under it says why.
+        <p className="font-mono text-sm text-muted-foreground">{hasFailed ? files.selectedPath : shownPath}</p>
+        {hasFailed && (
+          // A file whose read failed, which its error under it says why. The view stays below, hidden, with its files.
           <div className={`${editorBox} rounded-lg border border-input`} />
-        ) : (
-          // Another file is another wait: a box of its own.
+        )}
+        <div inert={isWaiting} className={cn(hasFailed && "hidden", isWaiting && dimmedPastDelay)}>
           <CodeEditorBox
-            key={files.selectedPath}
-            defaultValue={isEditorShown ? files.selectedDraft : undefined}
+            documentKey={shownPath}
+            // The box until the first file is read. While the next file is read, the view keeps the document it shows,
+            // whatever this text.
+            defaultValue={isWaiting ? "" : files.selectedDraft}
             label={m.store_editor_reading_file({ path: files.selectedPath })}
             // A part of the editor, a page made only of parts: its wait keeps the page's delay (#351).
             page
             onChange={files.updateDraft}
             className={editorBox}
-            // Read once, as the editor mounts: the marks of that moment, then each set by the effect above.
-            extensions={isComposeOpen ? [serviceMarksExtension({ marks: serviceMarks, onSelect: onMarkSelect })] : []}
+            // Read as each file is first opened: compose's marks of that moment, then each set by the effect above.
+            extensions={isComposeShown ? [serviceMarksExtension({ marks: serviceMarks, onSelect: onMarkSelect })] : []}
             viewRef={viewRef}
           />
-        )}
+        </div>
         {files.error && (
           <pre role="alert" className="text-sm whitespace-pre-wrap text-destructive">
             {files.error}
@@ -130,8 +152,8 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
           pending={files.isPending}
           pendingLabel={m.store_editor_validating()}
           icon={<SaveIcon data-icon="inline-start" />}
-          // Not before the editor shows the file: the box may still wait for its deferred switch.
-          disabled={!isEditorShown || files.selectedDraft === undefined}
+          // Not until the file selected is read: the view shows the one before until then.
+          disabled={files.selectedDraft === undefined}
           onClick={files.save}
         >
           {m.store_editor_save()}

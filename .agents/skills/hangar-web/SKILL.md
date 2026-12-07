@@ -445,8 +445,9 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   its caller gives: its `defaultValue` is `undefined` then, and the editor renders in the commit that has it.
   CodeMirror is no lazy chunk: imported statically, it comes with the code of the three editor routes, which the
   router fetches on a hover and before it renders the route, so no Suspense fallback shows (#343). The app editor's
-  frame is one tree from mount, `useAppFiles` held before its reads and seeded once by the first (#307), its switch
-  from the box to the editor deferred with `useDeferredValue`.
+  frame is one tree from mount, `useAppFiles` held before its reads and seeded once by the first (#307), and one
+  CodeMirror view from its first file on: `CodeEditor`'s `documentKey` swaps one `EditorState` per file opened, and the
+  file shown stays, `inert`, Save disabled, until the next one is read (#352).
 - **What a page knows renders at once** (#291, the maintainer's decision of 2026-12-04). Its title from the URL, its
   actions and its stat cards show before any read answers, each figure a dash (`missingValue`) until it comes, and a
   line that waits for words keeps its height (`min-h-5`). A `Pending` stays only where the size depends on the data,
