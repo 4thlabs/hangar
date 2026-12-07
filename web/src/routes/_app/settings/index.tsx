@@ -1,5 +1,5 @@
 import { createFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
-import { keptUntilRead, pageRead } from "#modules/common/api/page-read.ts";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#modules/common/ui/tabs.tsx";
 import { settingsQueries } from "#modules/settings/api/settings-queries.ts";
 import { ConfigSettingsCard } from "#modules/settings/components/config-settings-card.tsx";
@@ -17,7 +17,7 @@ export const Route = createFileRoute("/_app/settings/")({
   // own failure. The edited files, `.env.global` and `hangar.yml`, are read anew as the page opens, never from the
   // cache, and not on a link's hover. A tab changes the hash alone, which runs no loader. Blocking: after a hover, the
   // router would otherwise show the page its preload loaded at once, and run this loader again behind it, the files
-  // not read yet. The files are kept in the cache until every read is in, so that the page mounts on them.
+  // not read yet.
   loader: {
     handler: async ({ cause, context }) => {
       const reads = [
@@ -32,16 +32,11 @@ export const Route = createFileRoute("/_app/settings/")({
         return;
       }
 
-      const env = settingsQueries.env();
-      const config = settingsQueries.config();
-
-      await keptUntilRead(context.queryClient, [env.queryKey, config.queryKey], () =>
-        Promise.all([
-          ...reads,
-          pageRead(context.queryClient, env, { fresh: true }),
-          pageRead(context.queryClient, config, { fresh: true }),
-        ]),
-      );
+      await Promise.all([
+        ...reads,
+        pageRead(context.queryClient, settingsQueries.env(), { fresh: true }),
+        pageRead(context.queryClient, settingsQueries.config(), { fresh: true }),
+      ]);
     },
     staleReloadMode: "blocking",
   },

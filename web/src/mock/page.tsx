@@ -4,7 +4,7 @@ import { expect, onTestFinished, vi } from "vitest";
 import type { Change } from "#libs/api";
 import { AppProviders } from "#app-providers.tsx";
 import type { FollowFeed } from "#mock/network.ts";
-import { pendingsAdded } from "#mock/pendings-added.ts";
+import { watchPendings } from "#mock/watch-pendings.ts";
 import { createPage } from "#page.ts";
 
 /** An `EventSource` the test drives: each one the page opens is kept, which the test opens and sends items on. */
@@ -119,10 +119,8 @@ export async function leavingFor(path: string) {
 
   await screen.findByRole("heading", { name: "Page not found" });
 
-  const observer = new MutationObserver(() => {});
+  const pendings = watchPendings();
 
-  observer.observe(document.body, { childList: true, subtree: true });
-  onTestFinished(() => observer.disconnect());
   act(() => router.history.push(path));
 
   return {
@@ -130,7 +128,7 @@ export async function leavingFor(path: string) {
     /** Whether the page left is still on screen. */
     isLeftShown: () => screen.queryByRole("heading", { name: "Page not found" }) !== null,
     /** The `Pending` places, the router's pending page's among them, committed since the navigation started. */
-    pendings: () => pendingsAdded(observer),
+    pendings,
   };
 }
 

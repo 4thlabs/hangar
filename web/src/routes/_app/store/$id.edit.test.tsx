@@ -1,5 +1,5 @@
 import { EditorView } from "@codemirror/view";
-import { QueryObserver, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -25,7 +25,7 @@ import {
 } from "#libs/api/mock";
 import { coded, countCalls, feed, followFeed, network, problem, versioned } from "#mock/network.ts";
 import { heldRead, leavingFor, renderAt, renderInBrowserAt, tell, unrenderedAt } from "#mock/page.tsx";
-import { pendingsAdded } from "#mock/pendings-added.ts";
+import { watchPendings } from "#mock/watch-pendings.ts";
 import { mayLeave } from "#modules/common/helpers/may-leave.ts";
 
 const alpha: AppFileList = {
@@ -173,10 +173,10 @@ function nextTask(): Promise<void> {
 }
 
 /**
- * Opens alpha's editor, leaves it, and opens it again on a read of its compose file that fails: a task later at least,
- * as from any other page, or at once, while the cache still holds the read of the last visit.
+ * Opens alpha's editor, leaves it, and opens it again on a read of its compose file that fails, while the cache still
+ * holds the read of the last visit, as it does until the page is reloaded.
  */
-async function reopenOnFailedRead({ isBackAtOnce }: { isBackAtOnce: boolean }) {
+async function reopenOnFailedRead() {
   let isDown = false;
 
   editor();
@@ -196,23 +196,12 @@ async function reopenOnFailedRead({ isBackAtOnce }: { isBackAtOnce: boolean }) {
 
   await waitFor(() => expect(editorText()).toContain("alpha: {}"));
 
-  // At once: held by a reader of the test's, which reads nothing, so that the cache still has the last visit's read
-  // whatever its timers do, as on a return before its removal ran.
-  const unhold = isBackAtOnce
-    ? new QueryObserver(queryClient, { queryKey: composeKey, enabled: false, gcTime: 0 }).subscribe(() => {})
-    : () => {};
-
   await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
-
-  if (isBackAtOnce) {
-    expect(queryClient.getQueryData(composeKey)).toBeDefined();
-  } else {
-    await act(nextTask);
-  }
+  await act(nextTask);
+  expect(queryClient.getQueryData(composeKey)).toBeDefined();
 
   isDown = true;
   await act(() => router.navigate({ to: "/store/$id/edit", params: { id: "alpha" } }));
-  unhold();
 }
 
 /** That the editor says why its app cannot be edited, and shows no file to save. */
@@ -619,14 +608,14 @@ describe("/store/$id/edit, its reads again after its loader's failed", () => {
     await waitFor(() => expect(editorText()).toContain("alpha: {}"));
 
     const view = shownView();
-    const observer = new MutationObserver(() => {});
     // There, empty, before the wait: a live region tells what changes in it.
     const [status, ...others] = document.querySelectorAll("p[role=status].sr-only");
 
     expect(others).toEqual([]);
     expect(status?.textContent).toBe("");
 
-    observer.observe(document.body, { childList: true, subtree: true });
+    const pendings = watchPendings();
+
     fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
     await waitFor(() => expect(view.closest("[inert]")).not.toBeNull());
 
@@ -653,8 +642,7 @@ describe("/store/$id/edit, its reads again after its loader's failed", () => {
     expect(status?.textContent).toBe("");
     expect(screen.getByText("config/settings.yml", { selector: "p" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
-    expect(pendingsAdded(observer)).toEqual([]);
-    observer.disconnect();
+    expect(pendings()).toEqual([]);
   });
 });
 
@@ -1018,38 +1006,8 @@ describe("/store/$id/edit", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
-  it("keeps no copy of the app's files once it is left, as they may hold secrets", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    editor();
-
-    const router = renderAt("/store/alpha/edit");
-    const { queryClient } = router.options.context;
-
-    const kept = () =>
-      [
-        getEditorFilesQueryKey("alpha"),
-        getEditorReadQueryKey("alpha", { path: "compose.yml" }),
-        getEditorReadQueryKey("alpha", { path: "config/settings.yml" }),
-      ].filter(queryKey => queryClient.getQueryData(queryKey) !== undefined);
-
-    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
-    fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
-    await waitFor(() => expect(editorText()).toContain("level: debug"));
-    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
-
-    await act(() => vi.advanceTimersByTimeAsync(0));
-
-    expect(kept()).toEqual([]);
-  });
-
-  it("shows why its compose file cannot be read again when opened again, not the copy of the last visit", async () => {
-    await reopenOnFailedRead({ isBackAtOnce: false });
-
-    await expectCannotBeEdited();
-  });
-
-  it("shows why its compose file cannot be read again when opened again at once, its last read still cached", async () => {
-    await reopenOnFailedRead({ isBackAtOnce: true });
+  it("shows why its compose file cannot be read again when opened again, not the copy the cache holds", async () => {
+    await reopenOnFailedRead();
 
     await expectCannotBeEdited();
   });

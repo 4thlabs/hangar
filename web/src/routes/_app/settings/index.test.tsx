@@ -1,5 +1,4 @@
 import { EditorView } from "@codemirror/view";
-import { QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -612,46 +611,7 @@ describe("/settings tabs", () => {
     expect(calls("GET /api/config")).toBe(1);
   });
 
-  it("keep no copy of their file once the page is left, a save of .env.global running then included", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-
-    let answer: () => void = () => {};
-
-    settingsPage();
-    network.use(
-      getEnvReadMockHandler({ variables: { JELLYFIN_API_KEY: "secret" } }),
-      getConfigReadMockHandler({ source: "categories: []\n" }),
-      getEnvSaveMockHandler(async () => {
-        await new Promise<void>(resolve => (answer = resolve));
-
-        return { variables: { JELLYFIN_API_KEY: "changed" } };
-      }),
-    );
-
-    const router = renderAt("/settings#env");
-    const { queryClient } = router.options.context;
-
-    const kept = () =>
-      [getEnvReadQueryKey(), getConfigReadQueryKey()].filter(key => queryClient.getQueryData(key) !== undefined);
-
-    fireEvent.change(await screen.findByLabelText("JELLYFIN_API_KEY"), { target: { value: "changed" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(queryClient.isMutating()).toBe(1));
-    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
-    await act(() => vi.advanceTimersByTimeAsync(0));
-
-    expect(kept()).toEqual([]);
-
-    answer();
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-
-    expect(kept()).toEqual([]);
-  });
-
-  it("show why their file cannot be read again as the page opens again at once, not its copy, and a Retry", async () => {
+  it("show why their file cannot be read again as the page opens again, not the copy the cache holds, and a Retry", async () => {
     let isDown = false;
     let source = "categories: []\n";
 
@@ -674,19 +634,13 @@ describe("/settings tabs", () => {
     const { queryClient } = router.options.context;
 
     expect(await screen.findByLabelText("OLD")).toBeDefined();
-
-    // At once: held by readers of the test's, which read nothing, so that the cache still has the last visit's reads
-    // whatever its timers do, as on a return before their removal ran.
-    const unholds = [getEnvReadQueryKey(), getConfigReadQueryKey()].map(queryKey =>
-      new QueryObserver(queryClient, { queryKey, enabled: false, gcTime: 0 }).subscribe(() => {}),
-    );
-
     await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
+    // Kept until the page is reloaded, as any read.
     expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeDefined();
+    expect(queryClient.getQueryData(getConfigReadQueryKey())).toBeDefined();
 
     isDown = true;
     await act(() => router.navigate({ to: "/settings", hash: "env" }));
-    unholds.forEach(unhold => unhold());
 
     // The panel of a tab: the others stay mounted, hidden.
     const panel = (tab: string) => within(screen.getByRole("tabpanel", { name: tab }));

@@ -236,18 +236,18 @@ or invalidate a key, open a stream, or write a word that is chosen by a code or 
   `override.query.shouldSplitQueryKey: true` (checked: `["api", "docker", "apps", project]`), so that
   `invalidateQueries({ queryKey: ["api", "docker"] })` matches every Docker read with no predicate.
   `DockerQueries`'s `startsWith` predicate goes.
-- **Kept until a reload, amended by #255 on the maintainer's decision of 2026-11-29.** Server state stays in the
-  tab's cache until the page is reloaded, by the client's default: `createQueryClient` gives every query
-  `gcTime: Infinity`, where Query's own default dropped a read 5 minutes after its last observer left. A page seen once
-  shows its last data at once, never its skeleton again, and reads again behind it as its `staleTime` says. No query
-  restates it. Two kinds of reads are dropped as their last observer goes, with `gcTime: 0`: the swarm's join
-  commands, and the edited files (`.env.global`, `hangar.yml`, and the editor's files of an app, `freshFile`
-  included). They carry secrets, the swarm's tokens, the variables, the users' hashes, an app's `.env`, and they are
-  read anew on each mount anyway: an edited file shows the read of its own mount alone, so a kept copy would serve
-  nothing. The env save writes its answer only over a read the cache still holds. The cache so keeps every key a tab
-  read until a reload, those of one app, one stack or one filter included. This is accepted: the large ones, the
-  edited files, drop with `gcTime: 0`, and the others are small and bounded by the apps. Nothing is kept across a
-  reload.
+- **Kept until a reload, amended by #255 on the maintainer's decision of 2026-11-29, and by #356 on the maintainer's
+  decision of 2026-12-07 for the edited files.** Server state stays in the tab's cache until the page is reloaded, by
+  the client's default: `createQueryClient` gives every query `gcTime: Infinity`, where Query's own default dropped a
+  read 5 minutes after its last observer left. A page seen once shows its last data at once, never its skeleton again,
+  and reads again behind it as its `staleTime` says. No query restates it. One kind of read is dropped as its last
+  observer goes, with `gcTime: 0`: the swarm's join commands, which carry the swarm's tokens. The edited files
+  (`.env.global`, `hangar.yml`, and the editor's files of an app, `freshFile` included) were dropped the same way until
+  #356, on the maintainer's decision: they follow the client's default now, and are kept until a reload as any read.
+  Each opening still reads them anew, never from the cache (rule 15's #356 amendment), so a copy kept never shows. The
+  env save writes its answer only over a read the cache still holds. The cache so keeps every key a tab read until a
+  reload, those of one app, one stack or one filter included, the edited files among them. This is accepted: they are
+  bounded by the apps. Nothing is kept across a reload.
 - **One copy only.** Query data is never copied into `useState`. The one exception is a form's working copy, keyed by
   the read it started from (`<EnvForm key={dataUpdatedAt}>`, as today).
 - **After a mutation**, the mutation's options say what it makes stale: `meta: { invalidates: [...] }`, typed through
@@ -1492,10 +1492,10 @@ a read that fails shows its failure and never a copy of an earlier visit. On the
 `cause` is not `"preload"`, never on a hover. The two routes' loaders are `staleReloadMode: "blocking"`: after a hover,
 the router would otherwise show the page its preload loaded at once and run the loader again behind it, the files not
 read yet. One `editedFile` (`common/api/edited-file.ts`) is their options: no window focus and no reconnect reads them
-again, over what is typed, and a `gcTime` of 0, so that the secrets they may hold go with the page. Query drops at once
-a read that nothing observes, so the loader keeps its files in the cache until all its reads are in
-(`keptUntilRead` in `common/api/page-read.ts`): a disabled observer on each, from before its read, which reads nothing
-and leaves it inactive. The page then mounts on what the loader read, whatever its other reads take.
+again, over what is typed. They keep the client's `gcTime`, `Infinity` (#255), on the maintainer's decision: with a
+`gcTime` of 0, Query dropped the loader's read as soon as it ended, nothing observing it yet, and the page read the
+file again as it mounted, behind a box, whenever its other reads or its code came later. Kept, the read waits for its
+page, and a later opening reads it anew all the same.
 The freshness stamps and `QueryRegion`'s `readAfter` are gone: a card shows its query's data. `/settings` keeps its
 tabs mounted (`keepMounted`), so that both files are read with the page and what is typed in a tab outlives a switch.
 `storeQueries.preloadedApps` is gone: the editor's title and the palette read `storeQueries.apps([])`. The app editor's

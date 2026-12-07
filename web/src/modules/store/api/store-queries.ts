@@ -28,10 +28,9 @@ export const storeQueries = {
   file: (id: string, path: string) => getEditorReadQueryOptions(id, { path }, { query: editedFile }),
   /**
    * The file at `path` of the app `id`, read anew from the server, never from the cache: another save may have changed
-   * it. Kept no longer than `file`, whose key it shares: Query keeps the longest `gcTime` a query was given.
+   * it. Kept as `file`, whose key it shares, until the page is reloaded.
    */
-  freshFile: (id: string, path: string) =>
-    getEditorReadQueryOptions(id, { path }, { query: { staleTime: 0, gcTime: 0 } }),
+  freshFile: (id: string, path: string) => getEditorReadQueryOptions(id, { path }, { query: { staleTime: 0 } }),
 };
 
 /** The changes of the store and of its editor. */
