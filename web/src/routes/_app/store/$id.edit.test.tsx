@@ -166,6 +166,11 @@ function asksBeforeUnload(): boolean {
   return event.defaultPrevented;
 }
 
+/** A task later: what a promise the page did not await, as a read, has started by then. */
+function nextTask(): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
+
 /**
  * Opens alpha's editor, leaves it, and opens it again on a read of its compose file that fails: a task later at least,
  * as from any other page, or at once, while the cache still holds the read of the last visit.
@@ -201,7 +206,7 @@ async function reopenOnFailedRead({ isBackAtOnce }: { isBackAtOnce: boolean }) {
   if (isBackAtOnce) {
     expect(queryClient.getQueryData(composeKey)).toBeDefined();
   } else {
-    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    await act(nextTask);
   }
 
   isDown = true;
@@ -246,9 +251,6 @@ function dockerRead(queryClient: QueryClient) {
   return state?.status === "success" || state?.fetchStatus === "fetching";
 }
 
-/** A task later: what a promise the page did not await, as a read, has started by then. */
-const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
-
 describe("/store/$id/edit, its loader", () => {
   it("starts the read of the app as Docker runs it before the page renders, and not its files", async () => {
     const calls = countCalls();
@@ -281,6 +283,24 @@ describe("/store/$id/edit, its loader", () => {
     await nextTask();
     expect(calls("GET /api/store/apps/alpha/files")).toBe(0);
     expect(calls("GET /api/store/apps/alpha/file")).toBe(0);
+  });
+
+  it("reads the app as Docker runs it as its link is hovered, and not again as the page shows its services", async () => {
+    const calls = countCalls();
+
+    editor();
+    network.use(getStoreAppsMockHandler({ apps: [alpha.app], counts: { installed: 1, available: 0 } }));
+    renderAt("/store");
+
+    const link = await screen.findByRole("link", { name: "Edit Alpha" });
+
+    fireEvent.mouseEnter(link);
+    await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBe(1));
+    fireEvent.click(link);
+
+    expect(await (await servicesPanel()).findByRole("button", { name: /web/ })).toBeDefined();
+    await nextTask();
+    expect(calls("GET /api/docker/apps/alpha")).toBe(1);
   });
 });
 
@@ -651,7 +671,7 @@ describe("/store/$id/edit", () => {
     );
 
     // What the failure renders, once Query has told its observers.
-    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    await act(nextTask);
 
     expect(editorText()).toContain("# draft");
     expect(screen.getAllByLabelText("unsaved changes").length).toBeGreaterThan(0);
