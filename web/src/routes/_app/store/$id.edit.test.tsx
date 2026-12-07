@@ -226,9 +226,6 @@ const never = <T,>() => new Promise<T>(() => {});
 
 /** The places that wait on the page, by their loader's words, each with its classes. */
 function pendingPlaces(): { label: string; classes: string[] }[] {
-  // A component's loader shows at once: a page's alone waits its delay (#351).
-  expect(document.querySelectorAll("[data-slot=pending] .delay-loader")).toHaveLength(0);
-
   return Array.from(document.querySelectorAll("[data-slot=pending]"), place => ({
     label: place.textContent ?? "",
     classes: [...place.classList],
@@ -334,6 +331,30 @@ describe("/store/$id/edit, its reads pending", () => {
     ]);
 
     expect(bareSpinners()).toEqual([]);
+  });
+
+  it("shows the loaders of its files, its editor's box and its services at once, as components, none past a delay", async () => {
+    editor();
+    network.use(
+      getEditorFilesMockHandler(() => never<AppFileList>()),
+      getEditorReadMockHandler(() => never<AppFile>()),
+      getDockerProjectMockHandler(() => never<ReturnType<typeof versioned<ProjectDetail>>>()),
+    );
+
+    renderAt("/store/alpha/edit");
+
+    await screen.findByRole("navigation", { name: "The app's files" });
+
+    // jsdom applies no CSS, so this checks the classes: a page's loader alone waits its delay (#351).
+    const loaders = Array.from(document.querySelectorAll("[data-slot=pending] > [role=status]"));
+
+    expect(loaders.map(loader => loader.textContent)).toEqual([
+      "Reading the files…",
+      "Reading compose.yml…",
+      "Reading Docker…",
+    ]);
+
+    expect(loaders.filter(loader => loader.classList.contains("delay-loader"))).toEqual([]);
   });
 
   it("keeps the services panel mounted as the editor opens in its frame", async () => {
