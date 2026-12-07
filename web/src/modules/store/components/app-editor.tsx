@@ -1,7 +1,7 @@
 import type { EditorView } from "@codemirror/view";
 import { cn } from "cn";
 import { SaveIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CodeEditorBox } from "#modules/common/components/code-editor-box.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { AppFileTree } from "#modules/store/components/app-file-tree.tsx";
@@ -21,11 +21,12 @@ const editorBox = "h-[65vh]";
 
 /**
  * The file shown while the next is read: dimmed past the loader's delay, `--animation-delay-loader`, as a page's
- * loader shows, so that a fast read changes nothing on screen. In CSS alone, the theme's timing as `Pending`'s: the
- * animation holds its end, and under `prefers-reduced-motion` only its duration goes to 0.
+ * loader shows, so that a fast read changes nothing on screen. In CSS alone, a transition of its opacity alone, as a
+ * transform would move CodeMirror's fixed tooltips; over the theme's `--animation-duration-fade`, as `Pending`'s
+ * loader, and under `prefers-reduced-motion` only its duration goes to 0.
  */
 const dimmedPastDelay =
-  "animate-out fade-out-50 fill-mode-forwards delay-loader animation-duration-fade motion-reduce:animation-duration-0";
+  "opacity-50 transition-opacity delay-(--animation-delay-loader) duration-(--animation-duration-fade) motion-reduce:duration-0";
 
 /** What links the services of `compose.yml` to what the page shows of them beside the editor. */
 export type ServiceLinks = {
@@ -105,8 +106,9 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
   });
 
   // On each new read and each frame of the stats, and as the view shows `compose.yml` again; a mark whose text did not
-  // change is not redrawn. Its document starts from the marks of its first opening, which its extension holds.
-  useEffect(() => {
+  // change is not redrawn. Its document starts from the marks of its first opening, which its extension holds. Before
+  // the paint, after the view's own layout effect has swapped `compose.yml` in, so that no frame shows its old marks.
+  useLayoutEffect(() => {
     if (isComposeShown) {
       viewRef.current?.dispatch({ effects: setServiceMarks.of({ marks: serviceMarks, onSelect: onMarkSelect }) });
     }
@@ -121,32 +123,37 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
       </div>
       <div className="row-start-3 flex min-w-0 flex-col gap-3 md:col-start-2 md:row-span-2 md:row-start-1">
         <p className="font-mono text-sm text-muted-foreground">{hasFailed ? files.selectedPath : shownPath}</p>
-        {hasFailed && (
-          // A file whose read failed, which its error under it says why. The view stays below, hidden, with its files.
-          <div className={`${editorBox} rounded-lg border border-input`} />
-        )}
         {isWaiting && !hasFailed && (
           // Inert, the view is out of the accessibility tree: a screen reader still hears that the next file is read.
           <p role="status" className="sr-only">
             {m.store_editor_reading_file({ path: files.selectedPath })}
           </p>
         )}
-        <div inert={isWaiting} className={cn(hasFailed && "hidden", isWaiting && dimmedPastDelay)}>
-          <CodeEditorBox
-            documentKey={shownPath}
-            // The box until the first file is read. While the next file is read, the view keeps the document it shows,
-            // whatever this text.
-            defaultValue={isWaiting ? "" : files.selectedDraft}
-            label={m.store_editor_reading_file({ path: files.selectedPath })}
-            // A part of the editor, a page made only of parts: its wait keeps the page's delay (#351).
-            page
-            // Each change to the file it was made in, the one the view shows, even one that lands while the next is read.
-            onChange={files.updateDraft}
-            className={editorBox}
-            // Read as each file is first opened: compose's marks of that moment, then each set by the effect above.
-            extensions={isComposeShown ? [serviceMarksExtension({ marks: serviceMarks, onSelect: onMarkSelect })] : []}
-            viewRef={viewRef}
-          />
+        <div className="relative">
+          <div inert={isWaiting} className={cn(hasFailed && "invisible", isWaiting && dimmedPastDelay)}>
+            <CodeEditorBox
+              documentKey={shownPath}
+              // The box until the first file is read. While the next file is read, the view keeps the document it shows,
+              // whatever this text.
+              defaultValue={isWaiting ? "" : files.selectedDraft}
+              label={m.store_editor_reading_file({ path: files.selectedPath })}
+              // A part of the editor, a page made only of parts: its wait keeps the page's delay (#351).
+              page
+              // Each change to the file it was made in, the one the view shows, even one that lands while the next is read.
+              onChange={files.updateDraft}
+              className={editorBox}
+              // Read as each file is first opened: compose's marks of that moment, then each set by the effect above.
+              extensions={
+                isComposeShown ? [serviceMarksExtension({ marks: serviceMarks, onSelect: onMarkSelect })] : []
+              }
+              viewRef={viewRef}
+            />
+          </div>
+          {hasFailed && (
+            // A file whose read failed, which its error under it says why: an empty box over the view, kept, unseen
+            // rather than out of the layout, as a browser resets the scroll of an element under `display: none`.
+            <div className="absolute inset-0 rounded-lg border border-input" />
+          )}
         </div>
         {files.error && (
           <pre role="alert" className="text-sm whitespace-pre-wrap text-destructive">
