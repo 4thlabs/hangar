@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Credentials } from "#libs/api";
 import {
@@ -11,7 +11,7 @@ import {
   getSwarmViewMockHandler,
   getWidgetsPlacementsMockHandler,
 } from "#libs/api/mock";
-import { ana, coded, network, problem, unauthorized, versioned } from "#mock/network.ts";
+import { ana, coded, countCalls, network, problem, unauthorized, versioned } from "#mock/network.ts";
 import { renderAt, unrenderedAt } from "#mock/page.tsx";
 import { authQueries } from "#modules/auth/api/auth-queries.ts";
 
@@ -269,7 +269,18 @@ describe("signing in", () => {
     expect(signInOptionsRead(queryClient)).toBe(true);
   });
 
-  it("starts the read of the sign-in options as a link to /login is preloaded", async () => {
+  it("starts the read of the sign-in options as the session's guard sends a page to /login", async () => {
+    network.use(signedOut);
+
+    const { queryClient, router } = unrenderedAt("/");
+
+    await router.load();
+
+    expect(router.state.location.pathname).toBe("/login");
+    expect(signInOptionsRead(queryClient)).toBe(true);
+  });
+
+  it("starts the read of the sign-in options as /login is preloaded", async () => {
     network.use(...dashboard);
 
     const { queryClient, router } = unrenderedAt("/");
@@ -280,6 +291,28 @@ describe("signing in", () => {
     await router.preloadRoute({ to: "/login" });
 
     expect(signInOptionsRead(queryClient)).toBe(true);
+  });
+
+  it("reads the sign-in options once, its loader's read kept for the page", async () => {
+    const calls = countCalls();
+
+    network.use(...dashboard);
+
+    const router = renderAt("/");
+
+    await screen.findByRole("button", { name: "User menu of Ana Lima" });
+    await router.preloadRoute({ to: "/login" });
+    // The loader's read answered, so that the page's own could only be a second one.
+    await waitFor(() =>
+      expect(router.options.context.queryClient.getQueryState(authQueries.options().queryKey)?.status).toBe("success"),
+    );
+
+    await act(() => router.navigate({ to: "/login" }));
+    await screen.findByRole("heading", { name: "Sign in to Hangar" });
+    // A task later: a read the page started as it mounted has started by then.
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+
+    expect(calls("GET /api/auth/options")).toBe(1);
   });
 
   it("says why the provider's sign-in was refused", async () => {
