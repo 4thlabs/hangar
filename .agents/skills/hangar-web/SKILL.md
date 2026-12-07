@@ -421,11 +421,11 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   size its class gives, no fill and no pulse, and a `Spinner` with its label. **A page waits 600 ms before its loader, a
   component shows it at once** (#351, the maintainer's decision of 2026-12-07): the main place of a route waiting for
   its first read passes `page`, and its loader shows past the delay, in CSS alone; any other `Pending`, a card's, a
-  panel's, the editor's box, a sheet's or a dialog's, takes the default and shows it at once. A widget has no
-  `Pending`, but a still bar (below). What a read shows on a page, data or failure, from the cache or not, comes in at once as it mounts (#305, the
-  maintainer's decision): the fade's duration is `0ms`, its switch kept. The two durations are the theme's
-  `--animation-delay-loader` and `--animation-duration-fade` in `styles.css`; a fade of `0ms` turns it off, as the
-  content's fade has no delay and no fill mode, and a page's loader still waits its delay, then shows at once. Under
+  panel's, the editor's box, a sheet's or a dialog's, takes the default and shows it at once. A widget has no `Pending`,
+  but a still bar (below). What a read shows on a page, data or failure, from the cache or not, comes in at once as it
+  mounts (#305, the maintainer's decision): the fade's duration is `0ms`, its switch kept. The two durations are the
+  theme's `--animation-delay-loader` and `--animation-duration-fade` in `styles.css`; a fade of `0ms` turns it off, as
+  the content's fade has no delay and no fill mode, and a page's loader still waits its delay, then shows at once. Under
   `prefers-reduced-motion`, the duration goes to 0 (`motion-reduce:animation-duration-0`), never the animation, whose
   delay holds a page's loader back.
   `QueryRegion` does it all: its default `fallback` is a `Pending`, and it fades in what it shows in `FadeIn`, a
@@ -435,8 +435,9 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   and the dashboard's `RenderRegion` around each, take `fade={false}`, and its fallback, `WidgetPending`, keeps the
   card's frame and title, and **a still skeleton** in its body, no `Pending`: one bar, `h-2 w-full rounded-md bg-muted`,
   at once and while it waits, with no pulse and no spinner (#351, the maintainer's decision of 2026-12-07: a spinner on
-  each widget moves as much as a pulse). The dashboard's own place, waiting for the placements, keeps the page rule. A page that calls `useQuery` itself does the same with
-  `<Pending page>` and `FadeIn`.
+  each widget moves as much as a pulse), and a `sr-only` status line with its words, so that a screen reader still hears
+  it read. The dashboard's own place, waiting for the placements, keeps the page rule. A page that calls `useQuery`
+  itself does the same with `<Pending page>` and `FadeIn`.
   A lazy component's fallback is a `Pending` of its place's size, like a read's, never a bare `Spinner`. The code
   editor, `CodeEditorBox` (`common/components/code-editor-box.tsx`), is a box while its file is read, at the size
   its caller gives: its `defaultValue` is `undefined` then, and the editor renders in the commit that has it.

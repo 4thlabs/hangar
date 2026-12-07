@@ -10,7 +10,7 @@ import { WidgetCard, WidgetContent, WidgetHeader } from "./widget.tsx";
  * The card of a widget whose data is not in yet, of the size it will have: its frame and its title, which are the
  * card's once read, so that nothing flashes, and a still bar in its body, at once and while it waits. No pulse and no
  * spinner, as a spinner on each widget of the dashboard moves as much as a pulse (#351, the maintainer's decision of
- * 2026-12-07).
+ * 2026-12-07). A screen reader still hears that it reads, from a status line that shows nothing.
  */
 export function WidgetPending({ look }: { look: WidgetLook }) {
   return (
@@ -22,6 +22,9 @@ export function WidgetPending({ look }: { look: WidgetLook }) {
       <WidgetHeader icon={look.icon} title={look.title} />
       <WidgetContent className="flex flex-1 items-center">
         <div data-slot="widget-skeleton" aria-hidden="true" className="h-2 w-full rounded-md bg-muted" />
+        <p role="status" className="sr-only">
+          {m.widgets_states_reading()}
+        </p>
       </WidgetContent>
     </WidgetCard>
   );

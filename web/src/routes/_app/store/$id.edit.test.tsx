@@ -226,6 +226,9 @@ const never = <T,>() => new Promise<T>(() => {});
 
 /** The places that wait on the page, by their loader's words, each with its classes. */
 function pendingPlaces(): { label: string; classes: string[] }[] {
+  // A component's loader shows at once: a page's alone waits its delay (#351).
+  expect(document.querySelectorAll("[data-slot=pending] .delay-loader")).toHaveLength(0);
+
   return Array.from(document.querySelectorAll("[data-slot=pending]"), place => ({
     label: place.textContent ?? "",
     classes: [...place.classList],

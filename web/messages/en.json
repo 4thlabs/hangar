@@ -941,6 +941,7 @@
   "widgets_stock_prices_title": "Stocks",
   "widgets_stock_prices_error_description": "The stock prices could not be loaded.",
   "widgets_states_loading": "Loading {title}",
+  "widgets_states_reading": "Reading…",
   "widgets_states_unavailable": "{title} is unavailable",
   "widgets_states_card_failed": "The card could not show what its service answered.",
   "widgets_counts_containers": [
