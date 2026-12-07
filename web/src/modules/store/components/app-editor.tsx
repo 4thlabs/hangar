@@ -60,9 +60,9 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
   // The last request shown: a request is shown once, and a new object is a new request.
   const shownReveal = useRef<{ service: string } | null>(null);
   const { revealed, onMarkSelect } = serviceLinks;
-  // The switch from the box's wait to the editor, deferred: CodeMirror's view, the heavy part of that render, comes in
-  // a render of its own after the urgent one that brought the file, and Save waits for it. CodeMirror's code is in the
-  // route's chunk, so nothing suspends.
+  // The switch from the box's wait to the editor, deferred: the editor mounts in a render of its own, after the urgent
+  // one that brought the file, and builds CodeMirror's view in its effect after that commit; Save waits for the
+  // switch. CodeMirror's code is in the route's chunk, so nothing suspends.
   const isEditorShown = useDeferredValue(files.selectedDraft !== undefined);
 
   // A new request opens `compose.yml`, then shows the service once its editor is there, a render later from another

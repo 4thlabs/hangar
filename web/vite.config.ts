@@ -151,10 +151,11 @@ function loadedOnlyBy(what: string, holds: (moduleId: string) => boolean, loader
           this.error(`no chunk holds ${what}, which vite.config.ts checks: say what replaced it.`);
         }
 
-        // The modules, from Vite's root, whose chunks load one that holds `what`, with what they import.
+        // The modules whose chunks load one that holds `what`, with what they import: from Vite's root, or whole when
+        // they are outside it.
         const loading = chunks.flatMap(({ facadeModuleId, fileName }) =>
           facadeModuleId !== null && [...loadedWith(bundle, fileName, new Set())].some(file => held.has(file))
-            ? [facadeModuleId.slice(root.length + 1)]
+            ? [facadeModuleId.startsWith(`${root}/`) ? facadeModuleId.slice(root.length + 1) : facadeModuleId]
             : [],
         );
         const problems = [
@@ -165,7 +166,9 @@ function loadedOnlyBy(what: string, holds: (moduleId: string) => boolean, loader
         if (problems.length > 0) {
           this.error(
             `${what} may be loaded only by the modules vite.config.ts names, all of them: ${problems.join(", ")}. ` +
-              "Import it from those alone, or change the list in the same change and say why.",
+              "Import it from those alone, or change the list in the same change and say why. A module that does not " +
+              "import it may load it too: the bundler can put one of its modules in a chunk that other pages share, " +
+              "with code of their own.",
           );
         }
       },
@@ -173,11 +176,17 @@ function loadedOnlyBy(what: string, holds: (moduleId: string) => boolean, loader
   };
 }
 
-/** CodeMirror, by a module's id: the code editor, `common/ui/code-editor.tsx`, and the modules of its packages. */
+/**
+ * CodeMirror, by a module's id: the code editor, `common/ui/code-editor.tsx`, and the modules of its packages,
+ * `codemirror` and `@codemirror/*`, and of those they are built on, `@lezer/*`, `@marijn/find-cluster-break`,
+ * `style-mod`, `w3c-keyname` and `crelt`.
+ */
 function isCodeMirror(moduleId: string): boolean {
   return (
     moduleId.endsWith("/src/modules/common/ui/code-editor.tsx") ||
-    /\/node_modules\/(?:codemirror|@codemirror\/[^/]+)\//.test(moduleId)
+    /\/node_modules\/(?:codemirror|@codemirror\/[^/]+|@lezer\/[^/]+|@marijn\/find-cluster-break|style-mod|w3c-keyname|crelt)\//.test(
+      moduleId,
+    )
   );
 }
 
