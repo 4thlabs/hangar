@@ -53,13 +53,6 @@ describe("Pending", () => {
     // Not `animate-none`, which would drop the delay and show the bar at once.
     expect(bar?.classList.contains("motion-reduce:animate-none")).toBe(false);
   });
-
-  it("takes no `page`: every wait inside a page keeps the router's delay", () => {
-    // @ts-expect-error -- `page` is gone: a page waits for its loader, and the router shows its place past the delay.
-    render(inRouter(<Pending label="Reading Docker…" page />));
-
-    expect(screen.getByRole("status").textContent).toBe("Reading Docker…");
-  });
 });
 
 describe("PagePending", () => {

@@ -78,8 +78,8 @@ function DashboardPage() {
     return (
       <main aria-busy="true">
         {title}
-        {/* Transparent: the placements most often come a frame or two later, and a block of its own colour would flash
-            before the columns. Each card shows its own frame and title as it reads. */}
+        {/* Only while the placements are read again, the loader's read having failed: the loader awaits them, and the
+            router keeps the page left meanwhile. Past the router's delay, the still bar in the columns' place. */}
         <Pending className="h-40 w-full" label={m.widgets_dashboard_reading()} />
       </main>
     );

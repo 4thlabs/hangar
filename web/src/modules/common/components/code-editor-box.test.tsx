@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { inRouter } from "#mock/in-router.tsx";
-import { pendingsAdded } from "#mock/pendings-added.ts";
+import { watchPendings } from "#mock/watch-pendings.ts";
 import { CodeEditorBox } from "#modules/common/components/code-editor-box.tsx";
 import { YamlEditor } from "#modules/common/components/yaml-editor.tsx";
 
@@ -10,9 +10,7 @@ afterEach(cleanup);
 // jsdom applies no CSS: these check the classes.
 describe("CodeEditorBox", () => {
   it("renders the editor in the first commit that has its file, and never commits a box for it", () => {
-    const observer = new MutationObserver(() => {});
-
-    observer.observe(document.body, { childList: true, subtree: true });
+    const pendings = watchPendings();
 
     const { container } = render(
       <>
@@ -32,8 +30,7 @@ describe("CodeEditorBox", () => {
       expect.stringContaining("services: {}"),
     ]);
 
-    expect(pendingsAdded(observer)).toEqual([]);
-    observer.disconnect();
+    expect(pendings()).toEqual([]);
   });
 
   it("keeps the editor's box, a Pending of the size given, its bar past the router's delay, while its file is read", () => {

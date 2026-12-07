@@ -1,4 +1,4 @@
-import { noop, QueryObserver, type QueryClient, type QueryExecuteOptions, type QueryKey } from "@tanstack/react-query";
+import { noop, type QueryClient, type QueryExecuteOptions, type QueryKey } from "@tanstack/react-query";
 
 type PageReadOptions = {
   /**
@@ -30,29 +30,4 @@ export async function pageRead<TQueryFnData, TError, TData, TQueryKey extends Qu
   }
 
   await queryClient.query({ ...options, staleTime: fresh ? 0 : "static", retry: false }).catch(noop);
-}
-
-/**
- * Waits for a loader's `reads`, the edited files of `files` kept in the cache until all of them settle, so that the
- * page mounts on what its loader read of them. `editedFile`'s `gcTime` of 0 drops a read that nothing observes as soon
- * as it ends, and the page mounts only once every read it awaits is in. Each is held by an observer from before its
- * read, which Query never collects a read under: disabled, it reads nothing, and leaves the read inactive, as it was.
- * Its own `gcTime` of 0 leaves the read's, as Query keeps the longest. Settled, the reads are let go, failed or not.
- */
-export async function keptUntilRead(
-  queryClient: QueryClient,
-  files: readonly QueryKey[],
-  reads: () => Promise<unknown>,
-): Promise<void> {
-  const releases = files.map(queryKey =>
-    new QueryObserver(queryClient, { queryKey, enabled: false, gcTime: 0 }).subscribe(noop),
-  );
-
-  try {
-    await reads();
-  } finally {
-    for (const release of releases) {
-      release();
-    }
-  }
 }
