@@ -35,7 +35,7 @@ export function ConfigSettingsCard() {
         failure={m.settings_config_show_failed()}
         fallback={
           <CardContent>
-            <Pending className="h-[60vh] w-full" label={m.settings_config_reading()} />
+            <Pending className="h-[60vh] w-full" label={m.settings_config_reading()} page />
           </CardContent>
         }
       >

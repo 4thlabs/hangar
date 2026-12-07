@@ -90,7 +90,7 @@ export function AppFileTree({ files }: AppFileTreeProps) {
         {files ? (
           <ul className="flex flex-col">{renderNodes(buildFileTree(files.paths), 0)}</ul>
         ) : (
-          <Pending className="h-7" label={m.store_editor_reading_files()} />
+          <Pending className="h-7" label={m.store_editor_reading_files()} page />
         )}
         <NewFileForm onCreate={files?.create ?? null} isCreating={files?.isPending ?? false} />
       </div>

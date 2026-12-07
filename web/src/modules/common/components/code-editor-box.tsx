@@ -13,8 +13,9 @@ type CodeEditorBoxProps = Omit<ComponentProps<typeof CodeEditor>, "defaultValue"
 };
 
 /**
- * The YAML editor, and its box while its file is read: a `Pending` of the size the caller gives, its loader shown at
- * once, so that nothing moves when the editor comes.
+ * The YAML editor, and its box while its file is read: a `Pending` of the size the caller gives, so that nothing moves
+ * when the editor comes. Its loader waits the page's delay: the app editor, the one caller that reads its file, is a
+ * page made only of parts (#351).
  *
  * CodeMirror is imported statically: it is in the chunks of the routes that edit a file, which the router fetches on a
  * link's hover and before it renders the route, so the editor renders in the commit that has its file, with no
@@ -37,5 +38,5 @@ type EditorPendingProps = {
 
 /** The place of an editor while what it shows is read: its bordered box, of its size, a `Pending`. */
 function EditorPending({ className, label }: EditorPendingProps) {
-  return <Pending className={cn("rounded-lg border border-input", className)} label={label} />;
+  return <Pending className={cn("rounded-lg border border-input", className)} label={label} page />;
 }

@@ -35,7 +35,7 @@ export function HangarUpdateCard() {
         failure={m.settings_hangar_read_failed()}
         fallback={
           <CardContent>
-            <Pending className="h-16 w-full" label={m.settings_hangar_reading()} />
+            <Pending className="h-16 w-full" label={m.settings_hangar_reading()} page />
           </CardContent>
         }
       >

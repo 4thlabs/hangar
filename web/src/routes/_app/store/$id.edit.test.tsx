@@ -333,7 +333,7 @@ describe("/store/$id/edit, its reads pending", () => {
     expect(bareSpinners()).toEqual([]);
   });
 
-  it("shows the loaders of its files, its editor's box and its services at once, as components, none past a delay", async () => {
+  it("shows the loaders of its files, its editor's box and its services past the page's delay, as a page's", async () => {
     editor();
     network.use(
       getEditorFilesMockHandler(() => never<AppFileList>()),
@@ -345,7 +345,8 @@ describe("/store/$id/edit, its reads pending", () => {
 
     await screen.findByRole("navigation", { name: "The app's files" });
 
-    // jsdom applies no CSS, so this checks the classes: a page's loader alone waits its delay (#351).
+    // jsdom applies no CSS, so this checks the classes: the editor is a page made only of parts, each waiting the page's
+    // delay before its loader (#351).
     const loaders = Array.from(document.querySelectorAll("[data-slot=pending] > [role=status]"));
 
     expect(loaders.map(loader => loader.textContent)).toEqual([
@@ -354,7 +355,7 @@ describe("/store/$id/edit, its reads pending", () => {
       "Reading Docker…",
     ]);
 
-    expect(loaders.filter(loader => loader.classList.contains("delay-loader"))).toEqual([]);
+    expect(loaders.filter(loader => !loader.classList.contains("delay-loader"))).toEqual([]);
   });
 
   it("keeps the services panel mounted as the editor opens in its frame", async () => {

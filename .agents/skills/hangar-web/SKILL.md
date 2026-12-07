@@ -420,14 +420,16 @@ const stream = useEventStream<ComposeEvent, ComposeOutputState>(() => emptyCompo
   `common/components/pending.tsx`. While a read waits, its place is a `<Pending className label>`: transparent, of the
   size its class gives, no fill and no pulse, and a `Spinner` with its label. **A page waits 600 ms before its loader, a
   component shows it at once** (#351, the maintainer's decision of 2026-12-07): the main place of a route waiting for
-  its first read passes `page`, and its loader shows past the delay, in CSS alone; any other `Pending`, a card's, a
-  panel's, the editor's box, a sheet's or a dialog's, takes the default and shows it at once. A widget has no `Pending`,
-  but a still bar (below). What a read shows on a page, data or failure, from the cache or not, comes in at once as it
-  mounts (#305, the maintainer's decision): the fade's duration is `0ms`, its switch kept. The two durations are the
-  theme's `--animation-delay-loader` and `--animation-duration-fade` in `styles.css`; a fade of `0ms` turns it off, as
-  the content's fade has no delay and no fill mode, and a page's loader still waits its delay, then shows at once. Under
-  `prefers-reduced-motion`, the duration goes to 0 (`motion-reduce:animation-duration-0`), never the animation, whose
-  delay holds a page's loader back.
+  its first read passes `page`, and its loader shows past the delay, in CSS alone. `/settings` and the app editor are
+  pages made only of parts: each part that waits for the page's first read passes `page`, the five settings cards, and
+  the editor's file tree, its box and its services panel. A part that waits inside a page already shown, on an action,
+  takes the default and shows it at once: `QueryRegion`'s default fallback, the stack sheet, the tokens dialog. A widget
+  has no `Pending`, but a still bar (below). What a read shows on a page, data or failure, from the cache or not, comes
+  in at once as it mounts (#305, the maintainer's decision): the fade's duration is `0ms`, its switch kept. The two
+  durations are the theme's `--animation-delay-loader` and `--animation-duration-fade` in `styles.css`; a fade of `0ms`
+  turns it off, as the content's fade has no delay and no fill mode, and a page's loader still waits its delay, then
+  shows at once. Under `prefers-reduced-motion`, the duration goes to 0 (`motion-reduce:animation-duration-0`), never
+  the animation, whose delay holds a page's loader back.
   `QueryRegion` does it all: its default `fallback` is a `Pending`, and it fades in what it shows in `FadeIn`, a
   `contents` box that fades each of its children and leaves the place's grid or flex alone. What mounts fades, what
   stays does not: a view that shows another read, as the stack sheet's tasks of another stack, is keyed by it. A

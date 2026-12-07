@@ -79,7 +79,7 @@ export function ServicesPanel({ live, selection }: ServicesPanelProps) {
             </ul>
           )}
         </FadeIn>
-        {isReading && <Pending className="h-7" label={m.apps_services_reading()} />}
+        {isReading && <Pending className="h-7" label={m.apps_services_reading()} page />}
       </RenderRegion>
     </section>
   );
