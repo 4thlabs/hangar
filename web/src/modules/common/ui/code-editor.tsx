@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
 import { basicSetup, EditorView } from "codemirror";
 import { yaml } from "@codemirror/lang-yaml";
 import { indentLess, indentMore } from "@codemirror/commands";
@@ -51,8 +51,8 @@ type CodeEditorProps = {
    * before comes back with its text, its selection, its undo history and its scroll. One document when omitted.
    */
   documentKey?: string;
-  /** Told the open document's text on each change */
-  onChange: (value: string) => void;
+  /** Told a document's text on each change, with its key: the document the change was made in, which a late one keeps */
+  onChange: (value: string, documentKey: string) => void;
   className?: string;
   /** Added to the YAML setup of a document, read when it is first opened, like `defaultValue` */
   extensions?: Extension[];
@@ -62,6 +62,11 @@ type CodeEditorProps = {
 
 /** What a document left keeps until it is opened again: its state, and where it was scrolled. */
 type LeftDocument = { state: EditorState; scroll: StateEffect<unknown> };
+
+/** The document `view` shows, as it is left. */
+function leftDocument(view: EditorView): LeftDocument {
+  return { state: view.state, scroll: view.scrollSnapshot() };
+}
 
 /** A document's state: `doc`, the YAML setup and `extensions`, and `onChange` told each change of its text. */
 function documentState(doc: string, extensions: Extension[], onChange: (value: string) => void): EditorState {
@@ -105,11 +110,27 @@ export function CodeEditor({
   // The document the view shows, and those left, by key.
   const shownKey = useRef(documentKey);
   const left = useRef(new Map<string, LeftDocument>());
-  // The state of a document opened for the first time: this render's text and extensions.
-  const newState = useEffectEvent(() => documentState(defaultValue, extensions, value => change.current(value)));
 
-  useEffect(() => {
-    const built = new EditorView({ state: newState(), parent: parent.current! });
+  // The document of this render's key, as it was left or new from this render's text and extensions, now the one shown.
+  const openDocument = useEffectEvent((): { state: EditorState; scroll: StateEffect<unknown> | null } => {
+    const key = documentKey;
+    const back = left.current.get(key);
+
+    left.current.delete(key);
+    shownKey.current = key;
+
+    return back ?? { state: documentState(defaultValue, extensions, value => change.current(value, key)), scroll: null };
+  });
+
+  // Before the paint, so that the frame that has the text shows it. Built again on the document of its key, as it was
+  // left, when its effects come back (an `Activity` shown again).
+  useLayoutEffect(() => {
+    const { state, scroll } = openDocument();
+    const built = new EditorView({ state, parent: parent.current! });
+
+    if (scroll) {
+      built.dispatch({ effects: scroll });
+    }
 
     view.current = built;
 
@@ -122,6 +143,7 @@ export function CodeEditor({
         viewRef.current = null;
       }
 
+      left.current.set(shownKey.current, leftDocument(built));
       view.current = null;
       built.destroy();
     };
@@ -135,18 +157,15 @@ export function CodeEditor({
       return;
     }
 
-    left.current.set(shownKey.current, { state: current.state, scroll: current.scrollSnapshot() });
+    left.current.set(shownKey.current, leftDocument(current));
 
-    const back = left.current.get(documentKey);
+    const { state, scroll } = openDocument();
 
-    left.current.delete(documentKey);
-    current.setState(back?.state ?? newState());
+    current.setState(state);
 
-    if (back) {
-      current.dispatch({ effects: back.scroll });
+    if (scroll) {
+      current.dispatch({ effects: scroll });
     }
-
-    shownKey.current = documentKey;
   }, [documentKey]);
 
   return (

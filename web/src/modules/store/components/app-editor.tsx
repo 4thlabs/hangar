@@ -125,6 +125,12 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
           // A file whose read failed, which its error under it says why. The view stays below, hidden, with its files.
           <div className={`${editorBox} rounded-lg border border-input`} />
         )}
+        {isWaiting && !hasFailed && (
+          // Inert, the view is out of the accessibility tree: a screen reader still hears that the next file is read.
+          <p role="status" className="sr-only">
+            {m.store_editor_reading_file({ path: files.selectedPath })}
+          </p>
+        )}
         <div inert={isWaiting} className={cn(hasFailed && "hidden", isWaiting && dimmedPastDelay)}>
           <CodeEditorBox
             documentKey={shownPath}
@@ -134,6 +140,7 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
             label={m.store_editor_reading_file({ path: files.selectedPath })}
             // A part of the editor, a page made only of parts: its wait keeps the page's delay (#351).
             page
+            // Each change to the file it was made in, the one the view shows, even one that lands while the next is read.
             onChange={files.updateDraft}
             className={editorBox}
             // Read as each file is first opened: compose's marks of that moment, then each set by the effect above.

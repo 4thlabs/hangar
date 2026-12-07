@@ -2,6 +2,7 @@ import { undo } from "@codemirror/commands";
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { act, cleanup, render } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CodeEditor } from "#modules/common/ui/code-editor.tsx";
 
@@ -50,12 +51,16 @@ describe("CodeEditor", () => {
     expect(changes).toEqual(["# typed\nalpha: 1\n", "alpha: 1\n"]);
   });
 
-  it("tells a change of the document shown to the last render's callback", () => {
+  it("tells a change with the key of the document it changed, to the last render's callback", () => {
     const told: string[] = [];
     const { rerender } = render(<CodeEditor documentKey="a.yml" defaultValue={"alpha: 1\n"} onChange={() => {}} />);
 
     rerender(
-      <CodeEditor documentKey="b.yml" defaultValue={"beta: 2\n"} onChange={value => told.push(`b.yml ${value}`)} />,
+      <CodeEditor
+        documentKey="b.yml"
+        defaultValue={"beta: 2\n"}
+        onChange={(value, documentKey) => told.push(`${documentKey} ${value}`)}
+      />,
     );
 
     const { view } = shownEditor();
@@ -63,5 +68,27 @@ describe("CodeEditor", () => {
     act(() => view.dispatch({ changes: { from: 0, insert: "# " }, userEvent: "input" }));
 
     expect(told).toEqual(["b.yml # beta: 2\n"]);
+  });
+
+  it("keeps each document under its own key when the key changes while its view is gone", () => {
+    const editorIn = (mode: "visible" | "hidden", documentKey: string, defaultValue: string) => (
+      <Activity mode={mode}>
+        <CodeEditor documentKey={documentKey} defaultValue={defaultValue} onChange={() => {}} />
+      </Activity>
+    );
+    const { rerender } = render(editorIn("visible", "a.yml", "alpha: 1\n"));
+
+    act(() => shownEditor().view.dispatch({ changes: { from: 0, insert: "# typed\n" }, userEvent: "input" }));
+
+    // Hidden, its effects are gone, the view with them; shown again on another document.
+    rerender(editorIn("hidden", "a.yml", "alpha: 1\n"));
+    rerender(editorIn("hidden", "b.yml", "beta: 2\n"));
+    rerender(editorIn("visible", "b.yml", "beta: 2\n"));
+
+    expect(shownEditor().view.state.doc.toString()).toBe("beta: 2\n");
+
+    rerender(editorIn("visible", "a.yml", "alpha: 1\n"));
+
+    expect(shownEditor().view.state.doc.toString()).toBe("# typed\nalpha: 1\n");
   });
 });
