@@ -28,10 +28,10 @@ type PendingProps = {
 
 /**
  * The place of what a read will show, while it waits: transparent, of the size its class gives, with no fill and no
- * pulse, and a loader that fades in and says what is read. A page waits 600 ms before its loader, so that a fast read
- * shows nothing before its content; a component, inside a page already shown, shows it at once (#351). The delay is
- * the theme's `--animation-delay-loader`, the animation's own, `fill-mode-backwards` keeping the loader unseen until it
- * starts: no timer and no state.
+ * pulse, and a loader that fades in and says what is read. A page waits `--animation-delay-loader`, the theme's, before
+ * its loader, so that a fast read shows nothing before its content; a component, inside a page already shown, shows it
+ * at once (#351). The delay is the animation's own, `fill-mode-backwards` keeping the loader unseen until it starts: no
+ * timer and no state.
  */
 export function Pending({ label, className, page = false }: PendingProps) {
   return (
