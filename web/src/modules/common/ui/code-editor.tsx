@@ -125,8 +125,14 @@ export function CodeEditor({
   // Before the paint, so that the frame that has the text shows it. Built again on the document of its key, as it was
   // left, when its effects come back (an `Activity` shown again).
   useLayoutEffect(() => {
+    const element = parent.current;
+
+    if (!element) {
+      return;
+    }
+
     const { state, scroll } = openDocument();
-    const built = new EditorView({ state, parent: parent.current! });
+    const built = new EditorView({ state, parent: element });
 
     if (scroll) {
       built.dispatch({ effects: scroll });

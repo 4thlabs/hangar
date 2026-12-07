@@ -237,7 +237,13 @@ function heldReads(sources: Record<string, string> = files) {
         await new Promise<void>(resolve => held.set(path, resolve));
       }
 
-      return { path, source: sources[path]! };
+      const source = sources[path];
+
+      if (source === undefined) {
+        throw new Error(`no source set up for ${path}`);
+      }
+
+      return { path, source };
     }),
   );
 
@@ -492,7 +498,12 @@ describe("/store/$id/edit, its reads pending", () => {
     expect(editorText()).toContain("alpha: {}");
     expect(screen.getByText("compose.yml", { selector: "p" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
-    expect(view.closest("[inert]")?.classList.contains("delay-loader")).toBe(true);
+    // With its opacity alone, past the loader's delay: no transform, which would move CodeMirror's fixed tooltips.
+    expect([...(view.closest("[inert]")?.classList ?? [])]).toEqual(
+      expect.arrayContaining(["opacity-50", "transition-opacity", "delay-(--animation-delay-loader)"]),
+    );
+
+    expect(view.closest("[inert]")?.className).not.toMatch(/animate-|fill-mode/);
     // Out of the accessibility tree, the view is told as read, by a status line that shows nothing.
     expect(screen.getByText("Reading config/settings.yml…").getAttribute("role")).toBe("status");
     expect(screen.getByText("Reading config/settings.yml…").classList.contains("sr-only")).toBe(true);
@@ -645,26 +656,35 @@ describe("/store/$id/edit", () => {
     expect(shownView()).toBe(view);
   });
 
-  it("hides the view behind an empty box when a file cannot be read, and shows it again, the same, on another", async () => {
+  it("covers the view with an empty box when a file cannot be read, and shows it again, the same, on another", async () => {
     editor({ list: { ...alpha, files: [...alpha.files, "gone.yml"] } });
     renderAt("/store/alpha/edit");
     await waitFor(() => expect(editorText()).toContain("alpha: {}"));
 
     const view = shownView();
+    const scroller = view.querySelector(".cm-scroller");
+
+    if (scroller) {
+      scroller.scrollTop = 400;
+    }
 
     fireEvent.click(screen.getByRole("button", { name: "gone.yml" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain("gone.yml");
     expect(screen.getByText("gone.yml", { selector: "p" })).toBeDefined();
     expect(shownView()).toBe(view);
-    expect(view.closest(".hidden")).not.toBeNull();
+    // Unseen, not out of the layout: a browser resets the scroll of an element under `display: none`, which the view
+    // would then keep as the file's. jsdom applies no CSS: this checks the classes.
+    expect(view.closest(".invisible")).not.toBeNull();
+    expect(view.closest(".hidden")).toBeNull();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "compose.yml" }));
 
-    await waitFor(() => expect(view.closest(".hidden")).toBeNull());
+    await waitFor(() => expect(view.closest(".invisible")).toBeNull());
     expect(editorText()).toContain("alpha: {}");
     expect(shownView()).toBe(view);
+    expect(scroller?.scrollTop).toBe(400);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -1248,6 +1268,90 @@ describe("/store/$id/edit", () => {
     await waitFor(() => expect(cursorLine()).toMatch(/^web:/));
 
     fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    await act(nextTask);
+
+    expect(screen.getByText("config/settings.yml", { selector: "p" })).toBeDefined();
+  });
+
+  it("reads a file selected again while its read runs once, and fails it once", async () => {
+    const reads: string[] = [];
+    let fail: () => void = () => {};
+
+    editor({ list: { ...alpha, files: [...alpha.files, "gone.yml"] } });
+    network.use(
+      getEditorReadMockHandler(async ({ request }): Promise<AppFile> => {
+        const path = pathOf(request);
+
+        reads.push(path);
+
+        if (path === "gone.yml") {
+          await new Promise<void>(resolve => (fail = resolve));
+
+          throw problem(404, "the app alpha has no file gone.yml");
+        }
+
+        return { path, source: files["compose.yml"] ?? "" };
+      }),
+    );
+
+    renderAt("/store/alpha/edit");
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    fireEvent.click(fileRow("gone.yml"));
+    await waitFor(() => expect(reads).toContain("gone.yml"));
+    fireEvent.click(fileRow("compose.yml"));
+    fireEvent.click(fileRow("gone.yml"));
+    await act(nextTask);
+
+    // One read for both: Query gives the second the read in flight.
+    expect(reads.filter(path => path === "gone.yml")).toEqual(["gone.yml"]);
+
+    act(() => fail());
+
+    expect((await screen.findByRole("alert")).textContent).toContain("gone.yml");
+  });
+
+  it("opens compose.yml at a service from another file after a read again of compose.yml failed, then lets another open", async () => {
+    let isDown = false;
+
+    editor({
+      sources: {
+        ...files,
+        "compose.yml": "name: alpha\nservices:\n  db:\n    image: postgres\n  web:\n    image: nginx\n",
+      },
+    });
+
+    network.use(
+      getEditorReadMockHandler(({ request }): AppFile => {
+        const path = pathOf(request);
+
+        if (isDown && path === "compose.yml") {
+          throw problem(400, "compose.yml leads outside the app alpha");
+        }
+
+        return {
+          path,
+          source: path === "compose.yml" ? "name: alpha\nservices:\n  web:\n    image: nginx\n" : (files[path] ?? ""),
+        };
+      }),
+    );
+
+    const { queryClient } = renderAt("/store/alpha/edit").options.context;
+    const web = await (await servicesPanel()).findByRole("button", { name: /web/ });
+
+    await waitFor(() => expect(editorText()).toContain("name: alpha"));
+    isDown = true;
+    await act(() => queryClient.invalidateQueries({ queryKey: getStoreAppsQueryKey() }));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(getEditorReadQueryKey("alpha", { path: "compose.yml" }))?.status).toBe("error"),
+    );
+
+    fireEvent.click(fileRow("settings.yml"));
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+    fireEvent.click(web);
+    await waitFor(() => expect(cursorLine()).toMatch(/^web:/));
+
+    fireEvent.click(fileRow("settings.yml"));
     await waitFor(() => expect(editorText()).toContain("level: debug"));
     await act(nextTask);
 
