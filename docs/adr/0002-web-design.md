@@ -1492,8 +1492,10 @@ a read that fails shows its failure and never a copy of an earlier visit. On the
 `cause` is not `"preload"`, never on a hover. The two routes' loaders are `staleReloadMode: "blocking"`: after a hover,
 the router would otherwise show the page its preload loaded at once and run the loader again behind it, the files not
 read yet. One `editedFile` (`common/api/edited-file.ts`) is their options: no window focus and no reconnect reads them
-again, over what is typed, and a `gcTime` of 5 seconds, so that the loader's read lasts until its page mounts, as Query
-drops at once a read that nothing observes with a `gcTime` of 0, and the secrets they may hold go soon after the page.
+again, over what is typed, and a `gcTime` of 0, so that the secrets they may hold go with the page. Query drops at once
+a read that nothing observes, so the loader keeps its files in the cache until all its reads are in
+(`keptUntilRead` in `common/api/page-read.ts`): a disabled observer on each, from before its read, which reads nothing
+and leaves it inactive. The page then mounts on what the loader read, whatever its other reads take.
 The freshness stamps and `QueryRegion`'s `readAfter` are gone: a card shows its query's data. `/settings` keeps its
 tabs mounted (`keepMounted`), so that both files are read with the page and what is typed in a tab outlives a switch.
 `storeQueries.preloadedApps` is gone: the editor's title and the palette read `storeQueries.apps([])`. The app editor's

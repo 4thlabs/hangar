@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view";
+import { QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -584,7 +585,34 @@ describe("/settings tabs", () => {
     expect(screen.getByLabelText<HTMLInputElement>("JELLYFIN_API_KEY").value).toBe("typed");
   });
 
-  it("keep no copy of their file 5 seconds after the page is left, a save of .env.global running then included", async () => {
+  it("read their file once as the page opens, whatever the page's other reads take", async () => {
+    const calls = countCalls();
+    const read = heldRead();
+
+    settingsPage();
+    network.use(
+      getEnvReadMockHandler({ variables: { JELLYFIN_API_KEY: "secret" } }),
+      getSelfUpdateStatusMockHandler(async () => {
+        await read.hold();
+
+        return { state: "ready", image: "ghcr.io/4thlabs/hangar:latest", run: null };
+      }),
+    );
+
+    renderAt("/settings#env");
+    await read.asked();
+    // The files' reads end while Hangar's update is still read, the page not mounted yet.
+    await waitFor(() => expect(calls("GET /api/config")).toBe(1));
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    await read.release();
+
+    expect(await screen.findByLabelText("JELLYFIN_API_KEY")).toBeDefined();
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    expect(calls("GET /api/env")).toBe(1);
+    expect(calls("GET /api/config")).toBe(1);
+  });
+
+  it("keep no copy of their file once the page is left, a save of .env.global running then included", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -613,7 +641,7 @@ describe("/settings tabs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(queryClient.isMutating()).toBe(1));
     await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
-    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    await act(() => vi.advanceTimersByTimeAsync(0));
 
     expect(kept()).toEqual([]);
 
@@ -646,12 +674,19 @@ describe("/settings tabs", () => {
     const { queryClient } = router.options.context;
 
     expect(await screen.findByLabelText("OLD")).toBeDefined();
+
+    // At once: held by readers of the test's, which read nothing, so that the cache still has the last visit's reads
+    // whatever its timers do, as on a return before their removal ran.
+    const unholds = [getEnvReadQueryKey(), getConfigReadQueryKey()].map(queryKey =>
+      new QueryObserver(queryClient, { queryKey, enabled: false, gcTime: 0 }).subscribe(() => {}),
+    );
+
     await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
-    // Within the 5 seconds the cache keeps them.
     expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeDefined();
 
     isDown = true;
     await act(() => router.navigate({ to: "/settings", hash: "env" }));
+    unholds.forEach(unhold => unhold());
 
     // The panel of a tab: the others stay mounted, hidden.
     const panel = (tab: string) => within(screen.getByRole("tabpanel", { name: tab }));
