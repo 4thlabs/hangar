@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createQueryClient } from "#libs/api";
+import { inRouter } from "#mock/in-router.tsx";
 import { QueryRegion, RenderRegion } from "#modules/common/components/region.tsx";
 
 /** A read in flight of the fake service, which the test settles. */
@@ -105,9 +106,9 @@ async function fadeClasses(text: string): Promise<string[]> {
 let client: QueryClient;
 let service: FakeService;
 
-/** `ui` under the page's own client. */
+/** `ui` under the page's own client, in a router's context, which `Pending` reads its delay from. */
 function page(ui: ReactNode) {
-  return <QueryClientProvider client={client}>{ui}</QueryClientProvider>;
+  return inRouter(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
 /** The card made stale, as a feed or a mutation does. */
@@ -362,7 +363,7 @@ describe("QueryRegion", () => {
     expect(await fadeClasses("Could not read the card")).toEqual(expect.arrayContaining(fadedIn));
   });
 
-  it("shows a transparent place by default while it reads, its loader at once", () => {
+  it("shows a place of no size by default while it reads, its still bar past the router's delay", () => {
     /** A card that gives no fallback of its own. */
     function Bare() {
       const query = useQuery({ queryKey: key, queryFn: ({ signal }) => service.read(signal), retry: false });
@@ -377,7 +378,9 @@ describe("QueryRegion", () => {
     render(page(<Bare />));
 
     expect(screen.getByRole("status").textContent).toBe("Reading…");
-    expect(screen.getByRole("status").classList.contains("delay-loader")).toBe(false);
+    expect(document.querySelector<HTMLElement>("[data-slot=pending] > [aria-hidden=true]")?.style.animationDelay).toBe(
+      "1000ms",
+    );
   });
 
   it("shows a widget's data, its failure and its render failure at once, never faded", async () => {

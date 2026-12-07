@@ -13,40 +13,22 @@ import {
   type AppFilter,
 } from "#libs/api";
 import { allDockerQueries } from "#modules/common/api/docker-queries.ts";
-
-/**
- * How the editor reads an app: anew each time its page opens, as a sync or an install may have changed it since, and
- * shown from that read alone (once newer than the `dataUpdatedAt` its page recorded at mount); not when the window gets
- * the focus back, which would load the file over what is being typed. A file opened from the tree is read with `staleTime: 0`, never from the cache. Dropped as
- * the editor goes, against the client's default: a file may hold secrets, as an app's `.env`, and an editor opened again
- * on a read that fails would show the old copy, which a save would write back.
- */
-const editedFile = {
-  staleTime: Infinity,
-  gcTime: 0,
-  refetchOnMount: "always",
-  refetchOnWindowFocus: false,
-} as const;
+import { editedFile } from "#modules/common/api/edited-file.ts";
 
 /** The reads of the store and of its editor. */
 export const storeQueries = {
   /** The store's apps and their counts, by the filters the server applies; all of them for none. */
   apps: (filters: readonly AppFilter[]) =>
     getStoreAppsQueryOptions(filters.length > 0 ? { filter: [...filters] } : undefined),
-  /**
-   * All the store's apps, `apps([])`, as a preload reads them: only when the cache has none, or a change made them stale.
-   * Who shows them reads them again with its own options, as the search palette does at each opening.
-   */
-  preloadedApps: () => getStoreAppsQueryOptions(undefined, { query: { staleTime: Infinity } }),
   /** The template of a new app's `compose.yml`, which does not change while the server runs. */
   newApp: () => getStoreNewAppQueryOptions({ query: { staleTime: Infinity } }),
-  /** Every file of the app `id`, as paths in its folder. */
+  /** Every file of the app `id`, as paths in its folder: edited, read anew by the editor's loader. */
   files: (id: string) => getEditorFilesQueryOptions(id, { query: editedFile }),
-  /** The file at `path` of the app `id`, as the editor opens it. */
+  /** The file at `path` of the app `id`, as the editor opens it: edited, `compose.yml` read anew by its loader. */
   file: (id: string, path: string) => getEditorReadQueryOptions(id, { path }, { query: editedFile }),
   /**
    * The file at `path` of the app `id`, read anew from the server, never from the cache: another save may have changed
-   * it. Dropped once read, as `file`, whose key it shares: Query keeps the longest `gcTime` a query was given.
+   * it. Kept no longer than `file`, whose key it shares: Query keeps the longest `gcTime` a query was given.
    */
   freshFile: (id: string, path: string) =>
     getEditorReadQueryOptions(id, { path }, { query: { staleTime: 0, gcTime: 0 } }),

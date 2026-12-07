@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { noop, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { ServicesPanel } from "#modules/apps/components/services-panel.tsx";
 import { serviceMarks } from "#modules/apps/helpers/service-marks.ts";
 import { useLiveProject } from "#modules/apps/hooks/use-live-project.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { Alert, AlertDescription, AlertTitle } from "#modules/common/ui/alert.tsx";
 import { storeQueries } from "#modules/store/api/store-queries.ts";
@@ -18,13 +19,26 @@ import { m } from "#paraglide/messages.js";
  * inside it: the section has no layout route.
  */
 export const Route = createFileRoute("/_app/store/$id/edit")({
-  // Warmed, not waited for (ADR 0002, rule 15), on a link's hover as on the navigation: the store's apps, for the app's
-  // name in the title before its files come, and the app as Docker runs it, for the services panel and the marks of
-  // `compose.yml`, the read `useLiveProject` makes. Not its files, edited, read by the page alone. The stats are a
-  // stream, which the page opens.
-  loader: ({ context, params }) => {
-    void context.queryClient.prefetchQuery(storeQueries.preloadedApps());
-    void context.queryClient.prefetchQuery(dockerQueries.project(params.id));
+  // Awaited (ADR 0002, rule 15, as #356 amended it): the app's files and its `compose.yml`, edited, read anew as the
+  // editor opens, never from the cache, and only then: not on a link's hover, as a sync or an install may change them
+  // meanwhile. The page it leaves stays until they are in, so that the editor opens on its file. Started, not awaited,
+  // on a hover as on the navigation: the store's apps, for the app's name in the title, and the app as Docker runs it,
+  // for the services panel and the marks of `compose.yml`, the read `useLiveProject` makes; nothing waits for Docker.
+  // The stats are a stream, which the page opens. Blocking: after a hover, the router would otherwise show the page
+  // its preload loaded at once, and run this loader again behind it, the files not read yet.
+  loader: {
+    handler: async ({ cause, context, params }) => {
+      void context.queryClient.query(storeQueries.apps([])).catch(noop);
+      void context.queryClient.query(dockerQueries.project(params.id)).catch(noop);
+
+      if (cause !== "preload") {
+        await Promise.all([
+          pageRead(context.queryClient, storeQueries.files(params.id), { fresh: true }),
+          pageRead(context.queryClient, storeQueries.file(params.id, composeFileName), { fresh: true }),
+        ]);
+      }
+    },
+    staleReloadMode: "blocking",
   },
   component: EditAppPage,
 });
@@ -45,22 +59,17 @@ function EditAppPage() {
 
 /** The editor of the app `id`, for as long as the page shows it. */
 function EditApp({ id }: { id: string }) {
-  // Shown from this mount's reads alone: a sync or an install may have changed the files since a page read them. Not
-  // warmed by a loader, for the same reason. The editor opens once both reads are newer than what the cache held at
-  // mount, as an edited file of the settings does: a read that fails then shows why, never a copy the cache still
-  // held, which a save would write back; and a read again behind the editor that fails leaves it, and its drafts, as
-  // they are. Not `isFetchedAfterMount`, which a failed read sets too. Its frame shows meanwhile, until a read fails.
+  // Read anew by the loader as the editor opened, which dropped any copy the cache held first: a read that failed shows
+  // why, never an older copy, which a save would write back. A read again behind the editor that fails leaves it, and
+  // its drafts, as they are. Its frame shows while the card's own reads try again, until a read fails.
   const opened = useQuery(storeQueries.files(id));
   const compose = useQuery(storeQueries.file(id, composeFileName));
-  const [openedAt] = useState(opened.dataUpdatedAt);
-  const [composeAt] = useState(compose.dataUpdatedAt);
-  const isRead = opened.dataUpdatedAt > openedAt && compose.dataUpdatedAt > composeAt;
 
-  const read = isRead && opened.data && compose.data ? { files: opened.data.files, initialFile: compose.data } : null;
+  const read = opened.data && compose.data ? { files: opened.data.files, initialFile: compose.data } : null;
 
   const hasFailed = opened.error !== null || compose.error !== null;
-  // The name as the cache holds it before the files come, which the loader warms: the title is the id only without.
-  const apps = useQuery(storeQueries.preloadedApps());
+  // The name as the store lists it before the files say it, which the loader starts: the title is the id only without.
+  const apps = useQuery(storeQueries.apps([]));
   const name = appName(id, opened.data, apps.data);
   const live = useLiveProject(id);
   // The service unfolded in the panel, and the last ones asked to be shown in `compose.yml` and in the panel: shared
@@ -113,9 +122,7 @@ function EditApp({ id }: { id: string }) {
         <AppEditor
           id={id}
           read={read}
-          aside={
-            <ServicesPanel live={live} selection={{ expanded, revealed: revealedInPanel, onSelect: selectRow }} page />
-          }
+          aside={<ServicesPanel live={live} selection={{ expanded, revealed: revealedInPanel, onSelect: selectRow }} />}
           serviceMarks={serviceMarks(live)}
           serviceLinks={{ revealed: revealedInFile, onMarkSelect: selectMark }}
         />

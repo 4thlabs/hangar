@@ -41,7 +41,7 @@ export function JobsSettingsCard() {
         <QueryRegion
           query={jobs}
           failure={m.settings_jobs_read_failed()}
-          fallback={<Pending className="h-24 w-full" label={m.settings_jobs_reading()} page />}
+          fallback={<Pending className="h-24 w-full" label={m.settings_jobs_reading()} />}
         >
           {runs => <JobRuns runs={runs} error={jobs.error} />}
         </QueryRegion>

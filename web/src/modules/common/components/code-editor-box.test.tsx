@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { inRouter } from "#mock/in-router.tsx";
 import { pendingsAdded } from "#mock/pendings-added.ts";
 import { CodeEditorBox } from "#modules/common/components/code-editor-box.tsx";
 import { YamlEditor } from "#modules/common/components/yaml-editor.tsx";
@@ -35,23 +36,21 @@ describe("CodeEditorBox", () => {
     observer.disconnect();
   });
 
-  it("keeps the editor's box, a Pending of the size given, its loader past the page's delay, while its file is read", () => {
+  it("keeps the editor's box, a Pending of the size given, its bar past the router's delay, while its file is read", () => {
     const { container } = render(
-      <CodeEditorBox defaultValue={undefined} label="Reading .env…" onChange={() => {}} className="h-[50vh]" page />,
+      inRouter(
+        <CodeEditorBox defaultValue={undefined} label="Reading .env…" onChange={() => {}} className="h-[50vh]" />,
+      ),
     );
 
     const places = Array.from(container.querySelectorAll("[data-slot=pending]"), place => [...place.classList]);
 
     expect(places).toEqual([expect.arrayContaining(["h-[50vh]", "rounded-lg", "border", "border-input"])]);
     expect(screen.getByRole("status").textContent).toBe("Reading .env…");
-    // A part of the app editor, a page made only of parts: its loader waits the page's delay (#351).
-    expect(screen.getByRole("status").classList.contains("delay-loader")).toBe(true);
+    expect(container.querySelector<HTMLElement>("[data-slot=pending] > [aria-hidden=true]")?.style.animationDelay).toBe(
+      "1000ms",
+    );
+
     expect(container.querySelector(".cm-content")).toBeNull();
-  });
-
-  it("shows its loader at once by default, as a component's", () => {
-    render(<CodeEditorBox defaultValue={undefined} label="Reading .env…" onChange={() => {}} className="h-[50vh]" />);
-
-    expect(screen.getByRole("status").classList.contains("delay-loader")).toBe(false);
   });
 });

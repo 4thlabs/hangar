@@ -32,7 +32,7 @@ import {
   getDockerProjectsMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, events, feed, followFeed, network, problem, versioned } from "#mock/network.ts";
-import { FakeEventSource, renderAt, stubEventSource, tell, unrenderedAt } from "#mock/page.tsx";
+import { FakeEventSource, heldRead, leavingFor, renderAt, stubEventSource, tell, unrenderedAt } from "#mock/page.tsx";
 import { backupsQueries } from "#modules/apps/api/backups-queries.ts";
 import { composeCommandLine } from "#modules/common/helpers/compose-actions.ts";
 
@@ -332,42 +332,73 @@ describe("/apps", () => {
     expect(screen.getByText("jellyfin").closest("[data-slot=fade-in]")?.classList.contains("*:animate-in")).toBe(true);
   });
 
-  it("shows a loader past a delay while Docker is read, then fades the apps in", async () => {
-    let answer: (read: ProjectSummary[]) => void = () => {};
+  it("keeps the page it leaves until the apps are read, then shows them whole, with no wait", async () => {
+    const read = heldRead();
 
     appsPages();
     network.use(
-      getDockerProjectsMockHandler(() => new Promise<ProjectSummary[]>(resolve => (answer = resolve)).then(versioned)),
+      getDockerProjectsMockHandler(async () => {
+        await read.hold();
+
+        return versioned(projects);
+      }),
+    );
+
+    const page = await leavingFor("/apps");
+
+    await read.asked();
+    expect(page.isLeftShown()).toBe(true);
+    expect(screen.queryByRole("heading", { name: "Apps" })).toBeNull();
+
+    await read.release();
+
+    expect(await screen.findByRole("heading", { name: "Apps" })).toBeDefined();
+    // In the page's first commit: no wait shows before the apps.
+    expect(page.isLeftShown()).toBe(false);
+    expect(rows()).toEqual(["frigate", "jellyfin", "miniflux"]);
+    expect(page.pendings()).toEqual([]);
+    expect(screen.getByText("jellyfin").closest("[data-slot=fade-in]")?.classList.contains("*:animate-in")).toBe(true);
+  });
+
+  it("shows the apps' failure from its loader's read, with a Retry, in the page rather than the frame's error", async () => {
+    appsPages();
+    network.use(
+      getDockerProjectsMockHandler(() => {
+        throw problem(404, "the daemon is not there");
+      }),
     );
 
     renderAt("/apps");
 
-    const loader = await screen.findByText("Reading Docker…");
-
-    expect(loader.getAttribute("role")).toBe("status");
-    expect(loader.classList.contains("delay-loader")).toBe(true);
-    expect(loader.closest("[data-slot=pending]")).not.toBeNull();
-
-    act(() => answer(projects));
-
-    const shown = await screen.findByText("jellyfin");
-
-    expect(screen.queryByText("Reading Docker…")).toBeNull();
-    expect(shown.closest("[data-slot=fade-in]")?.classList.contains("*:animate-in")).toBe(true);
+    expect(await screen.findByText("Could not read the apps")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Apps" })).toBeDefined();
+    expect(screen.queryByText("Could not open this page")).toBeNull();
   });
 
-  it("shows its stat cards and the selection line before the apps are read, a placeholder in the table's place alone", async () => {
+  it("shows its stat cards and the selection line while the apps are read again after its loader's read failed, a placeholder in the table's place alone", async () => {
     let answer: (read: ProjectSummary[]) => void = () => {};
+    let reads = 0;
 
     appsPages();
     network.use(
-      getDockerProjectsMockHandler(() => new Promise<ProjectSummary[]>(resolve => (answer = resolve)).then(versioned)),
+      getDockerProjectsMockHandler(() => {
+        reads += 1;
+
+        // The loader's read fails, once: the page's own read tries again, and waits.
+        if (reads === 1) {
+          throw problem(503, "the daemon restarts");
+        }
+
+        return new Promise<ProjectSummary[]>(resolve => (answer = resolve)).then(versioned);
+      }),
     );
 
     renderAt("/apps");
 
     expect(await screen.findByText("No selection")).toBeDefined();
     expect(screen.getByRole("button", { name: "Restart" })).toBeDefined();
+    await waitFor(() => expect(reads).toBe(2));
 
     for (const title of ["Apps", "Services", "Running containers", "Not running", "CPU", "Memory"]) {
       expect(statValue(title)).toBe("—");
@@ -527,23 +558,46 @@ describe("/apps/:project", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
 
-  it("shows a loader past a delay while the app is read", async () => {
+  it("keeps the page it leaves until the app is read, then shows it whole, with no wait", async () => {
+    const read = heldRead();
+
     appsPages();
-    // Never answered.
-    network.use(getDockerProjectMockHandler(() => new Promise<ProjectDetail>(() => {}).then(versioned)));
-    renderAt("/apps/alpha");
+    network.use(
+      getDockerProjectMockHandler(async () => {
+        await read.hold();
 
-    const loader = await screen.findByText("Reading Docker…");
+        return versioned(alpha);
+      }),
+    );
 
-    expect(loader.getAttribute("role")).toBe("status");
-    expect(loader.classList.contains("delay-loader")).toBe(true);
+    const page = await leavingFor("/apps/alpha");
+
+    await read.asked();
+    expect(page.isLeftShown()).toBe(true);
+    expect(screen.queryByRole("heading", { name: "alpha" })).toBeNull();
+
+    await read.release();
+
+    expect(await screen.findByRole("heading", { name: "alpha" })).toBeDefined();
+    expect(screen.getByText("alpha-web-1")).toBeDefined();
+    expect(page.pendings()).toEqual([]);
   });
 
-  it("shows its header, its actions and its stat cards before the app is read, a placeholder in its services' place alone", async () => {
+  it("shows its header, its actions and its stat cards while the app is read again after its loader's read failed, a placeholder in its services' place alone", async () => {
+    let reads = 0;
+
     appsPages();
-    // Neither answered.
     network.use(
-      getDockerProjectMockHandler(() => new Promise<ProjectDetail>(() => {}).then(versioned)),
+      getDockerProjectMockHandler(() => {
+        reads += 1;
+
+        // The loader's read fails, once: the page's own read tries again, and never ends.
+        if (reads === 1) {
+          throw problem(503, "the daemon restarts");
+        }
+
+        return new Promise<ProjectDetail>(() => {}).then(versioned);
+      }),
       getBackupsStatusMockHandler(() => new Promise<BackupStatus>(() => {})),
     );
 
@@ -551,6 +605,7 @@ describe("/apps/:project", () => {
 
     const heading = await screen.findByRole("heading", { name: "alpha" });
 
+    await waitFor(() => expect(reads).toBe(2));
     // The place of its icon kept, so that its name does not move as the app is read.
     expect(heading.previousElementSibling?.classList.contains("size-7")).toBe(true);
     // Shown, but nothing runs on an app that may not be installed until it is read.

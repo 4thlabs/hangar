@@ -1,5 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { getWidgetsPlacementsMockHandler } from "#libs/api/mock";
+import { network } from "#mock/network.ts";
 import { unrenderedAt } from "#mock/page.tsx";
 import { notificationsQueries } from "#modules/notifications/api/notifications-queries.ts";
 
@@ -11,6 +13,9 @@ function listRead(queryClient: QueryClient) {
 }
 
 describe("the app's frame", () => {
+  // What the dashboard's loader awaits, under the frame.
+  beforeEach(() => network.use(getWidgetsPlacementsMockHandler([])));
+
   it("starts the read of the bell's list from its loader, before the frame renders", async () => {
     const { queryClient, router } = unrenderedAt("/");
 

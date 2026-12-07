@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { inRouter } from "#mock/in-router.tsx";
 import { AppFileTree } from "./app-file-tree.tsx";
 
 const PATHS = ["compose.yml", "config/settings.yml", "miniflux.env"];
@@ -48,7 +49,7 @@ describe("AppFileTree", () => {
   });
 
   it("keeps its frame while the files are read, its list a Pending of one row, the open file compose.yml", () => {
-    const html = renderToStaticMarkup(<AppFileTree files={null} />);
+    const html = renderToStaticMarkup(inRouter(<AppFileTree files={null} />));
 
     expect(html).toMatch(/aria-expanded="false"[^>]*>.*?compose\.yml/);
     expect(html).toMatch(/data-slot="pending"[^>]*class="[^"]*\bh-7\b/);

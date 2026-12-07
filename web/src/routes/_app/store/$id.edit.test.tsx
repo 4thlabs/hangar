@@ -24,7 +24,7 @@ import {
   getStoreAppsMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, feed, followFeed, network, problem, versioned } from "#mock/network.ts";
-import { renderAt, renderInBrowserAt, tell, unrenderedAt } from "#mock/page.tsx";
+import { heldRead, leavingFor, renderAt, renderInBrowserAt, tell, unrenderedAt } from "#mock/page.tsx";
 import { pendingsAdded } from "#mock/pendings-added.ts";
 import { mayLeave } from "#modules/common/helpers/may-leave.ts";
 
@@ -225,6 +225,24 @@ async function expectCannotBeEdited() {
 /** A read the server never answers. */
 const never = <T,>() => new Promise<T>(() => {});
 
+/**
+ * A handler's answer: a 503 to the loader's read, which tries once, then `read` to the page's own, which reads again
+ * as it mounts. The editor's frame shows while that read runs.
+ */
+function failingOnce<T>(read: () => T | Promise<T>): () => T | Promise<T> {
+  let reads = 0;
+
+  return () => {
+    reads += 1;
+
+    if (reads === 1) {
+      throw problem(503, "the store is busy");
+    }
+
+    return read();
+  };
+}
+
 /** The reads of alpha's files, each held but compose.yml's until the test answers it by its path. */
 function heldReads(sources: Record<string, string> = files) {
   const held = new Map<string, () => void>();
@@ -312,7 +330,7 @@ function dockerRead(queryClient: QueryClient) {
 }
 
 describe("/store/$id/edit, its loader", () => {
-  it("starts the read of the app as Docker runs it before the page renders, and not its files", async () => {
+  it("reads its files and its compose.yml before the page renders, and starts the app as Docker runs it", async () => {
     const calls = countCalls();
 
     editor();
@@ -321,12 +339,59 @@ describe("/store/$id/edit, its loader", () => {
 
     await router.load();
 
+    // In the cache once the navigation's load is done: the page opens on them.
+    expect(queryClient.getQueryData(getEditorFilesQueryKey("alpha"))).toEqual(alpha);
+    expect(queryClient.getQueryData(getEditorReadQueryKey("alpha", { path: "compose.yml" }))).toEqual({
+      path: "compose.yml",
+      source: files["compose.yml"],
+    });
+
     expect(dockerRead(queryClient)).toBe(true);
     await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBe(1));
-    await nextTask();
-    // Edited, read by the page alone.
-    expect(calls("GET /api/store/apps/alpha/files")).toBe(0);
-    expect(calls("GET /api/store/apps/alpha/file")).toBe(0);
+    expect(calls("GET /api/store/apps/alpha/files")).toBe(1);
+    expect(calls("GET /api/store/apps/alpha/file")).toBe(1);
+  });
+
+  it("keeps the page it leaves until its files are read, then opens on compose.yml, with no wait", async () => {
+    const read = heldRead();
+
+    editor();
+    network.use(
+      getEditorFilesMockHandler(async () => {
+        await read.hold();
+
+        return alpha;
+      }),
+    );
+
+    const page = await leavingFor("/store/alpha/edit");
+
+    await read.asked();
+    expect(page.isLeftShown()).toBe(true);
+    expect(screen.queryByRole("navigation", { name: "The app's files" })).toBeNull();
+
+    await read.release();
+
+    expect(await screen.findByRole("navigation", { name: "The app's files" })).toBeDefined();
+    expect(editorText()).toContain("alpha: {}");
+    // Docker's read, started and not awaited, came while the files were held.
+    expect(page.pendings()).toEqual([]);
+  });
+
+  it("reads its files anew at each opening, never from the cache", async () => {
+    const calls = countCalls();
+
+    editor();
+
+    const router = renderAt("/store/alpha/edit");
+
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
+    await act(() => router.navigate({ to: "/store/$id/edit", params: { id: "alpha" } }));
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+
+    expect(calls("GET /api/store/apps/alpha/files")).toBe(2);
+    expect(calls("GET /api/store/apps/alpha/file")).toBe(2);
   });
 
   it("starts the read of the app as Docker runs it as its link is preloaded, and not its files", async () => {
@@ -338,11 +403,26 @@ describe("/store/$id/edit, its loader", () => {
 
     await router.preloadRoute({ to: "/store/$id/edit", params: { id: "alpha" } });
 
+    // Read anew as the editor opens, not on a hover: a sync or an install may change them meanwhile.
+    expect(queryClient.getQueryData(getEditorFilesQueryKey("alpha"))).toBeUndefined();
     expect(dockerRead(queryClient)).toBe(true);
     await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBe(1));
     await nextTask();
     expect(calls("GET /api/store/apps/alpha/files")).toBe(0);
     expect(calls("GET /api/store/apps/alpha/file")).toBe(0);
+  });
+
+  it("opens on its files read as the link hovered first is followed, not on the preload's page", async () => {
+    editor();
+
+    const { queryClient, router } = unrenderedAt("/nowhere");
+
+    await router.load();
+    await router.preloadRoute({ to: "/store/$id/edit", params: { id: "alpha" } });
+    await router.navigate({ to: "/store/$id/edit", params: { id: "alpha" } });
+
+    expect(queryClient.getQueryData(getEditorFilesQueryKey("alpha"))).toEqual(alpha);
+    expect(queryClient.getQueryState(getEditorReadQueryKey("alpha", { path: "compose.yml" }))?.status).toBe("success");
   });
 
   it("reads the app as Docker runs it as its link is hovered, and not again as the page shows its services", async () => {
@@ -364,12 +444,12 @@ describe("/store/$id/edit, its loader", () => {
   });
 });
 
-describe("/store/$id/edit, its reads pending", () => {
+describe("/store/$id/edit, its reads again after its loader's failed", () => {
   it("shows its frame at once, each wait a Pending of its size, and no spinner", async () => {
     editor();
     network.use(
-      getEditorFilesMockHandler(() => never<AppFileList>()),
-      getEditorReadMockHandler(() => never<AppFile>()),
+      getEditorFilesMockHandler(failingOnce(() => never<AppFileList>())),
+      getEditorReadMockHandler(failingOnce(() => never<AppFile>())),
       getDockerProjectMockHandler(() => never<ReturnType<typeof versioned<ProjectDetail>>>()),
     );
 
@@ -393,11 +473,11 @@ describe("/store/$id/edit, its reads pending", () => {
     expect(bareSpinners()).toEqual([]);
   });
 
-  it("shows the loaders of its files, its editor's box and its services past the page's delay, as a page's", async () => {
+  it("shows the still bars of its files, its editor's box and its services past the router's delay", async () => {
     editor();
     network.use(
-      getEditorFilesMockHandler(() => never<AppFileList>()),
-      getEditorReadMockHandler(() => never<AppFile>()),
+      getEditorFilesMockHandler(failingOnce(() => never<AppFileList>())),
+      getEditorReadMockHandler(failingOnce(() => never<AppFile>())),
       getDockerProjectMockHandler(() => never<ReturnType<typeof versioned<ProjectDetail>>>()),
     );
 
@@ -405,24 +485,24 @@ describe("/store/$id/edit, its reads pending", () => {
 
     await screen.findByRole("navigation", { name: "The app's files" });
 
-    // jsdom applies no CSS, so this checks the classes: the editor is a page made only of parts, each waiting the page's
-    // delay before its loader (#351).
-    const loaders = Array.from(document.querySelectorAll("[data-slot=pending] > [role=status]"));
+    // jsdom applies no CSS, so this checks the style: each bar waits the router's `defaultPendingMs` unseen.
+    const places = Array.from(document.querySelectorAll("[data-slot=pending]"), place => ({
+      label: place.querySelector("[role=status]")?.textContent,
+      delay: place.querySelector<HTMLElement>("[aria-hidden=true]")?.style.animationDelay,
+    }));
 
-    expect(loaders.map(loader => loader.textContent)).toEqual([
-      "Reading the files…",
-      "Reading compose.yml…",
-      "Reading Docker…",
+    expect(places).toEqual([
+      { label: "Reading the files…", delay: "1000ms" },
+      { label: "Reading compose.yml…", delay: "1000ms" },
+      { label: "Reading Docker…", delay: "1000ms" },
     ]);
-
-    expect(loaders.filter(loader => !loader.classList.contains("delay-loader"))).toEqual([]);
   });
 
   it("keeps the services panel mounted as the editor opens in its frame", async () => {
     let answer: (list: AppFileList) => void = () => {};
 
     editor();
-    network.use(getEditorFilesMockHandler(() => new Promise<AppFileList>(resolve => (answer = resolve))));
+    network.use(getEditorFilesMockHandler(failingOnce(() => new Promise<AppFileList>(resolve => (answer = resolve)))));
     renderAt("/store/alpha/edit");
 
     const panel = await screen.findByRole("region", { name: "The app's services" });
@@ -438,7 +518,7 @@ describe("/store/$id/edit, its reads pending", () => {
     let answer: (list: AppFileList) => void = () => {};
 
     editor();
-    network.use(getEditorFilesMockHandler(() => new Promise<AppFileList>(resolve => (answer = resolve))));
+    network.use(getEditorFilesMockHandler(failingOnce(() => new Promise<AppFileList>(resolve => (answer = resolve)))));
     renderAt("/store/alpha/edit");
 
     // The toggle that names the open file below `md`.
@@ -457,7 +537,7 @@ describe("/store/$id/edit, its reads pending", () => {
     editor();
     network.use(
       getStoreAppsMockHandler({ apps: [alpha.app], counts: { installed: 1, available: 0 } }),
-      getEditorFilesMockHandler(() => never<AppFileList>()),
+      getEditorFilesMockHandler(failingOnce(() => never<AppFileList>())),
     );
 
     renderAt("/store/alpha/edit");
@@ -468,7 +548,7 @@ describe("/store/$id/edit, its reads pending", () => {
 
   it("titles the page with the app's id while no read says its name", async () => {
     editor();
-    network.use(getEditorFilesMockHandler(() => never<AppFileList>()));
+    network.use(getEditorFilesMockHandler(failingOnce(() => never<AppFileList>())));
 
     const { queryClient } = renderAt("/store/alpha/edit").options.context;
 
@@ -499,14 +579,16 @@ describe("/store/$id/edit, its reads pending", () => {
     fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
     await waitFor(() => expect(view.closest("[inert]")).not.toBeNull());
 
-    // The file shown, its path above it, Save disabled, and dimmed past the loader's delay: jsdom applies no CSS.
+    // The file shown, its path above it, Save disabled, and dimmed past the router's delay: jsdom applies no CSS.
     expect(editorText()).toContain("alpha: {}");
     expect(screen.getByText("compose.yml", { selector: "p" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
-    // With its opacity alone, past the loader's delay: no transform, which would move CodeMirror's fixed tooltips.
+    // With its opacity alone, past the router's delay: no transform, which would move CodeMirror's fixed tooltips.
     expect([...(view.closest("[inert]")?.classList ?? [])]).toEqual(
-      expect.arrayContaining(["opacity-50", "transition-opacity", "delay-(--animation-delay-loader)"]),
+      expect.arrayContaining(["opacity-50", "transition-opacity"]),
     );
+
+    expect(view.closest<HTMLElement>("[inert]")?.style.transitionDelay).toBe("1000ms");
 
     expect(view.closest("[inert]")?.className).not.toMatch(/animate-|fill-mode/);
     // Out of the accessibility tree, the view is told as read, by a status line that shows nothing.
@@ -885,7 +967,8 @@ describe("/store/$id/edit", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
-  it("keeps no copy of the app's files once it is left, as they may hold secrets", async () => {
+  it("keeps no copy of the app's files 5 seconds after it is left, as they may hold secrets", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     editor();
 
     const router = renderAt("/store/alpha/edit");
@@ -903,7 +986,10 @@ describe("/store/$id/edit", () => {
     await waitFor(() => expect(editorText()).toContain("level: debug"));
     await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
 
-    await waitFor(() => expect(kept()).toEqual([]));
+    // Kept for the loader's read to last until its page mounts, no longer.
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(kept()).toEqual([]);
   });
 
   it("shows why its compose file cannot be read again when opened again, not the copy of the last visit", async () => {
@@ -1298,7 +1384,7 @@ describe("/store/$id/edit", () => {
       },
     });
 
-    network.use(getEditorFilesMockHandler(() => new Promise<AppFileList>(resolve => (answer = resolve))));
+    network.use(getEditorFilesMockHandler(failingOnce(() => new Promise<AppFileList>(resolve => (answer = resolve)))));
     renderAt("/store/alpha/edit");
 
     fireEvent.click(await (await servicesPanel()).findByRole("button", { name: /web/ }));

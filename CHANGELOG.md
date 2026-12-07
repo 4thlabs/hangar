@@ -69,6 +69,15 @@ All notable changes to Hangar are written in this file. The format follows
 
 ### Changed
 
+- A page opens whole, with no flash: a link keeps the page it leaves on screen until the new page's reads are in, as
+  Hangar 1.x did, then shows it with what it read. Past one second, the new page's place shows one still grey bar,
+  with no spinner and no words; a part that waits inside a page already shown, as a stack's tasks, shows the same bar
+  past the same second, and the file shown in the app editor dims past it while the next one is read. A read that
+  fails no longer holds the page: the page shows, and the card says why, with its Retry. The dashboard waits for its
+  placements, and each widget still shows its own bar at once. The editor of an app's files and the Environment and
+  Configuration tabs of `/settings` open on their files read anew at each opening, never on a copy of an earlier
+  visit, and only once the link is followed, not on its hover. The tabs of `/settings` stay mounted, so that what is
+  typed in one is kept when another is opened (#356).
 - The editor of a new app, of an app's files and of `hangar.yml` shows at once, with no box held 300 ms: CodeMirror
   loads with the code of the routes that edit a file, `/store/new`, `/store/$id/edit` and `/settings`, on a link's
   hover and before the page renders, rather than once the editor renders (#343).

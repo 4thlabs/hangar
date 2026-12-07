@@ -1,4 +1,5 @@
 import { createFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#modules/common/ui/tabs.tsx";
 import { settingsQueries } from "#modules/settings/api/settings-queries.ts";
 import { ConfigSettingsCard } from "#modules/settings/components/config-settings-card.tsx";
@@ -12,13 +13,24 @@ import { m } from "#paraglide/messages.js";
 
 /** `/settings`, its tab in the hash. */
 export const Route = createFileRoute("/_app/settings/")({
-  // Warmed, not waited for: each card shows its own loader and failure. The client's default `staleTime` keeps a
-  // warmed read fresh for 15 seconds, so that the card that mounts reads nothing again. The edited files are not
-  // warmed: each is read as its tab opens, and shown from that read alone.
-  loader: ({ context }) => {
-    void context.queryClient.prefetchQuery(settingsQueries.storeStatus());
-    void context.queryClient.prefetchQuery(settingsQueries.jobs());
-    void context.queryClient.prefetchQuery(settingsQueries.selfUpdate());
+  // Awaited (ADR 0002, rule 15, as #356 amended it): the page it leaves stays until they are in, and a card shows its
+  // own failure. The edited files, `.env.global` and `hangar.yml`, are read anew as the page opens, never from the
+  // cache, and not on a link's hover. A tab changes the hash alone, which runs no loader. Blocking: after a hover, the
+  // router would otherwise show the page its preload loaded at once, and run this loader again behind it, the files
+  // not read yet.
+  loader: {
+    handler: async ({ cause, context }) => {
+      const opens = cause !== "preload";
+
+      await Promise.all([
+        pageRead(context.queryClient, settingsQueries.storeStatus()),
+        pageRead(context.queryClient, settingsQueries.jobs()),
+        pageRead(context.queryClient, settingsQueries.selfUpdate()),
+        opens && pageRead(context.queryClient, settingsQueries.env(), { fresh: true }),
+        opens && pageRead(context.queryClient, settingsQueries.config(), { fresh: true }),
+      ]);
+    },
+    staleReloadMode: "blocking",
   },
   component: SettingsPage,
 });
@@ -50,19 +62,21 @@ function SettingsPage() {
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="store">
+        {/* Every tab stays mounted, hidden but the one open: its reads are the page's, which the loader awaited, and
+            what is typed in `.env.global` or `hangar.yml` survives a switch to another tab. */}
+        <TabsContent value="store" keepMounted>
           <StoreSettingsCard />
         </TabsContent>
-        <TabsContent value="env">
+        <TabsContent value="env" keepMounted>
           <EnvSettingsCard />
         </TabsContent>
-        <TabsContent value="config">
+        <TabsContent value="config" keepMounted>
           <ConfigSettingsCard />
         </TabsContent>
-        <TabsContent value="jobs">
+        <TabsContent value="jobs" keepMounted>
           <JobsSettingsCard />
         </TabsContent>
-        <TabsContent value="hangar">
+        <TabsContent value="hangar" keepMounted>
           <HangarUpdateCard />
         </TabsContent>
       </Tabs>

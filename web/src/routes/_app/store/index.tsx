@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
 import { searchByName } from "#modules/common/helpers/search-by-name.ts";
@@ -15,12 +16,11 @@ import { m } from "#paraglide/messages.js";
 export const Route = createFileRoute("/_app/store/")({
   validateSearch: validateStoreSearch,
   staticData: { searchable: true },
-  // Warmed, not waited for (ADR 0002, rule 15): the read of the URL's filters starts from a link's hover, and on a full
-  // load before the page's code has come; a new filter starts its own. The client's default `staleTime` keeps it fresh
-  // for 15 seconds, so that the page that mounts reads nothing again. `q` narrows by name in the page, and reads nothing.
+  // Awaited (ADR 0002, rule 15, as #356 amended it): the apps of the URL's filters, for which the page it leaves stays.
+  // A new filter reads its own the same way. `q` narrows by name in the page, and reads nothing.
   loaderDeps: ({ search }) => ({ filter: search.filter }),
-  loader: ({ context, deps }) => {
-    void context.queryClient.prefetchQuery(storeQueries.apps(parseStoreFilters(deps.filter)));
+  loader: async ({ context, deps }) => {
+    await pageRead(context.queryClient, storeQueries.apps(parseStoreFilters(deps.filter)));
   },
   component: StorePage,
 });
@@ -61,7 +61,7 @@ function StorePage() {
           </p>
         )}
       </FadeIn>
-      {isPending && <Pending className="h-40 w-full" label={m.store_list_loading()} page />}
+      {isPending && <Pending className="h-40 w-full" label={m.store_list_loading()} />}
     </main>
   );
 }

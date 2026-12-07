@@ -12,6 +12,7 @@ import { SwarmSetup } from "#modules/cluster/components/swarm-setup.tsx";
 import { TokensDialog } from "#modules/cluster/components/tokens-dialog.tsx";
 import { validateClusterSearch, type StackSortColumn } from "#modules/cluster/helpers/cluster-search.ts";
 import { clusterView } from "#modules/cluster/helpers/cluster-view.ts";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { DisconnectedMark } from "#modules/common/components/disconnected-mark.tsx";
 import { PendingButton } from "#modules/common/components/pending-button.tsx";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
@@ -25,8 +26,9 @@ import { m } from "#paraglide/messages.js";
 export const Route = createFileRoute("/_app/cluster/")({
   validateSearch: validateClusterSearch,
   staticData: { searchable: true },
-  loader: ({ context }) => {
-    void context.queryClient.prefetchQuery(clusterQueries.view());
+  // Awaited (ADR 0002, rule 15, as #356 amended it): the page it leaves stays until the swarm is read.
+  loader: async ({ context }) => {
+    await pageRead(context.queryClient, clusterQueries.view());
   },
   component: ClusterPage,
 });
@@ -128,7 +130,7 @@ function ClusterPage() {
         {view?.empty && <ClusterEmpty empty={view.empty} />}
         {view?.canSetUp && <SwarmSetup />}
       </FadeIn>
-      {isPending && <Pending className="h-40 w-full" label={m.cluster_page_reading()} page />}
+      {isPending && <Pending className="h-40 w-full" label={m.cluster_page_reading()} />}
       <StackSheet stack={view?.open ?? null} onClose={() => setOpenStack(null)} />
     </main>
   );

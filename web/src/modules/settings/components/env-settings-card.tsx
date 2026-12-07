@@ -32,10 +32,9 @@ function randomSecret(): string {
  * and new ones to add. A save merges into the file as it is on disk: a variable added by hand meanwhile is kept.
  */
 export function EnvSettingsCard() {
+  // Read anew by the page's loader as the page opened, which dropped any copy the cache held first: a copy cached by
+  // an earlier visit may be older than the file, and a save from it would write it back.
   const env = useQuery(settingsQueries.env());
-  // Shown from a read of this mount alone: a copy cached by an earlier visit may be older than the file, and a save
-  // from it would write it back. Not `isFetchedAfterMount`, which a failed read sets too.
-  const [cachedAt] = useState(env.dataUpdatedAt);
 
   return (
     <Card className="w-full">
@@ -48,11 +47,10 @@ export function EnvSettingsCard() {
       </CardHeader>
       <QueryRegion
         query={env}
-        readAfter={cachedAt}
         failure={m.settings_env_show_failed()}
         fallback={
           <CardContent>
-            <Pending className="h-24 w-full" label={m.settings_env_reading()} page />
+            <Pending className="h-24 w-full" label={m.settings_env_reading()} />
           </CardContent>
         }
       >

@@ -300,6 +300,11 @@ export function postedFeed<T>(path: string, opening: (body: unknown) => readonly
     bodies,
     /** How many of the streams the page opened are open still. */
     open: () => streams.filter(stream => stream.isOpen()).length,
+    /**
+     * Whether the last stream the page opened is open still: one it replaced before its answer came may count as open,
+     * as msw tells its handler nothing of an aborted call.
+     */
+    isLastOpen: () => streams.at(-1)?.isOpen() ?? false,
     /** Sends `item` on the last stream the page opened, as its JSON, as the server sends every item. */
     send: (item: T) => last().send(item),
     /** Ends the last stream the page opened, as a server that stops does. */

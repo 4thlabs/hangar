@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { getAuthSessionMockHandler, getWidgetsPlacementsMockHandler } from "#libs/api/mock";
+import { getAuthOptionsMockHandler, getAuthSessionMockHandler, getWidgetsPlacementsMockHandler } from "#libs/api/mock";
 import { countCalls, network, unauthorized } from "#mock/network.ts";
-import { renderAt, unrenderedAt } from "#mock/page.tsx";
+import { heldRead, leavingFor, renderAt, unrenderedAt } from "#mock/page.tsx";
 import { authQueries } from "#modules/auth/api/auth-queries.ts";
 
 /** What `/` calls: a dashboard with no widget. */
@@ -26,6 +26,31 @@ afterEach(() => {
 });
 
 describe("/login", () => {
+  it("keeps the page it leaves until the sign-in options are read, then offers them", async () => {
+    const read = heldRead();
+
+    network.use(
+      ...dashboard,
+      getAuthOptionsMockHandler(async () => {
+        await read.hold();
+
+        return { oidc: true };
+      }),
+    );
+
+    const page = await leavingFor("/login");
+
+    await read.asked();
+    expect(page.isLeftShown()).toBe(true);
+
+    await read.release();
+
+    // The provider's link, there as the page shows: not added a moment later.
+    expect(await screen.findByRole("link", { name: "Sign in with single sign-on" })).toBeDefined();
+    expect(page.isLeftShown()).toBe(false);
+    expect(page.pendings()).toEqual([]);
+  });
+
   it("starts the read of the sign-in options from its loader, before the page renders", async () => {
     const { queryClient, router } = unrenderedAt("/login");
 

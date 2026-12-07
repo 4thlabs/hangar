@@ -10,7 +10,8 @@ it("stops the page's vertical bounce when the main pointer is a trackpad or a mo
 });
 
 // What a read shows on a page comes in at once, its fade's switch kept at 0ms (#305).
-it("shows what a read brings at once, with no fade, a page's loader still waiting its delay", () => {
+it("shows what a read brings at once, with no fade, and leaves a wait's delay to the router", () => {
   expect(styles).toMatch(/--animation-duration-fade: 0ms;/);
-  expect(styles).toMatch(/--animation-delay-loader: 600ms;/);
+  // No delay of the theme: the router's `defaultPendingMs` is the one value.
+  expect(styles).not.toMatch(/--animation-delay-loader:/);
 });

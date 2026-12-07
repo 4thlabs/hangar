@@ -25,6 +25,7 @@ import { useComposeCommand } from "#modules/apps/hooks/use-compose-command.ts";
 import { useDockerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { dockerShown } from "#modules/common/api/follow-queries.ts";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { DisconnectedMark } from "#modules/common/components/disconnected-mark.tsx";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { composeSubject } from "#modules/common/helpers/compose-actions.ts";
@@ -39,12 +40,13 @@ import { m } from "#paraglide/messages.js";
 export const Route = createFileRoute("/_app/apps/")({
   validateSearch: validateAppsSearch,
   staticData: { searchable: true },
-  // Warmed, not waited for (ADR 0002, rule 15): from a link's hover, and on a full load before the page's code has
-  // come. The client's default `staleTime` keeps them fresh for 15 seconds, so that the page that mounts reads
-  // nothing again. The stats are a stream, which the page opens.
-  loader: ({ context }) => {
-    void context.queryClient.prefetchQuery(dockerQueries.projects());
-    void context.queryClient.prefetchQuery(composeQueries.batches());
+  // Awaited (ADR 0002, rule 15, as #356 amended it): the page it leaves stays until they are in. The stats are a
+  // stream, which the page opens.
+  loader: async ({ context }) => {
+    await Promise.all([
+      pageRead(context.queryClient, dockerQueries.projects()),
+      pageRead(context.queryClient, composeQueries.batches()),
+    ]);
   },
   component: AppsPage,
 });
@@ -227,7 +229,7 @@ function AppsPage() {
             </FadeIn>
           ) : (
             // About the height of the table with three apps: the rows it stands for grow below it, and move nothing.
-            <Pending className="h-40 w-full" label={m.apps_list_reading()} page />
+            <Pending className="h-40 w-full" label={m.apps_list_reading()} />
           )}
         </>
       )}

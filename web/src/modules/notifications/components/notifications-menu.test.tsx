@@ -96,7 +96,8 @@ describe("the notifications' bell", () => {
   it("keeps the list's scroll at its ends from scrolling the page behind it", async () => {
     bell(() => recent);
     renderAt("/apps");
-    fireEvent.click(await screen.findByRole("button", { name: "Notifications" }));
+    // Its count or none: the page comes once its reads are in, and the bell's list may be in by then.
+    fireEvent.click(await screen.findByRole("button", { name: /^Notifications/ }));
 
     const item = await screen.findByRole("link", { name: /Store: installation finished/ });
 

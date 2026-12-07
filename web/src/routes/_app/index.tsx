@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { CircleAlertIcon } from "lucide-react";
 import type { WidgetPlacement } from "#libs/api";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { RenderRegion } from "#modules/common/components/region.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
@@ -14,6 +15,11 @@ import { m } from "#paraglide/messages.js";
 
 /** `/`, the dashboard. */
 export const Route = createFileRoute("/_app/")({
+  // Awaited (ADR 0002, rule 15, as #356 amended it): the placements, for which the page it leaves stays. Not the
+  // widgets' own reads: each widget shows its still bar at once, and a slow service holds its card alone (#351).
+  loader: async ({ context }) => {
+    await pageRead(context.queryClient, widgetsQueries.placements());
+  },
   component: DashboardPage,
 });
 
@@ -74,7 +80,7 @@ function DashboardPage() {
         {title}
         {/* Transparent: the placements most often come a frame or two later, and a block of its own colour would flash
             before the columns. Each card shows its own frame and title as it reads. */}
-        <Pending className="h-40 w-full" label={m.widgets_dashboard_reading()} page />
+        <Pending className="h-40 w-full" label={m.widgets_dashboard_reading()} />
       </main>
     );
   }

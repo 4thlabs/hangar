@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { noop, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { BoxIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, PencilIcon } from "lucide-react";
 import type { ProjectDetail, ProjectSummary } from "#libs/api";
@@ -19,6 +19,7 @@ import { useComposeCommand } from "#modules/apps/hooks/use-compose-command.ts";
 import { useDockerStats } from "#modules/apps/hooks/use-docker-stats.ts";
 import { dockerQueries } from "#modules/common/api/docker-queries.ts";
 import { dockerShown } from "#modules/common/api/follow-queries.ts";
+import { pageRead } from "#modules/common/api/page-read.ts";
 import { DisconnectedMark } from "#modules/common/components/disconnected-mark.tsx";
 import { FadeIn, Pending } from "#modules/common/components/pending.tsx";
 import { describeError } from "#modules/common/helpers/error-message.ts";
@@ -40,18 +41,19 @@ import { m } from "#paraglide/messages.js";
  * at `/apps`, `apps/index.tsx`, not a child rendered inside it: the section has no layout route.
  */
 export const Route = createFileRoute("/_app/apps/$project")({
-  // Warmed, not waited for (ADR 0002, rule 15): from a link's hover, and on a full load before the page's code has
-  // come. The client's default `staleTime` keeps them fresh for 15 seconds, so that the page that mounts reads
-  // nothing again. The stats are a stream, which the page opens. The backups are read on the navigation alone, not on a
-  // hover: their read lists a folder on the disk, which a hover alone must not wake (#256).
-  loader: ({ cause, context, params }) => {
-    void context.queryClient.prefetchQuery(dockerQueries.project(params.project));
-    void context.queryClient.prefetchQuery(dockerQueries.overview());
-    void context.queryClient.prefetchQuery(composeQueries.batches());
-
+  // Awaited (ADR 0002, rule 15, as #356 amended it): the page it leaves stays until they are in. The stats are a
+  // stream, which the page opens. The backups are started, not awaited, and on the navigation alone, not on a hover:
+  // their read lists a folder on the disk, which a hover alone must not wake (#256).
+  loader: async ({ cause, context, params }) => {
     if (cause !== "preload") {
-      void context.queryClient.prefetchQuery(backupsQueries.status(params.project));
+      void context.queryClient.query(backupsQueries.status(params.project)).catch(noop);
     }
+
+    await Promise.all([
+      pageRead(context.queryClient, dockerQueries.project(params.project)),
+      pageRead(context.queryClient, dockerQueries.overview()),
+      pageRead(context.queryClient, composeQueries.batches()),
+    ]);
   },
   component: AppDetailPage,
 });
@@ -105,7 +107,7 @@ function AppLiveStats({ detail }: { detail: ProjectDetail | undefined }) {
         </FadeIn>
       ) : (
         // About the height of a service with one container: the list it stands for grows below it, and moves nothing.
-        <Pending className="h-48 w-full" label={m.apps_detail_reading()} page />
+        <Pending className="h-48 w-full" label={m.apps_detail_reading()} />
       )}
     </>
   );

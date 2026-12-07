@@ -681,8 +681,9 @@ second), and as the pointer or the focus reaches the search button, so that the 
 preload and the opening share one load: a preload that failed holds nothing, and the opening loads it again. Once its
 chunk is loaded, the preload mounts the palette, closed: it reads nothing and shows nothing. Mounted only as it opened,
 the lazy palette would suspend, its chunk loaded or not, and React shows what a boundary held no sooner than 300 ms after
-its fallback, so the first opening took 300 ms more than the next ones. The preload also reads the store's apps, with
-`storeQueries.preloadedApps()`, only when the cache has none or a change made them stale, so that the first opening
+its fallback, so the first opening took 300 ms more than the next ones. The preload also reads the store's apps,
+`storeQueries.apps([])` with a `staleTime` of `Infinity`, only when the cache has none or a change made them stale,
+so that the first opening
 shows them at once. A read that fails says nothing: the opening reads them again and shows its own failure.
 
 ### Hangar's update of itself

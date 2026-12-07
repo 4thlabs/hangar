@@ -1,12 +1,11 @@
+import { EditorView } from "@codemirror/view";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   getConfigReadQueryKey,
   getEnvReadQueryKey,
-  type ConfigSource,
   type EnvChanges,
-  type GlobalVariables,
   type JobRun,
   type SelfUpdateOutcome,
   type SelfUpdateView,
@@ -29,7 +28,7 @@ import {
   getStoreSyncMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, network, problem } from "#mock/network.ts";
-import { renderAt } from "#mock/page.tsx";
+import { heldRead, leavingFor, renderAt, unrenderedAt } from "#mock/page.tsx";
 
 const running: StoreSync = {
   operation: "update",
@@ -43,12 +42,14 @@ const running: StoreSync = {
 const cloned: StoreStatus = { url: "https://example.com/store.git", installed: true, sync: null };
 
 /**
- * What `/settings` reads whatever its tab: the store's status, `cloned`, no job run, and Hangar's image. A test's own
- * handlers win.
+ * What `/settings` reads whatever its tab, as every tab stays mounted: the store's status, `cloned`, an empty
+ * `.env.global` and `hangar.yml`, no job run, and Hangar's image. A test's own handlers win.
  */
 function settingsPage() {
   network.use(
     getStoreStatusMockHandler(cloned),
+    getEnvReadMockHandler({ variables: {} }),
+    getConfigReadMockHandler({ source: "" }),
     getJobsListMockHandler([]),
     getSelfUpdateStatusMockHandler({ state: "ready", image: "ghcr.io/4thlabs/hangar:latest", run: null }),
   );
@@ -58,36 +59,75 @@ afterEach(() => {
   cleanup();
 });
 
-/** A read never answered. */
-const never = <T,>() => new Promise<T>(() => {});
+/** Types `text` at the start of the open file, as the user would. */
+function typeInEditor(text: string) {
+  const element = document.querySelector<HTMLElement>(".cm-editor");
+  const view = element && EditorView.findFromDOM(element);
+
+  expect(view).toBeTruthy();
+  act(() => view?.dispatch({ changes: { from: 0, insert: text } }));
+}
 
 describe("/settings", () => {
-  it.each([
-    ["store", "Reading the store…"],
-    ["env", "Reading the environment…"],
-    ["config", "Reading the configuration…"],
-    ["jobs", "Reading the jobs…"],
-    ["hangar", "Reading Hangar's container…"],
-  ])("waits the page's delay before the loader of its %s card, a page made only of parts", async (tab, words) => {
-    // Never answered.
+  it("keeps the page it leaves until each of its tabs is read, then shows the tab asked with no wait", async () => {
+    const read = heldRead();
+
+    /** The handler's answer, once the test lets the reads go. */
+    const held =
+      <T,>(answer: T) =>
+      async () => {
+        await read.hold();
+
+        return answer;
+      };
+
     network.use(
-      getStoreStatusMockHandler(() => never<StoreStatus>()),
-      getEnvReadMockHandler(() => never<GlobalVariables>()),
-      getConfigReadMockHandler(() => never<ConfigSource>()),
-      getJobsListMockHandler(() => never<JobRun[]>()),
-      getSelfUpdateStatusMockHandler(() => never<SelfUpdateView>()),
+      getStoreStatusMockHandler(held(cloned)),
+      getEnvReadMockHandler(held({ variables: { JELLYFIN_API_KEY: "secret" } })),
+      getConfigReadMockHandler(held({ source: "categories: []\n" })),
+      getJobsListMockHandler(held([])),
+      getSelfUpdateStatusMockHandler(
+        held<SelfUpdateView>({ state: "ready", image: "ghcr.io/4thlabs/hangar:latest", run: null }),
+      ),
     );
 
-    renderAt(`/settings#${tab}`);
+    const page = await leavingFor("/settings#env");
 
-    await screen.findByText(words);
+    await read.asked();
+    expect(page.isLeftShown()).toBe(true);
 
-    // jsdom applies no CSS, so this checks the classes (#351).
-    const loaders = Array.from(document.querySelectorAll("[data-slot=pending] > [role=status]"));
+    await read.release();
 
-    expect(loaders.map(loader => loader.textContent)).toEqual([words]);
-    expect(loaders.filter(loader => !loader.classList.contains("delay-loader"))).toEqual([]);
+    expect(await screen.findByLabelText("JELLYFIN_API_KEY")).toBeDefined();
+    expect(page.isLeftShown()).toBe(false);
+    expect(page.pendings()).toEqual([]);
   });
+
+  it("shows in its tab why a read of its loader failed, with a Retry, and not the frame's error", async () => {
+    let isDown = true;
+
+    settingsPage();
+    network.use(
+      getStoreStatusMockHandler(() => {
+        if (isDown) {
+          throw problem(503, "the store is busy");
+        }
+
+        return cloned;
+      }),
+    );
+
+    renderAt("/settings#store");
+
+    // The loader's read, then the card's own, which retries on: the card shows why once they failed.
+    expect(await screen.findByText("Could not read the store", {}, { timeout: 8_000 })).toBeDefined();
+    expect(screen.queryByText("Could not open this page")).toBeNull();
+
+    isDown = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByRole("button", { name: "Update" })).toBeDefined();
+  }, 10_000);
 
   it("reads its cards once when its link is hovered, then followed", async () => {
     const reads = countCalls();
@@ -441,49 +481,79 @@ describe("/settings#env, its refusals", () => {
 });
 
 describe("/settings tabs", () => {
-  it("read their file anew each time they open, as a sync may have changed it", async () => {
+  it("read their file anew each time the page opens, as a sync may have changed it", async () => {
+    const calls = countCalls();
     let source = "categories: []\n";
 
     settingsPage();
     network.use(getConfigReadMockHandler(() => ({ source })));
 
-    renderAt("/settings#config");
+    const router = renderAt("/settings#config");
 
     await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("categories: []"));
-    // The settings' own tab, after the navbar's of the same name.
-    fireEvent.click(screen.getAllByRole("tab", { name: "Store" }).at(-1)!);
+    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
     source = "categories: [pulled]\n";
-    fireEvent.click(await screen.findByRole("tab", { name: "Configuration" }));
+    await act(() => router.navigate({ to: "/settings", hash: "config" }));
 
     await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("categories: [pulled]"));
+    expect(calls("GET /api/config")).toBe(2);
+    expect(calls("GET /api/env")).toBe(2);
   });
 
-  it("keep no copy of their file once they close, as it holds secrets", async () => {
+  it("read their file as the page opens, not as its link is hovered, the page then shown once they are read", async () => {
+    settingsPage();
+
+    const { queryClient, router } = unrenderedAt("/nowhere");
+
+    await router.load();
+    await router.preloadRoute({ to: "/settings" });
+
+    expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeUndefined();
+    expect(queryClient.getQueryData(getConfigReadQueryKey())).toBeUndefined();
+
+    await router.navigate({ to: "/settings" });
+
+    expect(queryClient.getQueryData(getEnvReadQueryKey())).toEqual({ variables: {} });
+    expect(queryClient.getQueryData(getConfigReadQueryKey())).toEqual({ source: "" });
+  });
+
+  it("keep what is typed in .env.global and hangar.yml as the tabs change, and read neither again", async () => {
+    const calls = countCalls();
+
     settingsPage();
     network.use(
       getEnvReadMockHandler({ variables: { JELLYFIN_API_KEY: "secret" } }),
       getConfigReadMockHandler({ source: "categories: []\n" }),
     );
 
-    const { queryClient } = renderAt("/settings#env").options.context;
+    renderAt("/settings#env");
 
-    expect(await screen.findByLabelText("JELLYFIN_API_KEY")).toBeDefined();
+    fireEvent.change(await screen.findByLabelText("JELLYFIN_API_KEY"), { target: { value: "typed" } });
     fireEvent.click(screen.getByRole("tab", { name: "Configuration" }));
     await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("categories: []"));
+    typeInEditor("# typed\n");
+    fireEvent.click(screen.getByRole("tab", { name: "Environment" }));
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
 
-    await waitFor(() => expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeUndefined());
-
-    fireEvent.click(screen.getByRole("tab", { name: "Jobs" }));
-
-    await waitFor(() => expect(queryClient.getQueryData(getConfigReadQueryKey())).toBeUndefined());
+    expect(screen.getByLabelText<HTMLInputElement>("JELLYFIN_API_KEY").value).toBe("typed");
+    fireEvent.click(screen.getByRole("tab", { name: "Configuration" }));
+    expect(document.querySelector(".cm-content")?.textContent).toContain("# typed");
+    expect(calls("GET /api/env")).toBe(1);
+    expect(calls("GET /api/config")).toBe(1);
   });
 
-  it("keep no copy of .env.global saved once its tab closed during the save", async () => {
+  it("keep no copy of their file 5 seconds after the page is left, a save of .env.global running then included", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
     let answer: () => void = () => {};
 
     settingsPage();
     network.use(
       getEnvReadMockHandler({ variables: { JELLYFIN_API_KEY: "secret" } }),
+      getConfigReadMockHandler({ source: "categories: []\n" }),
       getEnvSaveMockHandler(async () => {
         await new Promise<void>(resolve => (answer = resolve));
 
@@ -491,21 +561,27 @@ describe("/settings tabs", () => {
       }),
     );
 
-    const { queryClient } = renderAt("/settings#env").options.context;
+    const router = renderAt("/settings#env");
+    const { queryClient } = router.options.context;
+
+    const kept = () =>
+      [getEnvReadQueryKey(), getConfigReadQueryKey()].filter(key => queryClient.getQueryData(key) !== undefined);
 
     fireEvent.change(await screen.findByLabelText("JELLYFIN_API_KEY"), { target: { value: "changed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(queryClient.isMutating()).toBe(1));
-    fireEvent.click(screen.getByRole("tab", { name: "Jobs" }));
-    await waitFor(() => expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeUndefined());
+    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(kept()).toEqual([]);
 
     answer();
     await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 
-    expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeUndefined();
+    expect(kept()).toEqual([]);
   });
 
-  it("show no copy cached by an earlier visit when their file cannot be read again, but why, and a Retry", async () => {
+  it("show why their file cannot be read again as the page opens again at once, not its copy, and a Retry", async () => {
     let isDown = false;
     let source = "categories: []\n";
 
@@ -524,26 +600,32 @@ describe("/settings tabs", () => {
       getConfigReadMockHandler(() => unlessDown(() => ({ source }))),
     );
 
-    renderAt("/settings#env");
+    const router = renderAt("/settings#env");
+    const { queryClient } = router.options.context;
+
     expect(await screen.findByLabelText("OLD")).toBeDefined();
-    fireEvent.click(await screen.findByRole("tab", { name: "Configuration" }));
-    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("categories: []"));
+    await act(() => router.navigate({ to: "/$", params: { _splat: "nowhere" } }));
+    // Within the 5 seconds the cache keeps them.
+    expect(queryClient.getQueryData(getEnvReadQueryKey())).toBeDefined();
 
     isDown = true;
-    fireEvent.click(screen.getByRole("tab", { name: "Environment" }));
+    await act(() => router.navigate({ to: "/settings", hash: "env" }));
 
-    expect(await screen.findByText("Could not show the environment")).toBeDefined();
-    expect(screen.getByText("The store is not cloned yet.")).toBeDefined();
+    // The panel of a tab: the others stay mounted, hidden.
+    const panel = (tab: string) => within(screen.getByRole("tabpanel", { name: tab }));
+
+    expect(await panel("Environment").findByText("Could not show the environment")).toBeDefined();
+    expect(panel("Environment").getByText("The store is not cloned yet.")).toBeDefined();
     expect(screen.queryByLabelText("OLD")).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "Configuration" }));
 
-    expect(await screen.findByText("Could not show the configuration")).toBeDefined();
+    expect(await panel("Configuration").findByText("Could not show the configuration")).toBeDefined();
     expect(document.querySelector(".cm-content")).toBeNull();
 
     isDown = false;
     source = "categories: [pulled]\n";
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(panel("Configuration").getByRole("button", { name: "Retry" }));
 
     await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("categories: [pulled]"));
   });
