@@ -103,9 +103,13 @@ export function CodeEditor({
   viewRef,
 }: CodeEditorProps) {
   const parent = useRef<HTMLDivElement>(null);
-  // Read through a ref: the view is built once, and must not keep the first render's callback.
-  const change = useRef(onChange);
-  change.current = onChange;
+  // The last render's callback and ref, as the view is built once and its documents' listeners outlive a render.
+  const changed = useEffectEvent((value: string, key: string) => onChange(value, key));
+  const holdView = useEffectEvent((held: EditorView | null) => {
+    if (viewRef) {
+      viewRef.current = held;
+    }
+  });
   const view = useRef<EditorView | null>(null);
   // The document the view shows, and those left, by key.
   const shownKey = useRef(documentKey);
@@ -119,7 +123,7 @@ export function CodeEditor({
     left.current.delete(key);
     shownKey.current = key;
 
-    return back ?? { state: documentState(defaultValue, extensions, value => change.current(value, key)), scroll: null };
+    return back ?? { state: documentState(defaultValue, extensions, value => changed(value, key)), scroll: null };
   });
 
   // Before the paint, so that the frame that has the text shows it. Built again on the document of its key, as it was
@@ -139,16 +143,10 @@ export function CodeEditor({
     }
 
     view.current = built;
-
-    if (viewRef) {
-      viewRef.current = built;
-    }
+    holdView(built);
 
     return () => {
-      if (viewRef) {
-        viewRef.current = null;
-      }
-
+      holdView(null);
       left.current.set(shownKey.current, leftDocument(built));
       view.current = null;
       built.destroy();

@@ -489,6 +489,11 @@ describe("/store/$id/edit, its reads pending", () => {
 
     const view = shownView();
     const observer = new MutationObserver(() => {});
+    // There, empty, before the wait: a live region tells what changes in it.
+    const [status, ...others] = document.querySelectorAll("p[role=status].sr-only");
+
+    expect(others).toEqual([]);
+    expect(status?.textContent).toBe("");
 
     observer.observe(document.body, { childList: true, subtree: true });
     fireEvent.click(screen.getByRole("button", { name: "settings.yml" }));
@@ -505,15 +510,14 @@ describe("/store/$id/edit, its reads pending", () => {
 
     expect(view.closest("[inert]")?.className).not.toMatch(/animate-|fill-mode/);
     // Out of the accessibility tree, the view is told as read, by a status line that shows nothing.
-    expect(screen.getByText("Reading config/settings.yml…").getAttribute("role")).toBe("status");
-    expect(screen.getByText("Reading config/settings.yml…").classList.contains("sr-only")).toBe(true);
+    expect(screen.getByText("Reading config/settings.yml…")).toBe(status);
 
     await reads.answer("config/settings.yml");
     await waitFor(() => expect(editorText()).toContain("level: debug"));
 
     expect(shownView()).toBe(view);
     expect(view.closest("[inert]")).toBeNull();
-    expect(screen.queryByText("Reading config/settings.yml…")).toBeNull();
+    expect(status?.textContent).toBe("");
     expect(screen.getByText("config/settings.yml", { selector: "p" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
     expect(pendingsAdded(observer)).toEqual([]);
@@ -677,6 +681,8 @@ describe("/store/$id/edit", () => {
     // would then keep as the file's. jsdom applies no CSS: this checks the classes.
     expect(view.closest(".invisible")).not.toBeNull();
     expect(view.closest(".hidden")).toBeNull();
+    // Not dimmed behind the box: the file shown next would come back dimmed.
+    expect(view.closest(".opacity-50")).toBeNull();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "compose.yml" }));
@@ -738,6 +744,38 @@ describe("/store/$id/edit", () => {
     fireEvent.click(screen.getByRole("button", { name: "compose.yml" }));
     await waitFor(() => expect(editorText()).toContain("alpha: {}"));
     expect(screen.queryByText(/is not valid/)).toBeNull();
+  });
+
+  it("keeps the refusal of the file on screen under it while the next file is read", async () => {
+    editor();
+
+    const reads = heldReads();
+
+    network.use(
+      getEditorWriteMockHandler(({ request }) => {
+        throw coded(400, {
+          code: "editor.invalid_file",
+          params: { path: pathOf(request), reason: "mapping values are not allowed here" },
+          message: "invalid file",
+        });
+      }),
+    );
+
+    renderAt("/store/alpha/edit");
+    await waitFor(() => expect(editorText()).toContain("alpha: {}"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("alert");
+    fireEvent.click(fileRow("settings.yml"));
+    await waitFor(() => expect(shownView().closest("[inert]")).not.toBeNull());
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "compose.yml is not valid: mapping values are not allowed here.",
+    );
+
+    await reads.answer("config/settings.yml");
+    await waitFor(() => expect(editorText()).toContain("level: debug"));
+
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows why a new file was refused under its path, which stays to be changed", async () => {

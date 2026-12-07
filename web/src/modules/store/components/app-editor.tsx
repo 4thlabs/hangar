@@ -23,7 +23,8 @@ const editorBox = "h-[65vh]";
  * The file shown while the next is read: dimmed past the loader's delay, `--animation-delay-loader`, as a page's
  * loader shows, so that a fast read changes nothing on screen. In CSS alone, a transition of its opacity alone, as a
  * transform would move CodeMirror's fixed tooltips; over the theme's `--animation-duration-fade`, as `Pending`'s
- * loader, and under `prefers-reduced-motion` only its duration goes to 0.
+ * loader, and under `prefers-reduced-motion` only its duration goes to 0. Not behind a failed read's box, where it
+ * would run unseen, and the file shown next come back dimmed.
  */
 const dimmedPastDelay =
   "opacity-50 transition-opacity delay-(--animation-delay-loader) duration-(--animation-duration-fade) motion-reduce:duration-0";
@@ -82,6 +83,10 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
   const isWaiting = shownPath !== files.selectedPath;
   const hasFailed = files.isRead && !files.isLoading && files.selectedDraft === undefined;
   const isComposeShown = shownPath === composeFileName;
+  // What the page says is on screen, its path and its refusal: the empty box of a file whose read failed, else the file
+  // the view shows.
+  const pathOnScreen = hasFailed ? files.selectedPath : shownPath;
+  const error = files.errorOf(pathOnScreen);
   // The last request shown: a request is shown once, and a new object is a new request.
   const shownReveal = useRef<{ service: string } | null>(null);
   const { revealed, onMarkSelect } = serviceLinks;
@@ -122,15 +127,14 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
         <AppFileTree files={files.isRead ? files : null} />
       </div>
       <div className="row-start-3 flex min-w-0 flex-col gap-3 md:col-start-2 md:row-span-2 md:row-start-1">
-        <p className="font-mono text-sm text-muted-foreground">{hasFailed ? files.selectedPath : shownPath}</p>
-        {isWaiting && !hasFailed && (
-          // Inert, the view is out of the accessibility tree: a screen reader still hears that the next file is read.
-          <p role="status" className="sr-only">
-            {m.store_editor_reading_file({ path: files.selectedPath })}
-          </p>
-        )}
+        <p className="font-mono text-sm text-muted-foreground">{pathOnScreen}</p>
+        {/* Inert, the view is out of the accessibility tree: a screen reader still hears that the next file is read.
+            Always there, empty but during a read, as a live region tells what changes in it, not what mounts with it. */}
+        <p role="status" className="sr-only">
+          {isWaiting && !hasFailed ? m.store_editor_reading_file({ path: files.selectedPath }) : ""}
+        </p>
         <div className="relative">
-          <div inert={isWaiting} className={cn(hasFailed && "invisible", isWaiting && dimmedPastDelay)}>
+          <div inert={isWaiting} className={cn(hasFailed ? "invisible" : isWaiting && dimmedPastDelay)}>
             <CodeEditorBox
               documentKey={shownPath}
               // The box until the first file is read. While the next file is read, the view keeps the document it shows,
@@ -155,9 +159,9 @@ export function AppEditor({ id, read, aside, serviceMarks, serviceLinks }: AppEd
             <div className="absolute inset-0 rounded-lg border border-input" />
           )}
         </div>
-        {files.error && (
+        {error && (
           <pre role="alert" className="text-sm whitespace-pre-wrap text-destructive">
-            {files.error}
+            {error}
           </pre>
         )}
         <PendingButton
