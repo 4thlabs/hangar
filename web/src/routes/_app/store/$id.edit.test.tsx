@@ -1,9 +1,10 @@
 import { EditorView } from "@codemirror/view";
-import { QueryObserver } from "@tanstack/react-query";
+import { QueryObserver, type QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getAuthSessionQueryKey,
+  getDockerProjectQueryKey,
   getEditorFilesQueryKey,
   getEditorReadQueryKey,
   getStoreAppsQueryKey,
@@ -23,7 +24,7 @@ import {
   getStoreAppsMockHandler,
 } from "#libs/api/mock";
 import { coded, countCalls, feed, followFeed, network, problem, versioned } from "#mock/network.ts";
-import { renderAt, renderInBrowserAt, tell } from "#mock/page.tsx";
+import { renderAt, renderInBrowserAt, tell, unrenderedAt } from "#mock/page.tsx";
 import { mayLeave } from "#modules/common/helpers/may-leave.ts";
 
 const alpha: AppFileList = {
@@ -237,6 +238,51 @@ const leaveDialog = () => screen.findByRole("alertdialog");
 
 /** The line of the open file the cursor is on, without its indent. */
 const cursorLine = () => document.querySelector(".cm-activeLine")?.textContent?.trim() ?? "";
+
+/** Whether alpha as Docker runs it is read or being read. */
+function dockerRead(queryClient: QueryClient) {
+  const state = queryClient.getQueryState(getDockerProjectQueryKey("alpha"));
+
+  return state?.status === "success" || state?.fetchStatus === "fetching";
+}
+
+/** A task later: what a promise the page did not await, as a read, has started by then. */
+const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+
+describe("/store/$id/edit, its loader", () => {
+  it("starts the read of the app as Docker runs it before the page renders, and not its files", async () => {
+    const calls = countCalls();
+
+    editor();
+
+    const { queryClient, router } = unrenderedAt("/store/alpha/edit");
+
+    await router.load();
+
+    expect(dockerRead(queryClient)).toBe(true);
+    await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBe(1));
+    await nextTask();
+    // Edited, read by the page alone.
+    expect(calls("GET /api/store/apps/alpha/files")).toBe(0);
+    expect(calls("GET /api/store/apps/alpha/file")).toBe(0);
+  });
+
+  it("starts the read of the app as Docker runs it as its link is preloaded, and not its files", async () => {
+    const calls = countCalls();
+
+    editor();
+
+    const { queryClient, router } = unrenderedAt("/");
+
+    await router.preloadRoute({ to: "/store/$id/edit", params: { id: "alpha" } });
+
+    expect(dockerRead(queryClient)).toBe(true);
+    await waitFor(() => expect(calls("GET /api/docker/apps/alpha")).toBe(1));
+    await nextTask();
+    expect(calls("GET /api/store/apps/alpha/files")).toBe(0);
+    expect(calls("GET /api/store/apps/alpha/file")).toBe(0);
+  });
+});
 
 describe("/store/$id/edit, its reads pending", () => {
   it("shows its frame at once, each wait a Pending of its size, and no spinner", async () => {
