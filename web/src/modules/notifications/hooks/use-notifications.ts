@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getNotificationsEventsUrl, type NotificationEvent } from "#libs/api";
 import { useEventFeed } from "#modules/common/hooks/use-event-feed.ts";
 import { toast } from "#modules/common/ui/toast.tsx";
@@ -35,9 +35,6 @@ export function useNotifications() {
   const { data } = useQuery(notificationsQueries.list());
   const { mutate: markSeen } = useMutation(notificationsMutations.markSeen());
   const { mutate: markRead } = useMutation(notificationsMutations.readAll());
-  // The same list from render to render while the cache's is, as the effect below lists it.
-  const notifications = useMemo(() => data?.notifications ?? [], [data]);
-  const epoch = data?.epoch;
 
   // The feed's URL, from the first list read, once: the list is then the feed's, and a URL from a later one would
   // connect again for nothing.
@@ -65,10 +62,11 @@ export function useNotifications() {
   const toasted = useRef(new Set<string>());
 
   useEffect(() => {
-    if (epoch === undefined) {
+    if (data === undefined) {
       return;
     }
 
+    const { epoch, notifications } = data;
     const pending = notifications.filter(item => !item.seen && !toasted.current.has(toastKey(epoch, item.id)));
 
     if (pending.length === 0) {
@@ -88,8 +86,9 @@ export function useNotifications() {
     // Every one of them, not just those toasted: the others were withheld, and showing them at the next page load
     // would be stale news.
     markSeen({ data: { ids } });
-  }, [epoch, notifications, markSeen]);
+  }, [data, markSeen]);
 
+  const notifications = data?.notifications ?? [];
   const unread = notifications.filter(item => !item.read).length;
 
   const readAll = () => {

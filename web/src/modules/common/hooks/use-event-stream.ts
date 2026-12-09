@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { readEvents } from "#libs/api";
 
 /**
@@ -26,6 +26,117 @@ export type StreamOptions<T, S> = {
 /** The most items that wait for a frame before they are folded all the same: a hidden tab runs no frame. */
 const maxWaiting = 500;
 
+/** What a `StreamReader` tells of the stream it reads. */
+type StreamListener<T> = {
+  /** The stream is open. */
+  onOpen: () => void;
+  /** Whether `item` is the stream's last. */
+  isEnd: (item: T) => boolean;
+  /** Items came, in that order: once a frame at most, unless `maxWaiting` of them wait, or the stream is over. */
+  onItems: (items: readonly T[]) => void;
+  /** The stream's end came, its items told. */
+  onEnd: () => void;
+  /** The stream closed with no end, its items told: the error of a failure, or nothing when the server closed it. */
+  onClose: (error?: unknown) => void;
+};
+
+/**
+ * The streams of one `useEventStream`, read one at a time with `readEvents`. A read starts from a click too, where an
+ * effect event may not be called: an effect of the hook listens, and calls the hook's events with what it is told.
+ */
+class StreamReader<T> {
+  #listener: StreamListener<T> | null = null;
+  #stopCurrent: () => void = () => {};
+
+  /** Tells `listener` the streams read, until the function it returns is called, which stops the one read. */
+  listen(listener: StreamListener<T>): () => void {
+    this.#listener = listener;
+
+    return () => {
+      this.stop();
+      this.#listener = null;
+    };
+  }
+
+  /** Reads the stream at `url`, the last one stopped. */
+  read(url: string, request: RequestInit): void {
+    this.stop();
+
+    let waiting: T[] = [];
+    let frame: number | undefined;
+    let hasEnded = false;
+
+    const tellWaiting = () => {
+      if (waiting.length === 0) {
+        return;
+      }
+
+      const items = waiting;
+
+      waiting = [];
+      this.#listener?.onItems(items);
+    };
+
+    const cancelFrame = () => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+        frame = undefined;
+      }
+    };
+
+    const tellNow = () => {
+      cancelFrame();
+      tellWaiting();
+    };
+
+    const close = readEvents<T>(
+      url,
+      {
+        onOpen: () => this.#listener?.onOpen(),
+        onItem: item => {
+          waiting.push(item);
+
+          if (this.#listener?.isEnd(item)) {
+            hasEnded = true;
+            tellNow();
+            this.#listener.onEnd();
+
+            return;
+          }
+
+          if (waiting.length >= maxWaiting) {
+            tellWaiting();
+          }
+
+          frame ??= requestAnimationFrame(() => {
+            frame = undefined;
+            tellWaiting();
+          });
+        },
+        onEnd: error => {
+          tellNow();
+
+          if (!hasEnded) {
+            this.#listener?.onClose(error);
+          }
+        },
+      },
+      request,
+    );
+
+    this.#stopCurrent = () => {
+      cancelFrame();
+      close();
+    };
+  }
+
+  /** Stops reading, if a stream is read. */
+  stop(): void {
+    this.#stopCurrent();
+    this.#stopCurrent = () => {};
+  }
+}
+
 /**
  * Reads `Events` streams that end, one at a time, with `readEvents`: a log followed to its container's end, a command's
  * output. Each item is folded into the state, which is rendered once a frame, not once an item, as the items come in
@@ -44,129 +155,63 @@ export function useEventStream<T, S>(initial: S | (() => S), options: StreamOpti
   const [state, setState] = useState(initial);
   const [status, setStatus] = useState<StreamStatus>("connecting");
   const [failure, setFailure] = useState<unknown>(null);
-  const latest = useRef(options);
-  const stopCurrent = useRef<() => void>(() => {});
+  const [reader] = useState(() => new StreamReader<T>());
 
-  useLayoutEffect(() => {
-    latest.current = options;
+  const opened = useEffectEvent(() => {
+    setStatus("connected");
+    options.onOpen?.();
   });
+
+  const isLast = useEffectEvent((item: T) => options.isEnd(item));
+
+  // Folded into the state as it is, not into a copy of the reader's own: a state set meanwhile, as a log cleared, is
+  // the one the next items join.
+  const received = useEffectEvent((items: readonly T[]) => setState(current => options.fold(current, items)));
+
+  const ended = useEffectEvent(() => {
+    setStatus("ended");
+    options.onEnd?.();
+  });
+
+  const closed = useEffectEvent((error: unknown) => {
+    if (error === undefined && !options.requiresEnd) {
+      setStatus("ended");
+
+      return;
+    }
+
+    setStatus("error");
+    setFailure(error ?? null);
+    options.onFail?.();
+  });
+
+  useEffect(
+    () =>
+      reader.listen({
+        onOpen: () => opened(),
+        isEnd: item => isLast(item),
+        onItems: items => received(items),
+        onEnd: () => ended(),
+        onClose: error => closed(error),
+      }),
+    [reader],
+  );
 
   // The state before a read: `seed`, connecting, no failure. Called by `read`, or during a render, for a reader whose
   // input changed, so that no frame shows the last read's state under the new one.
-  const reset = useCallback((seed: S) => {
+  const reset = (seed: S) => {
     setState(seed);
     setStatus("connecting");
     setFailure(null);
-  }, []);
+  };
 
-  // Kept the same from render to render, as the effects that read a stream list them.
-  const read = useCallback(
-    (url: string, seed: S, request: RequestInit = {}) => {
-      stopCurrent.current();
+  // The effects that read a stream list `read` and `stop`: the compiler keeps them the same from render to render.
+  const read = (url: string, seed: S, request: RequestInit = {}) => {
+    reset(seed);
+    reader.read(url, request);
+  };
 
-      let waiting: T[] = [];
-      let frame: number | undefined;
-      let hasEnded = false;
-
-      // Folded into the state as it is, not into a copy of the read's own: a state set meanwhile, as a log cleared, is
-      // the one the next items join.
-      const foldWaiting = () => {
-        if (waiting.length === 0) {
-          return;
-        }
-
-        const items = waiting;
-        const { fold } = latest.current;
-
-        waiting = [];
-        setState(current => fold(current, items));
-      };
-
-      const render = () => {
-        frame = undefined;
-        foldWaiting();
-      };
-
-      const renderNow = () => {
-        if (frame !== undefined) {
-          cancelAnimationFrame(frame);
-        }
-
-        render();
-      };
-
-      reset(seed);
-
-      const stop = readEvents<T>(
-        url,
-        {
-          onOpen: () => {
-            setStatus("connected");
-            latest.current.onOpen?.();
-          },
-          onItem: item => {
-            waiting.push(item);
-
-            if (latest.current.isEnd(item)) {
-              hasEnded = true;
-              renderNow();
-              setStatus("ended");
-              latest.current.onEnd?.();
-
-              return;
-            }
-
-            if (waiting.length >= maxWaiting) {
-              foldWaiting();
-            }
-
-            frame ??= requestAnimationFrame(render);
-          },
-          onEnd: error => {
-            renderNow();
-
-            if (hasEnded) {
-              return;
-            }
-
-            if (error !== undefined) {
-              setStatus("error");
-              setFailure(error);
-              latest.current.onFail?.();
-
-              return;
-            }
-
-            if (latest.current.requiresEnd) {
-              setStatus("error");
-              latest.current.onFail?.();
-
-              return;
-            }
-
-            setStatus("ended");
-          },
-        },
-        request,
-      );
-
-      stopCurrent.current = () => {
-        if (frame !== undefined) {
-          cancelAnimationFrame(frame);
-        }
-
-        stop();
-      };
-    },
-    [reset],
-  );
-
-  const stop = useCallback(() => {
-    stopCurrent.current();
-    stopCurrent.current = () => {};
-  }, []);
-
-  useEffect(() => stop, [stop]);
+  const stop = () => reader.stop();
 
   return { state, setState, status, failure, reset, read, stop };
 }

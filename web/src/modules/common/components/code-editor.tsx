@@ -1,14 +1,12 @@
-"use client";
-
-import { useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
-import { basicSetup, EditorView } from "codemirror";
-import { yaml } from "@codemirror/lang-yaml";
 import { indentLess, indentMore } from "@codemirror/commands";
+import { yaml } from "@codemirror/lang-yaml";
 import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { EditorState, type Extension, type StateEffect } from "@codemirror/state";
 import { keymap, type Command } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { cn } from "cn";
+import { basicSetup, EditorView } from "codemirror";
+import { useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
 
 /** Colours from the app's tokens, so light and dark themes follow without a second theme. */
 const theme = EditorView.theme({
@@ -37,9 +35,14 @@ const highlight = HighlightStyle.define([
  */
 const insertIndent: Command = view => {
   if (view.state.selection.ranges.some(range => !range.empty)) {
-return indentMore(view);
-}
-  view.dispatch(view.state.replaceSelection(view.state.facet(indentUnit)), { scrollIntoView: true, userEvent: "input" });
+    return indentMore(view);
+  }
+
+  view.dispatch(view.state.replaceSelection(view.state.facet(indentUnit)), {
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+
   return true;
 };
 
@@ -105,11 +108,13 @@ export function CodeEditor({
   const parent = useRef<HTMLDivElement>(null);
   // The last render's callback and ref, as the view is built once and its documents' listeners outlive a render.
   const changed = useEffectEvent((value: string, key: string) => onChange(value, key));
+
   const holdView = useEffectEvent((held: EditorView | null) => {
     if (viewRef) {
       viewRef.current = held;
     }
   });
+
   const view = useRef<EditorView | null>(null);
   // The document the view shows, and those left, by key.
   const shownKey = useRef(documentKey);
@@ -135,6 +140,8 @@ export function CodeEditor({
       return;
     }
 
+    // One map for as long as the editor is mounted, which the cleanup reads as it is.
+    const leftDocuments = left.current;
     const { state, scroll } = openDocument();
     const built = new EditorView({ state, parent: element });
 
@@ -147,7 +154,7 @@ export function CodeEditor({
 
     return () => {
       holdView(null);
-      left.current.set(shownKey.current, leftDocument(built));
+      leftDocuments.set(shownKey.current, leftDocument(built));
       view.current = null;
       built.destroy();
     };

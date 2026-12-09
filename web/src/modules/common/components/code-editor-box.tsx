@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import type { ComponentProps } from "react";
+import { CodeEditor } from "#modules/common/components/code-editor.tsx";
 import { Pending } from "#modules/common/components/pending.tsx";
-import { CodeEditor } from "#modules/common/ui/code-editor.tsx";
 
 type CodeEditorBoxProps = Omit<ComponentProps<typeof CodeEditor>, "defaultValue"> & {
   /** What the editor opens with, `undefined` while it is read: its box then waits */
