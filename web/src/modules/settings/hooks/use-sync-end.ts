@@ -24,7 +24,8 @@ export function useSyncEnd(isRunning: boolean) {
 
     const reads = staleAfterSync.map(queryKey => queryClient.invalidateQueries({ queryKey }));
 
-    // The end is told once: the effect run again with no other sync, as Fast Refresh does, reads nothing.
+    // The end is forgotten once its reads are in: the effect run again after them with no other sync, as Fast Refresh
+    // does, reads nothing.
     void Promise.all(reads).then(() => setHasEnded(false));
   }, [hasEnded, queryClient]);
 }
