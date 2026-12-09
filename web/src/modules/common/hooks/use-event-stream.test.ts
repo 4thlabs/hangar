@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { http } from "msw";
+import { StrictMode, useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "#libs/api";
 import { coded, network } from "#mock/network.ts";
@@ -54,6 +55,20 @@ const lines: StreamOptions<Item, readonly string[]> = {
   fold: (state, items) => [...state, ...items.flatMap(item => (item.kind === "line" ? [item.line] : []))],
   isEnd: item => item.kind === "end",
 };
+
+/** A log read as its component comes, as the logs panel does. */
+function useReadLog() {
+  const log = useEventStream<Item, readonly string[]>([], lines);
+  const { read, stop } = log;
+
+  useEffect(() => {
+    read("/log", []);
+
+    return stop;
+  }, [read, stop]);
+
+  return log;
+}
 
 afterEach(() => {
   cleanup();
@@ -236,12 +251,13 @@ describe("useEventStream", () => {
       { initialProps: { name: "first" } },
     );
 
-    const { read } = result.current;
+    const { read, stop } = result.current;
 
     act(() => read("/log", []));
     rerender({ name: "latest" });
-    // The effects that list `read` do not run again as the handlers change.
+    // The effects that list `read` and `stop` do not run again as the handlers change.
     expect(result.current.read).toBe(read);
+    expect(result.current.stop).toBe(stop);
 
     await waitFor(() => expect(told).toEqual(["latest open"]));
     act(() => {
@@ -255,6 +271,36 @@ describe("useEventStream", () => {
 
     act(() => read("/log", []));
     await waitFor(() => expect(told).toEqual(["latest open", "latest end", "latest fail"]));
+  });
+
+  it("stops the stream it reads as its component goes", async () => {
+    const requests = answer("/log", stream().response);
+    const { result, unmount } = renderHook(() => useEventStream<Item, readonly string[]>([], lines));
+
+    act(() => result.current.read("/log", []));
+    await waitFor(() => expect(result.current.status).toBe("connected"));
+    expect(requests[0]?.signal.aborted).toBe(false);
+
+    unmount();
+
+    await waitFor(() => expect(requests[0]?.signal.aborted).toBe(true));
+  });
+
+  it("reads a stream from an effect that StrictMode runs twice", async () => {
+    // One for each run of the effect: its line and its end.
+    const responses = [stream(), stream()].map(written => {
+      written.send({ kind: "line", line: "one" });
+      written.send({ kind: "end" });
+
+      return written.response;
+    });
+
+    answer("/log", ...responses);
+
+    const { result } = renderHook(useReadLog, { wrapper: StrictMode });
+
+    await waitFor(() => expect(result.current.status).toBe("ended"));
+    expect(result.current.state).toEqual(["one"]);
   });
 
   it("sends the request it is given, as a POST whose answer is the stream", async () => {
