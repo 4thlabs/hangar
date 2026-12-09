@@ -26,7 +26,7 @@ export type StreamOptions<T, S> = {
 /** The most items that wait for a frame before they are folded all the same: a hidden tab runs no frame. */
 const maxWaiting = 500;
 
-/** What a `StreamReader` tells of the stream it reads. */
+/** What a stream reader tells of the stream it reads. */
 type StreamListener<T> = {
   /** The stream is open. */
   onOpen: () => void;
@@ -41,26 +41,33 @@ type StreamListener<T> = {
 };
 
 /**
- * The streams of one `useEventStream`, read one at a time with `readEvents`. A read starts from a click too, where an
+ * Reads the streams of one `useEventStream`, one at a time, with `readEvents`. A read starts from a click too, where an
  * effect event may not be called: an effect of the hook listens, and calls the hook's events with what it is told.
+ *
+ * @returns `listen(listener)`, which tells `listener` the streams read until the function it returns is called, which
+ *   stops the one read; `read(url, request)`, which reads the stream at `url`, the last one stopped; and `stop`, which
+ *   stops reading, if a stream is read.
  */
-class StreamReader<T> {
-  #listener: StreamListener<T> | null = null;
-  #stopCurrent: () => void = () => {};
+function createStreamReader<T>() {
+  let listener: StreamListener<T> | null = null;
+  let stopCurrent = () => {};
 
-  /** Tells `listener` the streams read, until the function it returns is called, which stops the one read. */
-  listen(listener: StreamListener<T>): () => void {
-    this.#listener = listener;
+  const stop = () => {
+    stopCurrent();
+    stopCurrent = () => {};
+  };
+
+  const listen = (added: StreamListener<T>) => {
+    listener = added;
 
     return () => {
-      this.stop();
-      this.#listener = null;
+      stop();
+      listener = null;
     };
-  }
+  };
 
-  /** Reads the stream at `url`, the last one stopped. */
-  read(url: string, request: RequestInit): void {
-    this.stop();
+  const read = (url: string, request: RequestInit) => {
+    stop();
 
     let waiting: T[] = [];
     let frame: number | undefined;
@@ -74,7 +81,7 @@ class StreamReader<T> {
       const items = waiting;
 
       waiting = [];
-      this.#listener?.onItems(items);
+      listener?.onItems(items);
     };
 
     const cancelFrame = () => {
@@ -92,14 +99,14 @@ class StreamReader<T> {
     const close = readEvents<T>(
       url,
       {
-        onOpen: () => this.#listener?.onOpen(),
+        onOpen: () => listener?.onOpen(),
         onItem: item => {
           waiting.push(item);
 
-          if (this.#listener?.isEnd(item)) {
+          if (listener?.isEnd(item)) {
             hasEnded = true;
             tellNow();
-            this.#listener.onEnd();
+            listener.onEnd();
 
             return;
           }
@@ -117,24 +124,20 @@ class StreamReader<T> {
           tellNow();
 
           if (!hasEnded) {
-            this.#listener?.onClose(error);
+            listener?.onClose(error);
           }
         },
       },
       request,
     );
 
-    this.#stopCurrent = () => {
+    stopCurrent = () => {
       cancelFrame();
       close();
     };
-  }
+  };
 
-  /** Stops reading, if a stream is read. */
-  stop(): void {
-    this.#stopCurrent();
-    this.#stopCurrent = () => {};
-  }
+  return { listen, read, stop };
 }
 
 /**
@@ -155,7 +158,7 @@ export function useEventStream<T, S>(initial: S | (() => S), options: StreamOpti
   const [state, setState] = useState(initial);
   const [status, setStatus] = useState<StreamStatus>("connecting");
   const [failure, setFailure] = useState<unknown>(null);
-  const [reader] = useState(() => new StreamReader<T>());
+  const [reader] = useState(() => createStreamReader<T>());
 
   const opened = useEffectEvent(() => {
     setStatus("connected");

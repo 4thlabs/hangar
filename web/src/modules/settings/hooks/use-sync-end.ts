@@ -8,7 +8,7 @@ import { staleAfterSync } from "#modules/settings/api/settings-queries.ts";
  */
 export function useSyncEnd(isRunning: boolean) {
   const queryClient = useQueryClient();
-  // The last render's `isRunning`, and whether its last change was a sync's end.
+  // The last render's `isRunning`, and whether a sync has ended, until what it made stale is read again.
   const [wasRunning, setWasRunning] = useState(isRunning);
   const [hasEnded, setHasEnded] = useState(false);
 
@@ -22,8 +22,9 @@ export function useSyncEnd(isRunning: boolean) {
       return;
     }
 
-    for (const queryKey of staleAfterSync) {
-      void queryClient.invalidateQueries({ queryKey });
-    }
+    const reads = staleAfterSync.map(queryKey => queryClient.invalidateQueries({ queryKey }));
+
+    // The end is told once: the effect run again with no other sync, as Fast Refresh does, reads nothing.
+    void Promise.all(reads).then(() => setHasEnded(false));
   }, [hasEnded, queryClient]);
 }
