@@ -177,13 +177,13 @@ function loadedOnlyBy(what: string, holds: (moduleId: string) => boolean, loader
 }
 
 /**
- * CodeMirror, by a module's id: the code editor, `common/ui/code-editor.tsx`, and the modules of its packages,
- * `codemirror` and `@codemirror/*`, and of those they are built on, `@lezer/*`, `@marijn/find-cluster-break`,
+ * CodeMirror, by a module's id: the code editor, `common/components/code-editor.tsx`, and the modules of its
+ * packages, `codemirror` and `@codemirror/*`, and of those they are built on, `@lezer/*`, `@marijn/find-cluster-break`,
  * `style-mod`, `w3c-keyname` and `crelt`.
  */
 function isCodeMirror(moduleId: string): boolean {
   return (
-    moduleId.endsWith("/src/modules/common/ui/code-editor.tsx") ||
+    moduleId.endsWith("/src/modules/common/components/code-editor.tsx") ||
     /\/node_modules\/(?:codemirror|@codemirror\/[^/]+|@lezer\/[^/]+|@marijn\/find-cluster-break|style-mod|w3c-keyname|crelt)\//.test(
       moduleId,
     )

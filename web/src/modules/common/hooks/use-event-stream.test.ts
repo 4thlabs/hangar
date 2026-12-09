@@ -214,6 +214,49 @@ describe("useEventStream", () => {
     await waitFor(() => expect(result.current.state).toEqual(["seed", "new"]));
   });
 
+  it("calls the latest render's handlers, changed while a stream is read", async () => {
+    const written = stream();
+    const refused = new Response(null, { status: 410 });
+
+    answer("/log", written.response, refused);
+
+    // What each render's handlers are told, under the render's name: the first render's see no end.
+    const told: string[] = [];
+
+    const handlersOf = (name: string): StreamOptions<Item, readonly string[]> => ({
+      fold: (state, items) => [...state, ...items.map(item => `${name} ${item.kind}`)],
+      isEnd: item => name === "latest" && item.kind === "end",
+      onOpen: () => told.push(`${name} open`),
+      onEnd: () => told.push(`${name} end`),
+      onFail: () => told.push(`${name} fail`),
+    });
+
+    const { result, rerender } = renderHook(
+      ({ name }) => useEventStream<Item, readonly string[]>([], handlersOf(name)),
+      { initialProps: { name: "first" } },
+    );
+
+    const { read } = result.current;
+
+    act(() => read("/log", []));
+    rerender({ name: "latest" });
+    // The effects that list `read` do not run again as the handlers change.
+    expect(result.current.read).toBe(read);
+
+    await waitFor(() => expect(told).toEqual(["latest open"]));
+    act(() => {
+      written.send({ kind: "line", line: "one" });
+      written.send({ kind: "end" });
+    });
+
+    await waitFor(() => expect(result.current.status).toBe("ended"));
+    expect(result.current.state).toEqual(["latest line", "latest end"]);
+    expect(told).toEqual(["latest open", "latest end"]);
+
+    act(() => read("/log", []));
+    await waitFor(() => expect(told).toEqual(["latest open", "latest end", "latest fail"]));
+  });
+
   it("sends the request it is given, as a POST whose answer is the stream", async () => {
     const requests = answer("/run", stream().response);
     const { result } = renderHook(() => useEventStream<Item, readonly string[]>([], lines));

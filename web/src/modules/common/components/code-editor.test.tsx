@@ -4,7 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { act, cleanup, render } from "@testing-library/react";
 import { Activity } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { CodeEditor } from "#modules/common/ui/code-editor.tsx";
+import { CodeEditor } from "#modules/common/components/code-editor.tsx";
 
 afterEach(cleanup);
 
@@ -76,6 +76,7 @@ describe("CodeEditor", () => {
         <CodeEditor documentKey={documentKey} defaultValue={defaultValue} onChange={() => {}} />
       </Activity>
     );
+
     const { rerender } = render(editorIn("visible", "a.yml", "alpha: 1\n"));
 
     act(() => shownEditor().view.dispatch({ changes: { from: 0, insert: "# typed\n" }, userEvent: "input" }));

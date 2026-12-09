@@ -36,7 +36,7 @@ describe("settingsMutations", () => {
 });
 
 describe("useSyncEnd", () => {
-  it("reads Docker again once a sync ends", async () => {
+  it("reads Docker again once each sync ends", async () => {
     const { calls, client, stop } = await dockerShown();
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
 
@@ -46,8 +46,11 @@ describe("useSyncEnd", () => {
     });
 
     rerender({ isRunning: false });
-
     await vi.waitFor(() => expect(calls("GET /api/docker/apps")).toBe(2));
+
+    rerender({ isRunning: true });
+    rerender({ isRunning: false });
+    await vi.waitFor(() => expect(calls("GET /api/docker/apps")).toBe(3));
     stop();
   });
 });

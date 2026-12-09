@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { staleAfterSync } from "#modules/settings/api/settings-queries.ts";
 
 /**
@@ -8,15 +8,22 @@ import { staleAfterSync } from "#modules/settings/api/settings-queries.ts";
  */
 export function useSyncEnd(isRunning: boolean) {
   const queryClient = useQueryClient();
-  const wasRunning = useRef(false);
+  // The last render's `isRunning`, and whether its last change was a sync's end.
+  const [wasRunning, setWasRunning] = useState(isRunning);
+  const [hasEnded, setHasEnded] = useState(false);
+
+  if (wasRunning !== isRunning) {
+    setWasRunning(isRunning);
+    setHasEnded(!isRunning);
+  }
 
   useEffect(() => {
-    if (wasRunning.current && !isRunning) {
-      for (const queryKey of staleAfterSync) {
-        void queryClient.invalidateQueries({ queryKey });
-      }
+    if (!hasEnded) {
+      return;
     }
 
-    wasRunning.current = isRunning;
-  }, [isRunning, queryClient]);
+    for (const queryKey of staleAfterSync) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  }, [hasEnded, queryClient]);
 }
