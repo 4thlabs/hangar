@@ -99,7 +99,7 @@ All notable changes to Hangar are written in this file. The format follows
   content. Each event of `POST /api/follow` carries the `version` of the value a read is served, `null` while the server
   serves none. The page reads `value`, and reads a value again only when its version differs from the one told
   (#297, #281).
-- Hangar is built on quoll v0.16.0, and `cargo quoll` is installed at that tag (#280, #297). An event of
+- Hangar is built on quoll v0.17.0, and `cargo quoll` is installed at that tag (#280, #297, #364). An event of
   `POST /api/follow` is `failing` only while its route fails, the server serving no value of it: a reload that fails
   while a value is still served is told nothing, as a card or the swarm through its service's outage. The containers
   are `failing` too while the store's apps cannot be read, and are not told for a change to an app that is not
@@ -248,6 +248,8 @@ All notable changes to Hangar are written in this file. The format follows
   box. The page keeps one editor, and a file comes back as it was left, with its cursor, its scroll and its undo
   history. A file not opened yet is still read on the click. Until it comes, the file shown stays, out of the
   keyboard's reach, with Save disabled, and it dims past 600 ms (#352).
+- A route that panics answers a 500, over HTTP and over `/mcp`, rather than closing the connection with no answer, which
+  left an agent waiting forever. A stream that panics ends as for an item that fails (#364).
 
 ## [2.1.0] - 2026-11-29
 
