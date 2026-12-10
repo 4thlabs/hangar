@@ -267,7 +267,7 @@ cargo test --workspace --all-features --locked
 cargo doc --workspace --all-features --no-deps --locked
 ```
 
-What CI's `web` job runs, with [`cargo quoll`](https://github.com/4thlabs/quoll/blob/v0.16.0/docs/guides/typescript.md)
+What CI's `web` job runs, with [`cargo quoll`](https://github.com/4thlabs/quoll/blob/v0.17.0/docs/guides/typescript.md)
 installed at the tag of the quoll the contract uses:
 
 ```bash
