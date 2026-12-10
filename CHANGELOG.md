@@ -248,8 +248,9 @@ All notable changes to Hangar are written in this file. The format follows
   box. The page keeps one editor, and a file comes back as it was left, with its cursor, its scroll and its undo
   history. A file not opened yet is still read on the click. Until it comes, the file shown stays, out of the
   keyboard's reach, with Save disabled, and it dims past 600 ms (#352).
-- A route that panics answers a 500, over HTTP and over `/mcp`, rather than closing the connection with no answer, which
-  left an agent waiting forever. A stream that panics ends as for an item that fails (#364).
+- A route that panics answers a 500, which a tool call over `/mcp` carries as its error, rather than closing the
+  connection with no answer, or leaving an agent waiting forever. A stream that panics ends as for an item that fails
+  (#364).
 
 ## [2.1.0] - 2026-11-29
 
